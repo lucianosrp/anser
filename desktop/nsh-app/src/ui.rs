@@ -1,0 +1,301 @@
+//! The pieces pages are built from, as desktop/app/src/ui.rs: the same
+//! spacing and type scales, cards, labels, figures and tiles. Colors are the
+//! theme's tokens, named (`"chart-3"`, `"money-in"`) so one name gives a
+//! stroke and the matching Tailwind fill class.
+
+use nsh_base::{
+    plot::{Curve, area, line, plot},
+    theme, tooltip,
+};
+use nsh_core::{
+    element::{RowAccessor, Rows},
+    prelude::*,
+};
+
+/// Spacing scale (px).
+pub mod sp {
+    pub const XS: f32 = 4.;
+    pub const M: f32 = 12.;
+    pub const L: f32 = 16.;
+    pub const XL: f32 = 24.;
+    /// gap between cards in a grid / between page sections
+    pub const GRID: f32 = 12.;
+    pub const SECTION: f32 = 20.;
+}
+
+/// Type scale (px).
+pub mod ts {
+    pub const EYEBROW: f32 = 11.;
+    pub const CAPTION: f32 = 12.;
+    pub const BODY: f32 = 13.;
+    pub const TITLE: f32 = 14.;
+    pub const FIGURE: f32 = 22.;
+    pub const HERO: f32 = 34.;
+}
+
+/// A theme color by name: shadcn's (`"primary"`, `"chart-2"`) or the app's
+/// own (`"money-in"`, `"sidebar"`: theme.rs).
+pub fn tok(name: &str) -> AdaptiveColor {
+    let t = theme();
+    t.color(name).unwrap_or(t.foreground)
+}
+
+pub fn money_in() -> AdaptiveColor {
+    tok("money-in")
+}
+
+pub fn money_out() -> AdaptiveColor {
+    tok("money-out")
+}
+
+/// Green for zero and up, red below.
+pub fn signed_color(v: f64) -> AdaptiveColor {
+    if v >= 0. { money_in() } else { money_out() }
+}
+
+/// A surface: hairline border, the raised card color.
+pub fn card() -> View {
+    view()
+        .gap(px(4.0))
+        .p(px(sp::L))
+        .rounded(px(10.0))
+        .border_1()
+        .border_color(theme().border)
+        .bg(theme().card)
+}
+
+/// A card that leads somewhere: a pointer and a hover.
+pub fn card_interactive(on_press: impl Fn() + 'static) -> View {
+    card()
+        .cursor(Cursor::Pointer)
+        .hover(|s| s.bg(theme().accent))
+        .on_press(move |_: &PressEvent| on_press())
+}
+
+/// Small uppercase label above a figure.
+pub fn eyebrow(s: impl Into<SharedString>) -> Text {
+    let s: SharedString = s.into();
+    text(s.to_uppercase())
+        .text_size(px(ts::EYEBROW))
+        .font_weight(FontWeight::MEDIUM)
+        .letter_spacing(px(0.4))
+        .text_color(theme().muted_foreground)
+        .number_of_lines(1u32)
+}
+
+/// Muted one-line caption.
+pub fn caption(s: impl IntoReactive<SharedString>) -> Text {
+    text(s).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground).number_of_lines(1u32)
+}
+
+/// Muted caption that wraps (a note, an explanation).
+pub fn caption_wrap(s: impl Into<SharedString>) -> Text {
+    text(s.into()).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground)
+}
+
+/// A section or card title.
+pub fn title(s: impl Into<SharedString>) -> Text {
+    text(s.into()).text_size(px(ts::TITLE)).font_weight(FontWeight::SEMIBOLD)
+}
+
+/// The ⓘ that explains a metric: its text in a tooltip.
+pub fn info(explain: impl Into<SharedString>, size: f32) -> View {
+    let explain: SharedString = explain.into();
+    view()
+        .child(crate::icon::icon("info", size).text_color(theme().muted_foreground.opacity(0.8)))
+        .tooltip(
+            tooltip()
+                .max_w(px(300.0))
+                .px(px(10.0))
+                .py(px(8.0))
+                .rounded(px(8.0))
+                .bg(theme().popover)
+                .border_1()
+                .border_color(theme().border)
+                .shadow_lg()
+                .child(text(explain).text_size(px(ts::CAPTION)).text_color(theme().foreground)),
+        )
+}
+
+/// An eyebrow with its ⓘ.
+pub fn eyebrow_info(label: impl Into<SharedString>, explain: impl Into<SharedString>) -> View {
+    view().flex_row().items_center().gap(px(5.0)).child(eyebrow(label)).child(info(explain, 12.0))
+}
+
+/// A section title, its caption, and the ⓘ.
+pub fn section_info(label: &str, caption_text: &str, explain: &str) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .child(text(label.to_owned()).text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD))
+        .child(info(explain.to_owned(), 13.0))
+        .child(caption(SharedString::from(caption_text.to_owned())))
+}
+
+/// A small colored tag: tinted background, colored text.
+pub fn chip(s: impl Into<SharedString>, fg: AdaptiveColor) -> View {
+    view()
+        .flex_row()
+        .flex_shrink_0()
+        .items_center()
+        .h(px(18.0))
+        .px(px(6.0))
+        .rounded(px(5.0))
+        .bg(fg.opacity(0.12))
+        .child(text(s.into()).text_size(px(11.0)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(fg).number_of_lines(1u32))
+}
+
+/// "▲ 4.4% 1m": a change, green up, red down, muted when flat.
+pub fn delta_over(pct: f64, period: &str) -> View {
+    let (arrow, color) = if pct >= 0.05 {
+        ("▲ ", money_in())
+    } else if pct <= -0.05 {
+        ("▼ ", money_out())
+    } else {
+        ("", theme().muted_foreground)
+    };
+    let space = if period.is_empty() { "" } else { " " };
+    chip(format!("{arrow}{:.1}%{space}{period}", pct.abs()), color)
+}
+
+/// A colored dot.
+pub fn dot(color: AdaptiveColor, size: f32) -> View {
+    view().w(px(size)).h(px(size)).flex_shrink_0().rounded_full().bg(color)
+}
+
+/// Legend entry: dot + label.
+pub fn legend(color: AdaptiveColor, label: &str) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(6.0))
+        .child(dot(color, 7.0))
+        .child(text(label.to_owned()).text_size(px(ts::CAPTION)))
+}
+
+/// A key hint: "Ctrl" "K".
+pub fn kbd(keys: &str) -> View {
+    view().flex_row().gap(px(3.0)).children(keys.split('-').map(|k| {
+        let label = match k {
+            "ctrl" => "Ctrl".to_owned(),
+            "shift" => "Shift".to_owned(),
+            other => other.to_uppercase(),
+        };
+        view()
+            .px(px(4.0))
+            .h(px(17.0))
+            .justify_center()
+            .rounded(px(4.0))
+            .border_1()
+            .border_color(theme().border)
+            .child(text(label).text_size(px(10.0)).text_color(theme().muted_foreground))
+    }))
+}
+
+/// A line with a soft fill and no hover, `h` tall: a tile's last months.
+pub fn sparkline(values: &[f64], color: &'static str, h: f32) -> impl IntoElement {
+    let rows = Rows::from_columns(values.len(), [("v".into(), values.to_vec())]);
+    plot()
+        .data(rows)
+        .y(RowAccessor::key("v"))
+        .interactive(false)
+        .w_full()
+        .h(px(h))
+        .stroke_width(px(1.5))
+        .child(area().curve(Curve::Natural).background_class(format!("bg-linear-to-b from-{color}/25 to-{color}/0")))
+        .child(line().curve(Curve::Natural).stroke_color(tok(color)))
+}
+
+/// Budget progress: the spent share filled, a tick at how much of the month
+/// has gone.
+pub fn pace_bar(spent: f64, budget: f64, elapsed: f64, color: AdaptiveColor, height: f32) -> View {
+    let frac = if budget > 0. { (spent / budget).clamp(0., 1.) } else { 0. } as f32;
+    view()
+        .w_full()
+        .h(px(height))
+        .child(
+            view().absolute().top(px(0.0)).bottom(px(0.0)).left(px(0.0)).right(px(0.0)).rounded_full().bg(theme().muted).overflow_hidden()
+                .child(view().h_full().rounded_full().bg(color).w(relative(frac))),
+        )
+        .child(
+            view().absolute().top(px(-3.0)).h(px(height + 6.0)).w(px(2.0)).rounded_full()
+                .left(relative(elapsed.clamp(0., 1.) as f32)).bg(theme().foreground.opacity(0.75)),
+        )
+}
+
+/// A metric tile: label (with its ⓘ), the change, the figure, a caption, a
+/// sparkline.
+pub struct Tile {
+    label: SharedString,
+    value: SharedString,
+    sub: Option<SharedString>,
+    tone: Option<AdaptiveColor>,
+    delta: Option<(f64, &'static str)>,
+    spark: Option<(Vec<f64>, &'static str)>,
+    info: Option<SharedString>,
+    min_w: f32,
+}
+
+impl Tile {
+    pub fn new(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
+        Tile { label: label.into(), value: value.into(), sub: None, tone: None, delta: None, spark: None, info: None, min_w: 170. }
+    }
+
+    /// With an ⓘ that says what it is and how it is computed.
+    pub fn explained(label: impl Into<SharedString>, explain: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
+        Tile { info: Some(explain.into()), ..Tile::new(label, value) }
+    }
+
+    pub fn sub(mut self, s: impl Into<SharedString>) -> Self {
+        self.sub = Some(s.into());
+        self
+    }
+
+    pub fn tone(mut self, c: AdaptiveColor) -> Self {
+        self.tone = Some(c);
+        self
+    }
+
+    /// The change over `period`, when there is one.
+    pub fn delta_opt(mut self, pct: Option<f64>, period: &'static str) -> Self {
+        self.delta = pct.filter(|p| p.is_finite()).map(|p| (p, period));
+        self
+    }
+
+    /// A sparkline under the figure, in the color token `color`.
+    pub fn spark(mut self, values: Vec<f64>, color: &'static str) -> Self {
+        if values.len() >= 2 {
+            self.spark = Some((values, color));
+        }
+        self
+    }
+
+    pub fn min_w(mut self, w: f32) -> Self {
+        self.min_w = w;
+        self
+    }
+
+    pub fn render(self) -> View {
+        let label = match self.info {
+            Some(explain) => eyebrow_info(self.label, explain),
+            None => view().child(eyebrow(self.label)),
+        };
+        let value = text(self.value).text_size(px(ts::FIGURE)).line_height(px(28.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().number_of_lines(1u32);
+        card()
+            .flex_1()
+            .min_w(px(self.min_w))
+            .gap(px(6.0))
+            .child(
+                view().flex_row().justify_between().items_center().gap(px(8.0)).h(px(18.0))
+                    .child(label)
+                    .when_some(self.delta, |d, (p, period)| d.child(delta_over(p, period))),
+            )
+            .child(match self.tone {
+                Some(c) => value.text_color(c),
+                None => value,
+            })
+            .when_some(self.sub, |d, s| d.child(caption(s)))
+            .when_some(self.spark, |d, (vals, color)| d.child(view().mt(px(4.0)).child(sparkline(&vals, color, 30.0))))
+    }
+}
