@@ -1,0 +1,353 @@
+//! Anser on NSH (nsh.dev): the desktop app's pages, ported from the GPUI app
+//! (desktop/app) one at a time, on the same data and logic (finance-core).
+//!
+//! The shell: the sidebar (every page, grouped as in the GPUI app; the ones
+//! not ported yet say so), the header (title, the local copy's state,
+//! privacy and dark / light), the keyboard (Ctrl+1…9, Ctrl+Y, Ctrl+U,
+//! Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark / light), and the theme
+//! from the GPUI app's theme.toml.
+//!
+//! Not here yet: sync (this app reads the copy the GPUI app keeps current),
+//! the search palette, the unlock screen for a passphrase copy, the compact
+//! (phone) layout and the collapsed sidebar.
+
+pub mod fmt;
+pub mod icon;
+pub mod logo;
+pub mod pages;
+pub mod store;
+pub mod theme;
+pub mod ui;
+
+use std::rc::Rc;
+
+use nsh_base::theme as current_theme;
+use nsh_core::{element::desktop::window as app_window, prelude::*};
+
+use pages::{GROUPS, Page, projection::Growth};
+use store::{Missing, Store};
+use ui::{sp, ts};
+
+#[native_module("anser/native")]
+fn native(registry: &mut Registry) {
+    registry.register::<App>();
+}
+
+/// The app's state: what a key, a click or a load changes.
+#[derive(Clone, Copy)]
+struct Ui {
+    page: Signal<Page>,
+    /// None while the copy loads
+    store: Signal<Option<Result<Rc<Store>, Missing>>>,
+    private: Signal<bool>,
+    dark: Signal<bool>,
+    growth: Signal<Growth>,
+}
+
+impl Ui {
+    fn go(self, p: Page) {
+        self.page.set(p);
+    }
+
+    fn toggle_private(self) {
+        let on = !self.private.get_untracked();
+        fmt::set_private(on);
+        self.private.set(on);
+        theme::save_key("privacy", on.into());
+    }
+
+    fn toggle_dark(self) {
+        let dark = !self.dark.get_untracked();
+        self.dark.set(dark);
+        let mode = if dark { "dark" } else { "light" };
+        set_color_scheme(theme::appearance(mode));
+        theme::save_key("mode", mode.into());
+    }
+
+    /// Visible with what the server has (every page until the copy loads).
+    fn visible(self, p: Page) -> bool {
+        self.store.with(|s| match s {
+            Some(Ok(s)) => p.visible_with(&finance_core::capabilities::Capabilities::of(&s.bundle)),
+            _ => true,
+        })
+    }
+}
+
+#[component]
+pub fn App() -> impl IntoElement {
+    let cfg = theme::Config::load();
+    match nsh_base::tokens_of(Some(&theme::tokens_json(&cfg))) {
+        Ok(tokens) => nsh_core::element::set_tokens(tokens),
+        Err(e) => log::warn!("theme: {e}"),
+    }
+    set_color_scheme(theme::appearance(&cfg.mode));
+    fmt::set_private(cfg.privacy);
+    let ui = Ui {
+        page: signal(Page::Overview),
+        store: signal(None),
+        private: signal(cfg.privacy),
+        // "system": dark until the first Ctrl+T (as the GPUI app falls back)
+        dark: signal(cfg.mode != "light"),
+        growth: signal(Growth::default()),
+    };
+    keys(ui);
+    load(ui);
+    app_window()
+        .id("main")
+        .title("Anser")
+        .default_size(nsh_core::geometry::Size::new(px(1280.0), px(860.0)))
+        // in a `dynamic` that reads the theme: `set_tokens` lands after the
+        // first build, and the colors read while building must follow it
+        .content(move || {
+            dynamic(move || {
+                let t = current_theme();
+                vec![view()
+                    .flex_1()
+                    .flex_row()
+                    .bg(t.background)
+                    .text_color(t.foreground)
+                    .child(sidebar(ui))
+                    .child(main(ui))
+                    .into_element()]
+            })
+        })
+}
+
+/// Reads the local copy off the UI thread, then shows it.
+fn load(ui: Ui) {
+    spawn(async move {
+        let loaded = blocking(store::load).await;
+        let s = match loaded {
+            Ok(Ok(s)) => Ok(Rc::new(s)),
+            Ok(Err(m)) => Err(m),
+            Err(e) => Err(Missing::NoCopy(format!("{e:?}"))),
+        };
+        ui.store.set(Some(s));
+    });
+}
+
+fn keys(ui: Ui) {
+    for (i, p) in Page::NUMBERED.iter().copied().enumerate() {
+        on_key(&format!("ctrl+{}", i + 1), move |_| ui.go(p));
+    }
+    on_key("ctrl+y", move |_| ui.go(Page::Review));
+    on_key("ctrl+u", move |_| ui.go(Page::Upload));
+    on_key("ctrl+,", move |_| ui.go(Page::Settings));
+    on_key("ctrl+h", move |_| ui.toggle_private());
+    on_key("ctrl+t", move |_| ui.toggle_dark());
+}
+
+// ---------------------------------------------------------------------------
+// the sidebar
+// ---------------------------------------------------------------------------
+
+fn sidebar(ui: Ui) -> View {
+    let (title, who) = if store::demo() {
+        ("Anser".to_owned(), finance_core::demo::LABEL.to_owned())
+    } else {
+        let p = finance_core::profiles::active();
+        let host = finance_core::profiles::short_host(&p.url);
+        let title = if p.label.is_empty() { "Anser".to_owned() } else { p.label.clone() };
+        (title, if host.is_empty() { "local-first".to_owned() } else { host.to_owned() })
+    };
+    let initial = title.chars().next().unwrap_or('A').to_uppercase().to_string();
+    let brand = view()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(10.0))
+        .pb(px(6.0))
+        .child(view().w(px(26.0)).h(px(26.0)).rounded(px(7.0)).bg(current_theme().primary).items_center().justify_center()
+            .child(text(initial).text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(current_theme().primary_foreground)))
+        .child(view().flex_1().min_w(px(0.0))
+            .child(text(title).text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
+            .child(text(who).text_size(px(11.0)).text_color(current_theme().muted_foreground).number_of_lines(1u32)));
+
+    let nav = scroll().flex_1().child(view().gap(px(2.0)).child(dynamic(move || {
+        let mut out: Vec<AnyElement> = Vec::new();
+        for (label, pages) in GROUPS {
+            out.push(text(label.to_uppercase()).text_size(px(10.5)).font_weight(FontWeight::MEDIUM)
+                .text_color(current_theme().muted_foreground.opacity(0.8)).px(px(10.0)).pt(px(14.0)).pb(px(4.0)).into_element());
+            for p in pages.iter().copied().filter(|p| ui.visible(*p)) {
+                out.push(nav_item(ui, p).into_element());
+            }
+        }
+        out
+    })));
+
+    let footer = view()
+        .gap(px(8.0))
+        .px(px(10.0))
+        .pt(px(12.0))
+        .border_t_1()
+        .border_color(current_theme().border)
+        .child(dynamic(move || {
+            let line = ui.store.with(|s| match s {
+                Some(Ok(s)) => format!("{} entries on this machine", fmt::count(s.ledger.entries.len() as f64)),
+                Some(Err(_)) => "no local copy yet".into(),
+                None => "loading the local copy…".into(),
+            });
+            vec![ui::caption(line).tabular_nums().into_element()]
+        }))
+        .child(view().flex_row().flex_wrap().gap(px(10.0))
+            .child(view().flex_row().items_center().gap(px(4.0)).child(ui::kbd("ctrl-h")).child(ui::caption("private")))
+            .child(view().flex_row().items_center().gap(px(4.0)).child(ui::kbd("ctrl-t")).child(ui::caption("theme"))));
+
+    view()
+        .w(px(200.0))
+        .flex_shrink_0()
+        .h_full()
+        .px(px(10.0))
+        .pt(px(16.0))
+        .pb(px(14.0))
+        .bg(ui::tok("sidebar"))
+        .border_r_1()
+        .border_color(current_theme().border)
+        .child(brand)
+        .child(nav)
+        .child(footer)
+}
+
+fn nav_item(ui: Ui, p: Page) -> View {
+    let active = move || ui.page.get() == p;
+    view()
+        .flex_row()
+        .items_center()
+        .h(px(32.0))
+        .px(px(10.0))
+        .gap(px(10.0))
+        .rounded(px(8.0))
+        .cursor(Cursor::Pointer)
+        .bg(move || if active() { ui::tok("sidebar-accent") } else { ui::tok("sidebar-accent").opacity(0.0) })
+        .hover(|s| s.bg(ui::tok("sidebar-accent").opacity(0.55)))
+        .on_press(move |_: &PressEvent| ui.go(p))
+        // the active page's accent bar, on the sidebar's edge
+        .child(view().absolute().left(px(-10.0)).top(px(8.0)).w(px(3.0)).h(px(16.0)).rounded_full()
+            .bg(move || if active() { current_theme().primary } else { current_theme().primary.opacity(0.0) }))
+        .child(crate::icon::icon(p.icon(), 16.0)
+            .text_color(move || if active() { current_theme().primary } else { current_theme().muted_foreground }))
+        .child(text(p.label()).flex_1().text_size(px(13.5)).number_of_lines(1u32)
+            .text_color(move || if active() { current_theme().foreground } else { current_theme().muted_foreground }))
+        .child(text(p.key()).text_size(px(10.5)).text_color(current_theme().muted_foreground.opacity(0.6)))
+}
+
+// ---------------------------------------------------------------------------
+// the header and the page
+// ---------------------------------------------------------------------------
+
+fn header(ui: Ui, p: Page) -> View {
+    let subtitle = match p {
+        Page::Investments => format!("Measured against the {}", finance_core::base::get().benchmark_label()),
+        p => p.subtitle().to_owned(),
+    };
+    let status = ui.store.with_untracked(|s| match s {
+        _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
+            "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
+        Some(Ok(s)) => match s.bundle.generated_at() {
+            Some(ms) => {
+                let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
+                let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
+                (c, format!("Copy from {}", ago(ms)), "This app reads the copy the GPUI app syncs: sync there (Ctrl+R) for newer data.".to_owned())
+            }
+            None => (current_theme().muted_foreground, "Never synced".into(), "Sync in the GPUI app first.".into()),
+        },
+        _ => (current_theme().muted_foreground, "No local copy".into(), "Sync in the GPUI app first.".into()),
+    });
+    let pill = view()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .h(px(32.0))
+        .px(px(10.0))
+        .rounded(px(8.0))
+        .border_1()
+        .border_color(current_theme().border)
+        .child(ui::dot(status.0, 7.0))
+        .child(ui::caption(status.1).text_color(current_theme().foreground))
+        .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(px(8.0)).bg(current_theme().popover)
+            .border_1().border_color(current_theme().border).child(text(status.2).text_size(px(ts::CAPTION))));
+    let button = |name: &'static str, tip: &'static str, press: Rc<dyn Fn()>| {
+        view()
+            .w(px(32.0))
+            .h(px(32.0))
+            .rounded(px(8.0))
+            .items_center()
+            .justify_center()
+            .cursor(Cursor::Pointer)
+            .hover(|s| s.bg(current_theme().accent))
+            .on_press(move |_: &PressEvent| press())
+            .child(crate::icon::icon(name, 16.0).text_color(current_theme().muted_foreground))
+            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(px(6.0)).bg(current_theme().popover).border_1()
+                .border_color(current_theme().border).child(text(tip).text_size(px(ts::CAPTION))))
+    };
+    let private = ui.private.get_untracked();
+    let dark = ui.dark.get_untracked();
+    view()
+        .flex_row()
+        .flex_wrap()
+        .justify_between()
+        .items_center()
+        .gap(px(16.0))
+        .child(view().flex_1().min_w(px(160.0)).gap(px(2.0))
+            .child(text(p.label()).text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD))
+            .child(ui::caption(subtitle)))
+        .child(view().flex_row().items_center().gap(px(8.0))
+            .child(pill)
+            .child(button(if private { "eye-off" } else { "eye" }, if private { "Show amounts · Ctrl+H" } else { "Hide amounts · Ctrl+H" },
+                Rc::new(move || ui.toggle_private())))
+            .child(button(if dark { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark()))))
+}
+
+/// "3 min ago"
+fn ago(ms: i64) -> String {
+    let secs = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 1000;
+    match secs {
+        0..=59 => "just now".into(),
+        60..=3599 => format!("{} min ago", secs / 60),
+        3600..=86_399 => format!("{} h ago", secs / 3600),
+        _ => format!("{} d ago", secs / 86_400),
+    }
+}
+
+fn main(ui: Ui) -> View {
+    view().flex_1().min_w(px(0.0)).child(scroll().flex_1().child(view().p(px(sp::XL)).pt(px(20.0)).gap(px(sp::SECTION)).child(dynamic(move || {
+        // tracked: the page, the copy, privacy (every amount is drawn again)
+        let p = ui.page.get();
+        let _ = ui.private.get();
+        let _ = ui.dark.get();
+        let mut out = vec![header(ui, p).into_element()];
+        let body: Vec<AnyElement> = ui.store.with(|s| match s {
+            None => vec![ui::caption("Loading the local copy…").into_element()],
+            Some(Err(m)) => vec![missing(m).into_element()],
+            Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
+            Some(Ok(s)) => match p {
+                Page::Overview => pages::overview::render(s, move |p| ui.go(p), ui.growth),
+                _ => vec![not_ported(p).into_element()],
+            },
+        });
+        out.extend(body);
+        out
+    }))))
+}
+
+/// A page the GPUI app has and this one doesn't yet.
+fn not_ported(p: Page) -> View {
+    ui::card()
+        .p(px(28.0))
+        .items_center()
+        .gap(px(10.0))
+        .child(view().w(px(44.0)).h(px(44.0)).rounded(px(12.0)).bg(current_theme().primary.opacity(0.14)).items_center().justify_center()
+            .child(crate::icon::icon(p.icon(), 20.0).text_color(current_theme().primary)))
+        .child(ui::title(format!("{} isn't in this app yet", p.label())))
+        .child(ui::caption_wrap("The pages move over from the GPUI app one at a time. Until this one does, open it in Anser."))
+}
+
+fn missing(m: &Missing) -> View {
+    let (title, body) = match m {
+        Missing::Locked => ("The local copy is locked".to_owned(),
+            "It is encrypted with a passphrase. Unlock it in Anser, or start this app with FINANCE_DESKTOP_PASSPHRASE set.".to_owned()),
+        Missing::NoCopy(why) => ("No local copy yet".to_owned(),
+            format!("Sign in and sync in Anser first, or try the demo household: anser-nsh --demo. ({why})")),
+    };
+    ui::card().p(px(28.0)).gap(px(8.0)).child(ui::title(title)).child(ui::caption_wrap(body))
+}
