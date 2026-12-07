@@ -176,6 +176,20 @@ pub fn merchant_slug(text: &str) -> Option<&'static str> {
     MERCHANTS.iter().find(|(k, _)| w.contains(&words(k))).map(|(_, v)| *v)
 }
 
+/// Bank / exchange / wallet behind a source key -> slug.
+pub fn source_slug(source: &str) -> Option<&'static str> {
+    let s = source.to_ascii_lowercase();
+    [("hsbc", "hsbc"), ("n26", "n26"), ("revolut", "revolut"), ("binance", "binance"), ("okx", "okx"), ("trezor", "trezor")]
+        .into_iter()
+        .find(|(k, _)| s.starts_with(k))
+        .map(|(_, v)| v)
+}
+
+/// The mark for a data source ("hsbc_card", "binance").
+pub fn for_source(source: &str) -> Mark {
+    source_slug(source).map(Mark::Logo).unwrap_or_else(|| Mark::Monogram(monogram(source)))
+}
+
 /// One or two letters for a name: skips card-terminal prefixes and digits.
 pub fn monogram(text: &str) -> String {
     const NOISE: &[&str] = &["pos", "mdc", "gpay", "sales:", "kpay", "bbmsl", "qfpay", "yeahpay", "cr", "to", "the"];

@@ -6,6 +6,7 @@
 //! (`finance_core::cache`). `--demo` builds the demo household (made-up data)
 //! into the demo profile's folder first, as the GPUI app's demo does.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use chrono::NaiveDate;
-use finance_core::{Bundle, Ledger, cache, recurring};
+use finance_core::{Bundle, Ledger, cache, filter::Trips, recurring, search::Searcher};
 use serde::Deserialize;
 
 static DEMO: AtomicBool = AtomicBool::new(false);
@@ -34,6 +35,10 @@ pub struct Store {
     pub series: Vec<recurring::Series>,
     pub budgets: BTreeMap<String, f64>,
     pub calendar: Calendar,
+    /// what `trip:` can name (the trips travel finds)
+    pub trips: Trips,
+    /// the Transactions search (its matcher keeps buffers between keystrokes)
+    pub searcher: RefCell<Searcher>,
 }
 
 /// One load: a signal holds it, and compares it by identity.
@@ -75,7 +80,10 @@ fn read(dir: PathBuf) -> Result<Store> {
     // settings the server keeps (budgets, the calendar) ride in the bundle
     finance_core::user_settings::set_from_bundle(&bundle);
     let series = recurring::detect(&ledger);
-    Ok(Store { budgets: budgets(), calendar: Calendar::load(), bundle, ledger, series })
+    let trips = Trips::from_trips(&finance_core::travel::discover(&ledger));
+    let mut searcher = Searcher::default();
+    searcher.set_trips(trips.clone());
+    Ok(Store { budgets: budgets(), calendar: Calendar::load(), bundle, ledger, series, trips, searcher: RefCell::new(searcher) })
 }
 
 /// Today, for the running month. `FINANCE_DESKTOP_TODAY=2026-09-18` pins it

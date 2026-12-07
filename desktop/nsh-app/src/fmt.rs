@@ -44,6 +44,16 @@ pub fn int(v: f64) -> String {
     if v < -0.5 { format!("−{s}") } else { s }
 }
 
+/// 1234.5 -> "1,234.50" (two decimals, grouped).
+pub fn dec2(v: f64) -> String {
+    if private() {
+        return MASK.into();
+    }
+    let cents = (v.abs() * 100.).round() as u64;
+    let s = format!("{}.{:02}", group(cents / 100), cents % 100);
+    if v < 0. && cents > 0 { format!("−{s}") } else { s }
+}
+
 /// The base currency's code: the profile's.
 pub fn base_ccy() -> String {
     finance_core::base::currency()

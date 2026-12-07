@@ -35,6 +35,15 @@ Build under the shared lock like every build here:
   Budgets / Next 30 days, the year in review card, the projection (its three
   growth choices, milestones and chart) and the latest activity with the
   bundled logos.
+- **Transactions:** the search box (the whole query language, the same
+  `finance_core::search`), the filter bar (chips that remove or flip, "Clear
+  all", pickers for account, category, merchant, currency and trip with row
+  counts, menus for date, amount and direction), the summary strip, the
+  table (NSH's `DataTable`: logos, category icons, sorting by date, amount
+  and native amount), the row menu (only / hide its merchant or category)
+  and the detail sheet (the row, the same merchant over time, "Show all in
+  table"). Not yet: changing a row's category, the deep dives, saved
+  filters, the custom date and amount prompts, the plot, the phone list.
 
 Every other page says it isn't here yet.
 
@@ -57,8 +66,9 @@ of the crates' version (0.8.1).
   each token, so dark / light is `set_color_scheme` with no rebuild.
 - `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
   sparklines, the pace bar).
-- `src/fmt.rs`, `src/logo.rs`: the GPUI app's formatting and logo matching,
-  copied (they leave with the GPUI app).
+- `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's
+  formatting, logo matching and category icons, copied (they leave with the
+  GPUI app).
 - `src/pages/`: one file per page, as in `desktop/app/src/pages`.
 
 NSH notes worth knowing:
@@ -67,5 +77,10 @@ NSH notes worth knowing:
   must be inside a `dynamic` (the shell is), or they keep NSH's defaults.
 - Since 0.7 the root returns an `app_window()`; without it no window shows.
 - `font_weight` isn't reactive; colors and sizes take closures.
+- A `DataTable` cell drawn by `render_cell` is drawn again only when its
+  value (row, column, text, selected) changes. Transactions makes every
+  column's text the row's ledger index, so a new search redraws the cells.
+- Menu items have no look of their own: the app draws the row inside
+  `menu_item()`. The sort chevrons take `selected:` classes.
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).

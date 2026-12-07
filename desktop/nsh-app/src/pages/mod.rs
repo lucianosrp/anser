@@ -5,6 +5,7 @@
 
 pub mod overview;
 pub mod projection;
+pub mod transactions;
 
 use finance_core::capabilities::Capabilities;
 
@@ -69,7 +70,7 @@ impl Page {
 
     /// Drawn by this app yet (else a pointer back to the GPUI app).
     pub fn ported(self) -> bool {
-        matches!(self, Page::Overview)
+        matches!(self, Page::Overview | Page::Transactions)
     }
 
     pub fn label(self) -> &'static str {

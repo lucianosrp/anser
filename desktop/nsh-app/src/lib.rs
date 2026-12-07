@@ -11,6 +11,7 @@
 //! the search palette, the unlock screen for a passphrase copy, the compact
 //! (phone) layout and the collapsed sidebar.
 
+pub mod category;
 pub mod fmt;
 pub mod icon;
 pub mod logo;
@@ -42,6 +43,7 @@ struct Ui {
     private: Signal<bool>,
     dark: Signal<bool>,
     growth: Signal<Growth>,
+    txn: pages::transactions::Txn,
 }
 
 impl Ui {
@@ -89,6 +91,7 @@ pub fn App() -> impl IntoElement {
         // "system": dark until the first Ctrl+T (as the GPUI app falls back)
         dark: signal(cfg.mode != "light"),
         growth: signal(Growth::default()),
+        txn: pages::transactions::Txn::new(),
     };
     keys(ui);
     load(ui);
@@ -310,24 +313,33 @@ fn ago(ms: i64) -> String {
 }
 
 fn main(ui: Ui) -> View {
-    view().flex_1().min_w(px(0.0)).child(scroll().flex_1().child(view().p(px(sp::XL)).pt(px(20.0)).gap(px(sp::SECTION)).child(dynamic(move || {
+    view().flex_1().min_w(px(0.0)).child(dynamic(move || {
         // tracked: the page, the copy, privacy (every amount is drawn again)
         let p = ui.page.get();
         let _ = ui.private.get();
         let _ = ui.dark.get();
-        let mut out = vec![header(ui, p).into_element()];
+        let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
             None => vec![ui::caption("Loading the local copy…").into_element()],
             Some(Err(m)) => vec![missing(m).into_element()],
             Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, move |p| ui.go(p), ui.growth),
+                Page::Transactions => {
+                    // the table scrolls itself and fills the window
+                    fills = true;
+                    pages::transactions::render(s, ui.txn)
+                }
                 _ => vec![not_ported(p).into_element()],
             },
         });
-        out.extend(body);
-        out
-    }))))
+        let page = view().p(px(sp::XL)).pt(px(20.0)).gap(px(sp::SECTION)).child(header(ui, p)).children(body);
+        if fills {
+            vec![page.flex_1().min_h(px(0.0)).into_element()]
+        } else {
+            vec![scroll().flex_1().child(page).into_element()]
+        }
+    }))
 }
 
 /// A page the GPUI app has and this one doesn't yet.
