@@ -70,6 +70,12 @@ Build under the shared lock like every build here:
   cost, next due or name, and the ended list. The account menu and the
   status switch narrow the lists; a row opens its latest charge's detail
   sheet.
+- **Cash flow:** this month or next as a calendar (paid, expected, on the
+  card, the days under the threshold), the four tiles, the projected cash
+  day by day (steps, the threshold across when it comes near), the next 30
+  days and your own entries: add, remove, set the threshold. Kept with the
+  server's settings, else calendar.toml; the demo writes only a file
+  `FINANCE_DESKTOP_CALENDAR` names (budgets likewise), never your own.
 
 Every other page says it isn't here yet.
 

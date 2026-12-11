@@ -39,7 +39,7 @@ const OWED_EXPLAIN: &str = "Money that left your accounts but is still yours: de
 
 /// The page, top to bottom. `go` opens another page; `growth` is the
 /// projection's choice (kept by the app, so it survives a page switch).
-pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, go: impl Fn(Page) + Clone + 'static, growth: Signal<Growth>) -> Vec<AnyElement> {
+pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal: &crate::store::Calendar, go: impl Fn(Page) + Clone + 'static, growth: Signal<Growth>) -> Vec<AnyElement> {
     let b = &s.bundle;
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let total = nw("total_hkd");
@@ -115,7 +115,7 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, go: 
         .child(Tile::explained("Cash drag", "What your bank cash would earn each month at today's 3-month US T-bill yield (for example in IB01). It is an opportunity cost, not a fee you pay.", drag.map(|d| format!("{}/mo", fmt::money(d))).unwrap_or("—".into()))
             .sub(format!("idle cash at {}% T-bill", b.f64(&["costs", "cash_drag", "pct"]).unwrap_or(0.))).tone(ui::money_out()).render())
         .child(budgets_tile(s, budgets, go.clone()))
-        .when(caps.has("cashflow"), |d| d.child(next30_tile(&crate::store::next30(s))))
+        .when(caps.has("cashflow"), |d| d.child(next30_tile(&crate::store::next30(s, cal))))
         .into_element());
 
     // ---------- the year in review ----------

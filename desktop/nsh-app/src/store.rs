@@ -121,13 +121,29 @@ fn budgets() -> BTreeMap<String, f64> {
 }
 
 /// The cash-flow calendar's settings (`calendar.toml`, or the server's):
-/// the accounts the balance follows and the user's own entries.
-#[derive(Clone, Debug, Default, Deserialize)]
+/// the low-balance threshold, the accounts the balance follows and the
+/// user's own entries. The Cash flow page edits it (pages/cashflow.rs).
+#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct Calendar {
+    /// flag the days the projected balance dips under this
+    pub low_balance: f64,
+    /// `net_worth.by_source` keys the balance follows; empty = all bank cash
     pub accounts: Vec<String>,
+    /// commitments the ledger can't see yet
     #[serde(rename = "entry")]
     pub entries: Vec<recurring::Manual>,
+}
+
+impl Default for Calendar {
+    fn default() -> Self {
+        Calendar { low_balance: 50_000., accounts: Vec::new(), entries: Vec::new() }
+    }
+}
+
+/// `calendar.toml` next to theme.toml (`FINANCE_DESKTOP_CALENDAR` moves it).
+pub fn calendar_path() -> PathBuf {
+    std::env::var_os("FINANCE_DESKTOP_CALENDAR").map(PathBuf::from).unwrap_or_else(|| config_dir().join("calendar.toml"))
 }
 
 impl Calendar {
@@ -135,24 +151,45 @@ impl Calendar {
         if let Some(v) = finance_core::user_settings::get("calendar") {
             return serde_json::from_value(v).unwrap_or_default();
         }
-        let path = std::env::var_os("FINANCE_DESKTOP_CALENDAR").map(PathBuf::from).unwrap_or_else(|| config_dir().join("calendar.toml"));
-        std::fs::read_to_string(path).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(calendar_path()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
     }
+
+    /// Only the accounts the balance follows (all of them by default).
+    pub fn filter(&self, plan: Vec<recurring::Planned>) -> Vec<recurring::Planned> {
+        if self.accounts.is_empty() {
+            return plan;
+        }
+        plan.into_iter().filter(|p| p.account.is_empty() || self.accounts.contains(&p.account) || !p.affects_cash).collect()
+    }
+}
+
+/// Where a setting the pages edit is kept: the server's settings when it
+/// keeps them (every device shares them), else the local file. The demo
+/// writes only a file its env var names, and otherwise keeps the change
+/// until quit: it never writes over your own settings.
+pub fn keep_setting(key: &str, value: serde_json::Value, file: Option<PathBuf>, body: impl FnOnce() -> anyhow::Result<String>) -> anyhow::Result<String> {
+    if !demo() && finance_core::user_settings::save(key, value) {
+        return Ok("the server".into());
+    }
+    let Some(p) = file else { return Ok("this session (the demo saves nothing)".into()) };
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    std::fs::write(&p, body()?)?;
+    Ok(p.display().to_string())
+}
+
+/// The file a setting goes to: in the demo only one its env var names.
+pub fn setting_file(env: &str, path: PathBuf) -> Option<PathBuf> {
+    if demo() { std::env::var_os(env).map(PathBuf::from) } else { Some(path) }
 }
 
 /// Expected cash in and out over the next 30 days (the Overview tile), as
 /// the Cash flow page plans it.
-pub fn next30(s: &Store) -> recurring::Outlook {
-    const HORIZON_DAYS: i64 = 30;
-    const BIG_PAYMENT_HKD: f64 = 2_000.;
+pub fn next30(s: &Store, cal: &Calendar) -> recurring::Outlook {
     let today = today();
-    let plan = recurring::plan(&s.series, &s.calendar.entries, today, today + chrono::Duration::days(HORIZON_DAYS));
-    let plan: Vec<_> = if s.calendar.accounts.is_empty() {
-        plan
-    } else {
-        plan.into_iter().filter(|p| p.account.is_empty() || s.calendar.accounts.contains(&p.account) || !p.affects_cash).collect()
-    };
-    recurring::outlook(&plan, BIG_PAYMENT_HKD)
+    let plan = cal.filter(recurring::plan(&s.series, &cal.entries, today, today + chrono::Duration::days(crate::pages::cashflow::HORIZON_DAYS)));
+    recurring::outlook(&plan, crate::pages::cashflow::BIG_PAYMENT)
 }
 
 pub type Shared = Arc<Store>;

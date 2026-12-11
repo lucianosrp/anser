@@ -4,6 +4,7 @@
 //! say so ([`Page::ported`]).
 
 pub mod budgets;
+pub mod cashflow;
 pub mod overview;
 pub mod projection;
 pub mod spending;
@@ -74,7 +75,7 @@ impl Page {
 
     /// Drawn by this app yet (else a pointer back to the GPUI app).
     pub fn ported(self) -> bool {
-        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions | Page::Subscriptions)
+        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions | Page::Subscriptions | Page::CashFlow)
     }
 
     pub fn label(self) -> &'static str {

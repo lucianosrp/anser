@@ -115,22 +115,14 @@ pub fn parse_amount(s: &str) -> Option<f64> {
 }
 
 /// To the server when it keeps settings (every device shares them), else
-/// budgets.toml. Says where.
+/// budgets.toml (`store::keep_setting`). Says where.
 fn save(monthly: &BTreeMap<String, f64>) -> anyhow::Result<String> {
-    let value = serde_json::json!({ "monthly": monthly });
-    if !crate::store::demo() && finance_core::user_settings::save("budgets", value) {
-        return Ok("the server".into());
-    }
-    let p = crate::store::budgets_path();
-    if let Some(dir) = p.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     #[derive(serde::Serialize)]
     struct File<'a> {
         monthly: &'a BTreeMap<String, f64>,
     }
-    std::fs::write(&p, toml::to_string(&File { monthly })?)?;
-    Ok(p.display().to_string())
+    let file = crate::store::setting_file("FINANCE_DESKTOP_BUDGETS", crate::store::budgets_path());
+    crate::store::keep_setting("budgets", serde_json::json!({ "monthly": monthly }), file, || Ok(toml::to_string(&File { monthly })?))
 }
 
 fn month() -> String {

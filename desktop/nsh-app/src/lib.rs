@@ -52,6 +52,7 @@ struct Ui {
     spend: pages::spending::Spend,
     bud: pages::budgets::Bud,
     subs: pages::subscriptions::Subs,
+    cf: pages::cashflow::Cf,
 }
 
 impl Ui {
@@ -119,6 +120,7 @@ pub fn App() -> impl IntoElement {
         spend: pages::spending::Spend::new(),
         bud: pages::budgets::Bud::new(),
         subs: pages::subscriptions::Subs::new(),
+        cf: pages::cashflow::Cf::new(),
     };
     keys(ui);
     load(ui);
@@ -164,6 +166,7 @@ fn load(ui: Ui) {
         };
         if let Ok(st) = &s {
             ui.bud.budgets.set(st.budgets.clone());
+            ui.cf.load(st.calendar.clone());
         }
         ui.store.set(Some(s));
     });
@@ -380,10 +383,11 @@ fn main(ui: Ui) -> View {
             Some(Err(m)) => vec![missing(m).into_element()],
             Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
             Some(Ok(s)) => match p {
-                Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), move |p| ui.go(p), ui.growth),
+                Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), ui.growth),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
+                Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;
