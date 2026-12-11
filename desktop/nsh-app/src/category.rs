@@ -4,6 +4,7 @@
 //! Matching is on word starts ("rent" matches "Rent" and "Rental", not
 //! "Current"); unknown names get a plain tag.
 
+use crate::zoom::px;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 

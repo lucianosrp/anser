@@ -3,6 +3,7 @@
 //! (runway, savings rate, cash drag, budgets, the next 30 days), the year in
 //! review, the projection and the latest movements.
 
+use crate::zoom::px;
 use finance_core::{Bundle, Entry, Kind, budget};
 use nsh_base::{
     plot::{AxisLabelPlacement, AxisPlacement, Curve, Scale, TickFormat, area, grid, line, plot, plot_axis},
@@ -122,7 +123,7 @@ pub fn render(s: &Store, go: impl Fn(Page) + Clone + 'static, growth: Signal<Gro
         let go = go.clone();
         out.push(ui::card_interactive(move || go(Page::Review))
             .child(view().flex_row().items_center().gap(px(12.0))
-                .child(view().w(px(34.0)).h(px(34.0)).rounded(px(10.0)).bg(theme().primary.opacity(0.14)).items_center().justify_center()
+                .child(view().w(px(34.0)).h(px(34.0)).rounded(crate::ui::r(10.0)).bg(theme().primary.opacity(0.14)).items_center().justify_center()
                     .child(crate::icon::icon("calendar-range", 17.0).text_color(theme().primary)))
                 .child(view().flex_1().min_w(px(0.0))
                     .child(ui::title(format!("Your {year} in review")))
@@ -143,7 +144,7 @@ pub fn render(s: &Store, go: impl Fn(Page) + Clone + 'static, growth: Signal<Gro
 #[allow(clippy::too_many_arguments)]
 fn hero(b: &Bundle, total: f64, liab: f64, property: f64, has_home: bool, buckets: &[(&str, f64, &'static str)],
         pct_of: &dyn Fn(f64) -> f64, d_month: Option<f64>, d_year: Option<f64>) -> View {
-    let alloc = view().flex_row().w_full().h(px(6.0)).gap(px(2.0)).rounded_full().overflow_hidden()
+    let alloc = view().flex_row().w_full().h(px(6.0)).gap(px(2.0)).rounded(ui::r(3.0)).overflow_hidden()
         .children(buckets.iter().filter(|(_, v, _)| *v > 0.).map(|(_, v, c)| view().h_full().flex_grow(pct_of(*v).max(0.5) as f32).bg(ui::tok(c))));
     let legend = view().flex_row().flex_wrap().gap(px(sp::L))
         .children(buckets.iter().filter(|(l, v, _)| *l != "Owed" || *v > 0.).map(|(l, v, c)| {
@@ -163,7 +164,7 @@ fn hero(b: &Bundle, total: f64, liab: f64, property: f64, has_home: bool, bucket
             .when(!as_of.is_empty(), |d| d.child(ui::caption(format!("as of {as_of}")))))
         .child(view().flex_row().items_baseline().gap(px(6.0))
             .child(text(fmt::sym()).text_size(px(16.0)).text_color(theme().muted_foreground))
-            .child(text(fmt::int(total)).text_size(px(ts::HERO)).line_height(px(40.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums()))
+            .child(text(fmt::int(total)).text_size(px(ts::HERO)).line_height(px(40.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(ui::hero_color())))
         .child(view().flex_row().flex_wrap().gap(px(8.0))
             .when_some(d_month, |d, p| d.child(ui::delta_over(p, "this month")))
             .when_some(d_year, |d, p| d.child(ui::delta_over(p, "in 12 months")))
@@ -214,9 +215,9 @@ fn hero(b: &Bundle, total: f64, liab: f64, property: f64, has_home: bool, bucket
                 .cross_line_class("w-px bg-primary/40")
                 .dot_class("size-2 rounded-full bg-primary border-2 border-card")
                 .on_hover_change(move |i: &Option<u32>| hovered.set(*i))
-                .child(grid().y(ticks.clone()).stroke_color(theme().border))
+                .child(grid().y(ticks.clone()).stroke_color(theme().border).stroke_width(px(1.0)))
                 .child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Inside)
-                    .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class("text-[11px] text-muted-foreground"))
+                    .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class(format!("text-{} text-muted-foreground", crate::zoom::class_px(11.))))
                 .child(area().curve(Curve::Natural).background_class("bg-linear-to-b from-primary/30 to-primary/0"))
                 .child(line().curve(Curve::Natural).stroke_color(theme().primary)),
         )

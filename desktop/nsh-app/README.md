@@ -27,8 +27,12 @@ Build under the shared lock like every build here:
   hidden when the server has nothing for it, key hints), the header (title,
   the local copy's age or the demo pill, privacy, dark / light), the keys
   (Ctrl+1…9, Ctrl+Y, Ctrl+U, Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark /
-  light, both saved to theme.toml), and the theme: every built-in palette in
-  both modes and a hex accent.
+  light, Ctrl +/-/0 zoom, all saved to theme.toml), and the theme: every
+  built-in palette in both modes, a hex accent, the desktop theme
+  ("matugen" / "matugen-accent": Omarchy's colors.toml, else matugen's
+  JSON), the zoom, and the terminal palette's look (the bundled JetBrains
+  Mono, square corners, the `> page` prompt, ruled headings, bracketed
+  chips).
 - **Overview, complete:** the hero (net worth, its changes, the allocation, the
   3-year chart with its hover), the Cash / Investments / Crypto / Owed / Home
   tiles with sparklines and ⓘ explainers, Runway / Savings rate / Cash drag /
@@ -62,7 +66,7 @@ Every other page says it isn't here yet.
 Sync (this app reads the copy the GPUI app keeps current), the search
 palette, the unlock screen for a passphrase-encrypted copy (set
 `FINANCE_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
-collapsed sidebar, the accounts menu, matugen / Omarchy accents and glass's
+collapsed sidebar, the accounts menu, "Saved" filters and glass's
 transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
 of the crates' version (0.8.1).
 
@@ -74,6 +78,8 @@ of the crates' version (0.8.1).
   calendar.
 - `src/theme.rs`: the GPUI app's palettes as NSH theme tokens, both modes in
   each token, so dark / light is `set_color_scheme` with no rebuild.
+- `src/zoom.rs`: the zoom. Its `px` shadows NSH's in every file, so every
+  length follows it; rem lengths follow the theme's `font-size` token.
 - `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
   sparklines, the pace bar).
 - `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by

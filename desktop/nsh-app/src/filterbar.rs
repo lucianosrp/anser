@@ -5,6 +5,7 @@
 //! rewritten one to `on_query`. Transactions shows every button, Spending
 //! the accounts and categories that count.
 
+use crate::zoom::px;
 use std::rc::Rc;
 
 use finance_core::filter::{self, DateRange, Dim, Filter, Term};
@@ -137,7 +138,7 @@ fn chip(label: String, exclude: bool, flip: Option<impl Fn() + 'static>, remove:
         label = label
             .cursor(Cursor::Pointer)
             .on_press(move |_: &PressEvent| flip())
-            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(px(6.0)).bg(theme().popover).border_1()
+            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(crate::ui::r(6.0)).bg(theme().popover).border_1()
                 .border_color(theme().border).child(text(tip).text_size(px(ts::CAPTION))));
     }
     view()
@@ -148,7 +149,7 @@ fn chip(label: String, exclude: bool, flip: Option<impl Fn() + 'static>, remove:
         .pl(px(8.0))
         .pr(px(2.0))
         .gap(px(2.0))
-        .rounded(px(6.0))
+        .rounded(crate::ui::r(6.0))
         .border_1()
         .border_color(border)
         .bg(bg)
@@ -157,7 +158,7 @@ fn chip(label: String, exclude: bool, flip: Option<impl Fn() + 'static>, remove:
             view()
                 .w(px(20.0))
                 .h(px(20.0))
-                .rounded(px(4.0))
+                .rounded(crate::ui::r(4.0))
                 .items_center()
                 .justify_center()
                 .cursor(Cursor::Pointer)
@@ -175,7 +176,7 @@ pub fn ghost_button(label: &str, icon: Option<&str>) -> View {
         .gap(px(5.0))
         .h(px(24.0))
         .px(px(7.0))
-        .rounded(px(6.0))
+        .rounded(crate::ui::r(6.0))
         .cursor(Cursor::Pointer)
         .hover(|s| s.bg(theme().accent));
     if let Some(i) = icon {
@@ -184,7 +185,7 @@ pub fn ghost_button(label: &str, icon: Option<&str>) -> View {
     b.child(text(label.to_owned()).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground))
 }
 
-pub const POPUP: &str = "rounded-lg border border-border bg-popover p-1 shadow-lg";
+pub const POPUP: &str = "rounded-(--radius) border border-border bg-popover p-1 shadow-lg";
 
 pub fn check_item(label: &str, checked: bool, press: impl Fn() + 'static) -> impl IntoElement {
     menu_item()
@@ -199,7 +200,7 @@ pub fn check_item(label: &str, checked: bool, press: impl Fn() + 'static) -> imp
                 .min_w(px(180.0))
                 .pl(px(6.0))
                 .pr(px(12.0))
-                .rounded(px(6.0))
+                .rounded(crate::ui::r(6.0))
                 .cursor(Cursor::Pointer)
                 .hover(|s| s.bg(theme().accent))
                 .child(view().w(px(16.0)).items_center().child(if checked {
@@ -318,7 +319,7 @@ fn picker(s: &Rc<Store>, dim: Dim, negate: bool, f: &Filter, on_query: OnQuery) 
                         .gap(px(8.0))
                         .h(px(28.0))
                         .px(px(8.0))
-                        .rounded(px(6.0))
+                        .rounded(crate::ui::r(6.0))
                         .cursor(Cursor::Pointer)
                         .hover(|s| s.bg(theme().accent))
                         .on_press(move |_: &PressEvent| {
@@ -360,7 +361,7 @@ fn picker(s: &Rc<Store>, dim: Dim, negate: bool, f: &Filter, on_query: OnQuery) 
                         .h(px(32.0))
                         .px(px(8.0))
                         .mb(px(4.0))
-                        .rounded(px(6.0))
+                        .rounded(crate::ui::r(6.0))
                         .border_1()
                         .border_color(theme().input)
                         .text_size(px(ts::BODY))

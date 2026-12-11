@@ -2,6 +2,7 @@
 //! ones the ported pages use, drawn with the element's text color
 //! (`stroke="currentColor"`).
 
+use crate::zoom::px;
 use nsh_core::{element::ImageSrc, prelude::*};
 
 const ICONS: &[(&str, &str)] = &[

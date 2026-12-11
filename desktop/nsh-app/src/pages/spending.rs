@@ -14,6 +14,7 @@
 //! Not here yet: the deep dives (a category opens the table on it, a row
 //! its detail sheet) and "Categorize Other" (the Categories page).
 
+use crate::zoom::px;
 use std::rc::Rc;
 
 use finance_core::filter::{Dim, Filter};
@@ -243,7 +244,7 @@ fn tab_switch(sp: Spend) -> View {
         view()
             .px(px(12.0))
             .py(px(4.0))
-            .rounded(px(6.0))
+            .rounded(crate::ui::r(6.0))
             .cursor(Cursor::Pointer)
             .bg(if on { theme().secondary } else { theme().secondary.opacity(0.0) })
             .on_press(move |_: &PressEvent| if !on { sp.tab.set(this) })
@@ -252,7 +253,7 @@ fn tab_switch(sp: Spend) -> View {
                 .text_color(if on { theme().foreground } else { theme().muted_foreground }))
     };
     view().flex_row().child(
-        view().flex_row().p(px(3.0)).gap(px(2.0)).rounded(px(8.0)).border_1().border_color(theme().border)
+        view().flex_row().p(px(3.0)).gap(px(2.0)).rounded(crate::ui::r(8.0)).border_1().border_color(theme().border)
             .children(Tab::ALL.map(seg)),
     )
 }
@@ -272,7 +273,7 @@ fn month_view(s: &Rc<Store>, f: &Figures, query: &str, selected: Option<String>,
     let mut strip = view().gap(px(8.0)).child(filterbar::bar(s, query, filterbar::SPENDING, on_query));
     if active {
         strip = strip.child(
-            view().flex_row().items_center().gap(px(8.0)).px(px(12.0)).py(px(8.0)).rounded(px(10.0))
+            view().flex_row().items_center().gap(px(8.0)).px(px(12.0)).py(px(8.0)).rounded(crate::ui::r(10.0))
                 .bg(ui::tok("warning").opacity(0.12)).border_1().border_color(ui::tok("warning").opacity(0.4))
                 .child(crate::icon::icon("list-filter", 14.0).text_color(ui::tok("warning")))
                 .child(ui::caption_wrap("Filtered: every number, chart and the flows below count only the bank and card rows the filter keeps, worked out from the ledger (so totals can differ a little from the unfiltered view).")
@@ -306,7 +307,7 @@ fn month_view(s: &Rc<Store>, f: &Figures, query: &str, selected: Option<String>,
         view()
             .w(px(28.0))
             .h(px(28.0))
-            .rounded(px(7.0))
+            .rounded(crate::ui::r(7.0))
             .items_center()
             .justify_center()
             .when(!off, |d| d.cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent)).on_press(move |_: &PressEvent| sp.step(&st, step)))
@@ -407,20 +408,21 @@ pub(super) fn stacked_bars(labels: Vec<String>, series: Vec<(&'static str, Vec<f
     let totals: Vec<f64> = (0..n).map(|i| series.iter().map(|s| s.1[i].max(0.)).sum()).collect();
     let max = totals.iter().copied().fold(0., f64::max);
     let mut ticks = nice_ticks(0., max.max(1.));
-    // a short chart: only zero and the top, and no labels (they would sit
-    // on the bars): the readout gives the values
-    let short = h < 140.;
-    if short && ticks.len() > 2 {
+    // a short chart: only zero and the top
+    if h < 140. && ticks.len() > 2 {
         ticks = vec![0., *ticks.last().unwrap_or(&1.)];
     }
     let rows = Rows::from_columns(n, series.iter().map(|(k, v, _)| ((*k).into(), v.clone())).collect::<Vec<_>>());
     let mut band = BandScale::default();
     band.padding_inner = Percentage(0.3);
     band.padding_outer = Percentage(0.15);
-    band.max_band_width = Some(Points(36.0));
+    band.max_band_width = Some(px(36.0));
     let mut top = BarCornerRadii::default();
-    top.top_left = Points(3.0);
-    top.top_right = Points(3.0);
+    top.top_left = px(3.0);
+    top.top_right = px(3.0);
+    // every band labelled, or only the ends when there are too many
+    let shown: Vec<f64> = if n <= 24 { (0..n).map(|i| i as f64).collect() } else { vec![0., (n - 1) as f64] };
+    let label_class = format!("text-{} text-muted-foreground", crate::zoom::class_px(11.));
     let hovered = signal(None::<u32>);
     let mut chart = plot()
         .data(rows)
@@ -430,11 +432,13 @@ pub(super) fn stacked_bars(labels: Vec<String>, series: Vec<(&'static str, Vec<f
         .w_full()
         .h(px(h))
         .on_hover_change(move |i: &Option<u32>| hovered.set(*i))
-        .child(grid().y(ticks.clone()).stroke_color(theme().border));
-    if !short {
-        chart = chart.child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Inside)
-            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class("text-[11px] text-muted-foreground"));
-    }
+        .child(grid().y(ticks.clone()).stroke_color(theme().border).stroke_width(px(1.0)))
+        // the labels sit outside the plot (the wrapper's padding): they never cover a bar
+        .child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Outside)
+            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class(label_class.clone()))
+        .child(plot_axis().placement(AxisPlacement::Bottom).label_placement(AxisLabelPlacement::Outside)
+            .tick_values(shown).format(TickFormat::from_fn(move |v, _| labels.get(v as usize).cloned().unwrap_or_default().into()))
+            .label_class(label_class));
     let last = series.len() - 1;
     for (k, (key, _, color)) in series.iter().enumerate() {
         let mut b = bar().value(RowAccessor::key(*key)).stack("s").fill_color(*color);
@@ -446,16 +450,7 @@ pub(super) fn stacked_bars(labels: Vec<String>, series: Vec<(&'static str, Vec<f
     view()
         .gap(px(6.0))
         .child(ui::caption(move || -> SharedString { readout(hovered.get().map(|i| i as usize)).into() }).tabular_nums())
-        .child(chart)
-        // the bands' labels: equal cells, as the bands are laid out (only
-        // the ends when there are too many)
-        .child(if n <= 24 {
-            view().flex_row().children(labels.into_iter().map(|l| view().flex_1().min_w(px(0.0)).items_center().child(ui::caption(l))))
-        } else {
-            view().flex_row().justify_between()
-                .child(ui::caption(labels.first().cloned().unwrap_or_default()))
-                .child(ui::caption(labels.last().cloned().unwrap_or_default()))
-        })
+        .child(view().pl(px(40.0)).pb(px(22.0)).child(chart))
 }
 
 /// Spending per month: the selected month in full color.
@@ -493,7 +488,7 @@ fn bar_row(c: &str, v: f64, max: f64) -> View {
         .gap(px(10.0))
         .px(px(8.0))
         .py(px(5.0))
-        .rounded(px(7.0))
+        .rounded(crate::ui::r(7.0))
         .cursor(Cursor::Pointer)
         .hover(|s| s.bg(theme().accent))
         .child(category::tile(c, 24.0))
@@ -515,7 +510,7 @@ fn big_row(e: &Entry) -> View {
         .gap(px(10.0))
         .px(px(8.0))
         .py(px(5.0))
-        .rounded(px(7.0))
+        .rounded(crate::ui::r(7.0))
         .cursor(Cursor::Pointer)
         .hover(|s| s.bg(theme().accent))
         .child(ui::caption(e.date.get(5..).unwrap_or("").to_string()).w(px(40.0)).tabular_nums())
@@ -613,7 +608,7 @@ fn summary_tables(done: &[&Value], selected: &str) -> View {
     };
     let row = |label: String, inc: f64, sp: f64, fx: f64, vr: f64, inv: f64, highlight: bool| {
         let net = inc - sp;
-        view().flex_row().gap(px(8.0)).py(px(5.0)).px(px(6.0)).rounded(px(5.0))
+        view().flex_row().gap(px(8.0)).py(px(5.0)).px(px(6.0)).rounded(crate::ui::r(5.0))
             .bg(if highlight { theme().accent } else { theme().accent.opacity(0.0) })
             .child(cell(0, label, None))
             .child(cell(1, fmt::int(inc), Some(ui::money_in())))
@@ -738,7 +733,7 @@ fn flow_section(trend: &[Value], ledger: &Ledger, month: &str, pass: &dyn Fn(usi
             .link_background_class(SankeyLinkClass::from(RowClass::from_fn(move |i| ribbons.get(i).cloned().unwrap_or_default().into())))
             .node_label(RowText::from_fn(move |i| names.get(i).cloned().unwrap_or_default()))
             .value_label(SankeyValueLabel::from_fn(|_, v| fmt::compact(v).into()))
-            .node_label_class("px-2 text-xs text-muted-foreground max-w-48 truncate")
+            .node_label_class(format!("px-2 text-{} text-muted-foreground max-w-{} truncate", crate::zoom::class_px(12.), crate::zoom::class_px(140.)))
             .value_label_class("text-foreground font-medium"));
     let caption = format!("{} in · {} spent · {} invested · {} {}", fmt::compact(total_in), fmt::compact(total_out), fmt::compact(invested),
         if kept >= 0. { "kept" } else { "drawn from savings" }, fmt::compact(kept.abs()));
@@ -746,7 +741,7 @@ fn flow_section(trend: &[Value], ledger: &Ledger, month: &str, pass: &dyn Fn(usi
         .child(ui::section_info("Where the money went", &format!("{} · {caption}", fmt::month_label(month)),
             "Income by source flows into one pot, then out to spending by category (your share of shared bills), to investing (funds, broker, crypto), and what stayed as cash. When spending and investing exceed income, the difference comes from savings and appears as a source on the left. Transfers between your own accounts are left out."))
         // the labels sit outside the outer columns: room for them
-        .child(ui::card().child(view().px(px(110.0)).child(chart))))
+        .child(ui::card().child(view().px(px(150.0)).child(chart))))
 }
 
 #[cfg(test)]

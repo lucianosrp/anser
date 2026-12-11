@@ -3,6 +3,7 @@
 //! theme's tokens, named (`"chart-3"`, `"money-in"`) so one name gives a
 //! stroke and the matching Tailwind fill class.
 
+use crate::zoom::px;
 use nsh_base::{
     plot::{Curve, area, line, plot},
     theme, tooltip,
@@ -53,12 +54,48 @@ pub fn signed_color(v: f64) -> AdaptiveColor {
     if v >= 0. { money_in() } else { money_out() }
 }
 
+/// A corner radius: none under the terminal look (its corners are square).
+pub fn r(v: f32) -> Points {
+    px(if crate::theme::terminal() { 0. } else { v })
+}
+
+/// The color of a page's one hero figure: the ink, or the accent under the
+/// terminal look (a key figure is where the terminal's amber points).
+pub fn hero_color() -> AdaptiveColor {
+    if crate::theme::terminal() { theme().primary } else { theme().foreground }
+}
+
+/// The page's title in the header: its name, or under the terminal look a
+/// prompt, `> overview`, and a block cursor (steady: a ready page doesn't
+/// move).
+pub fn page_title(label: &str) -> View {
+    let base = |s: String| text(s).text_size(px(20.0)).line_height(px(26.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32);
+    if !crate::theme::terminal() {
+        return view().child(base(label.to_owned()));
+    }
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .child(base(">".into()).text_color(theme().primary))
+        .child(base(label.to_lowercase()))
+        .child(view().w(px(10.0)).h(px(20.0)).bg(theme().primary.opacity(0.85)))
+}
+
+/// The terminal look's rule beside a heading: a hairline, a short lead-in
+/// or the fill to the end of the row (the GPUI app types box glyphs; a
+/// line needs no clipping).
+fn rule(fill: bool) -> View {
+    let line = view().h(px(1.0)).bg(theme().muted_foreground.opacity(0.35));
+    if fill { line.flex_1().min_w(px(sp::L)) } else { line.w(px(14.0)).flex_shrink_0() }
+}
+
 /// A surface: hairline border, the raised card color.
 pub fn card() -> View {
     view()
         .gap(px(4.0))
         .p(px(sp::L))
-        .rounded(px(10.0))
+        .rounded(r(10.0))
         .border_1()
         .border_color(theme().border)
         .bg(theme().card)
@@ -108,7 +145,7 @@ pub fn info(explain: impl Into<SharedString>, size: f32) -> View {
                 .max_w(px(300.0))
                 .px(px(10.0))
                 .py(px(8.0))
-                .rounded(px(8.0))
+                .rounded(crate::ui::r(8.0))
                 .bg(theme().popover)
                 .border_1()
                 .border_color(theme().border)
@@ -122,36 +159,53 @@ pub fn eyebrow_info(label: impl Into<SharedString>, explain: impl Into<SharedStr
     view().flex_row().items_center().gap(px(5.0)).child(eyebrow(label)).child(info(explain, 12.0))
 }
 
-/// A section title, its caption, and the ⓘ.
+/// A section title, its caption, and the ⓘ. Under the terminal look a
+/// rule, `── TITLE ⓘ caption ─────`, the title in capitals in the accent.
 pub fn section_info(label: &str, caption_text: &str, explain: &str) -> View {
+    let term = crate::theme::terminal();
+    let title = if term {
+        text(label.to_uppercase()).text_size(px(ts::CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(theme().primary).number_of_lines(1u32)
+    } else {
+        text(label.to_owned()).text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32)
+    };
     view()
         .flex_row()
         .items_center()
         .gap(px(8.0))
-        .child(text(label.to_owned()).text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD))
-        .child(info(explain.to_owned(), 13.0))
-        .child(caption(SharedString::from(caption_text.to_owned())))
+        .when(term, |d| d.child(rule(false)))
+        .child(title)
+        .child(info(explain.to_owned(), if term { 12.0 } else { 13.0 }))
+        .child(caption(SharedString::from(caption_text.to_owned())).flex_shrink(1.0).min_w(px(0.0)))
+        .when(term, |d| d.flex_1().child(rule(true)))
 }
 
-/// A small colored tag: tinted background, colored text.
+/// A small colored tag: tinted background, colored text. Under the
+/// terminal look the text in brackets, `[held]`, unfilled.
 pub fn chip(s: impl Into<SharedString>, fg: AdaptiveColor) -> View {
+    let s: SharedString = s.into();
+    if crate::theme::terminal() {
+        return view().flex_row().flex_shrink_0().items_center().h(px(18.0))
+            .child(text(format!("[{s}]")).text_size(px(11.0)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(fg).number_of_lines(1u32));
+    }
     view()
         .flex_row()
         .flex_shrink_0()
         .items_center()
         .h(px(18.0))
         .px(px(6.0))
-        .rounded(px(5.0))
+        .rounded(crate::ui::r(5.0))
         .bg(fg.opacity(0.12))
-        .child(text(s.into()).text_size(px(11.0)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(fg).number_of_lines(1u32))
+        .child(text(s).text_size(px(11.0)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(fg).number_of_lines(1u32))
 }
 
 /// "▲ 4.4% 1m": a change, green up, red down, muted when flat.
 pub fn delta_over(pct: f64, period: &str) -> View {
+    // the terminal look signs it, [+4.4% 1m], where the others draw an arrow
+    let term = crate::theme::terminal();
     let (arrow, color) = if pct >= 0.05 {
-        ("▲ ", money_in())
+        (if term { "+" } else { "▲ " }, money_in())
     } else if pct <= -0.05 {
-        ("▼ ", money_out())
+        (if term { "−" } else { "▼ " }, money_out())
     } else {
         ("", theme().muted_foreground)
     };
@@ -186,7 +240,7 @@ pub fn kbd(keys: &str) -> View {
             .px(px(4.0))
             .h(px(17.0))
             .justify_center()
-            .rounded(px(4.0))
+            .rounded(crate::ui::r(4.0))
             .border_1()
             .border_color(theme().border)
             .child(text(label).text_size(px(10.0)).text_color(theme().muted_foreground))

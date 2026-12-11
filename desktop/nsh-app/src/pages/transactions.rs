@@ -17,6 +17,7 @@
 //! as"), the deep dives, saved filters, the custom date and amount prompts
 //! (type them in the search box), the plot, and the phone list.
 
+use crate::zoom::px;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -153,7 +154,7 @@ pub fn render(s: &Rc<Store>, txn: Txn) -> Vec<AnyElement> {
         .h(px(36.0))
         .px(px(10.0))
         .gap(px(8.0))
-        .rounded(px(8.0))
+        .rounded(crate::ui::r(8.0))
         .border_1()
         .border_color(theme().input)
         .bg(theme().background)
@@ -174,7 +175,7 @@ pub fn render(s: &Rc<Store>, txn: Txn) -> Vec<AnyElement> {
             vec![view()
                 .w(px(22.0))
                 .h(px(22.0))
-                .rounded(px(6.0))
+                .rounded(crate::ui::r(6.0))
                 .items_center()
                 .justify_center()
                 .cursor(Cursor::Pointer)
@@ -283,7 +284,7 @@ fn table(s: &Rc<Store>, txn: Txn, res: Memo<Results>) -> View {
     let mut classes = DataTableClasses::default();
     classes.root = Some("rounded-lg border border-border".into());
     classes.header = Some("bg-muted/40 border-b border-border".into());
-    classes.header_cell = Some("px-2 text-[12px] font-medium text-muted-foreground".into());
+    classes.header_cell = Some(format!("px-2 text-{} font-medium text-muted-foreground", crate::zoom::class_px(12.)).into());
     classes.cell = Some("px-2".into());
     // the chevron of the sort in force stands out; the other fades
     classes.sort_ascending = Some("text-muted-foreground/35 selected:text-primary".into());
@@ -412,7 +413,7 @@ fn row_menu(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
 fn popup_card() -> View {
     view()
         .p(px(4.0))
-        .rounded(px(8.0))
+        .rounded(crate::ui::r(8.0))
         .border_1()
         .border_color(theme().border)
         .bg(theme().popover)
@@ -426,7 +427,7 @@ fn menu_row(label: &str, icon: Option<&str>, press: impl Fn() + 'static) -> View
         .gap(px(8.0))
         .h(px(30.0))
         .px(px(8.0))
-        .rounded(px(6.0))
+        .rounded(crate::ui::r(6.0))
         .cursor(Cursor::Pointer)
         .hover(|s| s.bg(theme().accent))
         .on_press(move |_: &PressEvent| press())
@@ -461,7 +462,7 @@ fn summary(s: &filter::Summary) -> View {
         .gap(px(16.0))
         .px(px(12.0))
         .py(px(8.0))
-        .rounded(px(10.0))
+        .rounded(crate::ui::r(10.0))
         .border_1()
         .border_color(theme().border)
         .bg(theme().secondary)
@@ -493,7 +494,7 @@ pub fn detail(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
         vec![sheet()
             .default_open(true)
             .side(nsh_core::overlay::Placement::Right)
-            .popup_class("w-[460px] bg-background border-l border-border")
+            .popup_class(format!("w-{} bg-background border-l border-border", crate::zoom::class_px(460.)))
             .on_close(move || txn.detail.set(None))
             .child(scroll().flex_1().child(detail_body(&s.ledger, ix, e, txn)))
             .into_element()]
@@ -591,7 +592,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
                     .gap(px(6.0))
                     .h(px(30.0))
                     .px(px(10.0))
-                    .rounded(px(7.0))
+                    .rounded(crate::ui::r(7.0))
                     .border_1()
                     .border_color(theme().border)
                     .cursor(Cursor::Pointer)

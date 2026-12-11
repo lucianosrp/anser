@@ -5,6 +5,7 @@
 //! is drawn with the theme's text color (`fill="currentColor"` is written
 //! into each SVG, as GPUI tints its single-colour mask).
 
+use crate::zoom::px;
 use finance_core::exposure::class::{self as class, AssetClass, BondKind, Classification, Issuer, Vehicle};
 use finance_core::{Entry, Kind};
 use nsh_base::theme;

@@ -7,6 +7,7 @@
 //! Not here yet: the "Set up in Settings" button (Settings isn't ported:
 //! set the home up in Anser).
 
+use crate::zoom::px;
 use std::rc::Rc;
 
 use chrono::{Datelike, NaiveDate};
@@ -234,7 +235,7 @@ fn row(name: &str, last: f64, avg: f64, indent: bool, strong: bool, open: Option
         .gap(px(12.0))
         .py(px(5.0))
         .px(px(4.0))
-        .rounded(px(6.0))
+        .rounded(crate::ui::r(6.0))
         .child(view().flex_row().items_center().gap(px(8.0)).flex_1().min_w(px(0.0)).pl(px(if indent { sp::L } else { 0.0 }))
             .child(category::tile(name, 20.0))
             .child(text(name.to_owned()).text_size(px(ts::BODY)).number_of_lines(1u32)
@@ -519,7 +520,7 @@ fn whatif_card(loan: Params, now: NaiveDate, money: Rc<dyn Fn(f64) -> String>) -
     half_card()
         .child(view().h(px(18.0)).child(ui::eyebrow_info("Pay a little more", explain)))
         .child(view().flex_row().items_center().gap(px(8.0))
-            .child(input().w(px(120.0)).h(px(30.0)).px(px(8.0)).rounded(px(6.0)).border_1().border_color(theme().input)
+            .child(input().w(px(120.0)).h(px(30.0)).px(px(8.0)).rounded(crate::ui::r(6.0)).border_1().border_color(theme().input)
                 .text_size(px(ts::BODY)).placeholder("0").value(move || typed.get()).on_change(move |v: &str| typed.set(v.to_owned())))
             .child(ui::caption("extra a month")))
         .child(text(result).text_size(px(ts::BODY)))

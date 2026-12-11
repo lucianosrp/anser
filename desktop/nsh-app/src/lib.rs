@@ -20,7 +20,9 @@ pub mod pages;
 pub mod store;
 pub mod theme;
 pub mod ui;
+pub mod zoom;
 
+use crate::zoom::px;
 use std::rc::Rc;
 
 use nsh_base::theme as current_theme;
@@ -44,6 +46,7 @@ struct Ui {
     private: Signal<bool>,
     dark: Signal<bool>,
     growth: Signal<Growth>,
+    zoom: Signal<f32>,
     txn: pages::transactions::Txn,
     spend: pages::spending::Spend,
 }
@@ -59,6 +62,14 @@ impl Ui {
         fmt::set_private(on);
         self.private.set(on);
         theme::save_key("privacy", on.into());
+    }
+
+    /// Ctrl +/-: a step; Ctrl 0: back to 100%. Saved to theme.toml.
+    fn set_zoom(self, z: f32) {
+        let z = zoom::set(z);
+        theme::save_key("zoom", toml::Value::Float(z as f64));
+        apply_tokens(&theme::Config::load());
+        self.zoom.set(z);
     }
 
     fn toggle_dark(self) {
@@ -81,10 +92,15 @@ impl Ui {
 #[component]
 pub fn App() -> impl IntoElement {
     let cfg = theme::Config::load();
-    match nsh_base::tokens_of(Some(&theme::tokens_json(&cfg))) {
-        Ok(tokens) => nsh_core::element::set_tokens(tokens),
-        Err(e) => log::warn!("theme: {e}"),
+    zoom::set(cfg.zoom);
+    theme::set_terminal(cfg.palette == "terminal");
+    if theme::terminal() {
+        // the terminal look's font: text naming it lays out with it once it lands
+        for face in theme::TERMINAL_FONTS {
+            let _ = nsh_core::element::register_font(face);
+        }
     }
+    apply_tokens(&cfg);
     set_color_scheme(theme::appearance(&cfg.mode));
     fmt::set_private(cfg.privacy);
     let page = signal(Page::Overview);
@@ -95,6 +111,7 @@ pub fn App() -> impl IntoElement {
         // "system": dark until the first Ctrl+T (as the GPUI app falls back)
         dark: signal(cfg.mode != "light"),
         growth: signal(Growth::default()),
+        zoom: signal(zoom::get()),
         txn: pages::transactions::Txn::new(page),
         spend: pages::spending::Spend::new(),
     };
@@ -108,6 +125,8 @@ pub fn App() -> impl IntoElement {
         // first build, and the colors read while building must follow it
         .content(move || {
             dynamic(move || {
+                // every length is built at the zoom: a change builds again
+                let _ = ui.zoom.get();
                 let t = current_theme();
                 vec![view()
                     .flex_1()
@@ -119,6 +138,14 @@ pub fn App() -> impl IntoElement {
                     .into_element()]
             })
         })
+}
+
+/// The theme's tokens (their rem follows the zoom).
+fn apply_tokens(cfg: &theme::Config) {
+    match nsh_base::tokens_of(Some(&theme::tokens_json(cfg))) {
+        Ok(tokens) => nsh_core::element::set_tokens(tokens),
+        Err(e) => log::warn!("theme: {e}"),
+    }
 }
 
 /// Reads the local copy off the UI thread, then shows it.
@@ -143,6 +170,10 @@ fn keys(ui: Ui) {
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
     on_key("ctrl+h", move |_| ui.toggle_private());
     on_key("ctrl+t", move |_| ui.toggle_dark());
+    on_key("ctrl+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));
+    on_key("ctrl+shift+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));
+    on_key("ctrl+minus", move |_| ui.set_zoom(zoom::get() - zoom::STEP));
+    on_key("ctrl+0", move |_| ui.set_zoom(1.));
     // Spending: the month before / after
     for (k, step) in [("left", -1), ("[", -1), ("right", 1), ("]", 1)] {
         on_key(k, move |_| {
@@ -161,22 +192,24 @@ fn keys(ui: Ui) {
 
 fn sidebar(ui: Ui) -> View {
     let (title, who) = if store::demo() {
-        ("Anser".to_owned(), finance_core::demo::LABEL.to_owned())
+        (finance_core::demo::NAME.to_owned(), finance_core::demo::LABEL.to_owned())
     } else {
         let p = finance_core::profiles::active();
         let host = finance_core::profiles::short_host(&p.url);
         let title = if p.label.is_empty() { "Anser".to_owned() } else { p.label.clone() };
         (title, if host.is_empty() { "local-first".to_owned() } else { host.to_owned() })
     };
-    let initial = title.chars().next().unwrap_or('A').to_uppercase().to_string();
+    // initials, as the GPUI app's avatar: "Alex Demo" -> "AD"
+    let initial: String = title.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
+    let initial = if initial.is_empty() { "A".to_owned() } else { initial };
     let brand = view()
         .flex_row()
         .items_center()
         .gap(px(10.0))
         .px(px(10.0))
         .pb(px(6.0))
-        .child(view().w(px(26.0)).h(px(26.0)).rounded(px(7.0)).bg(current_theme().primary).items_center().justify_center()
-            .child(text(initial).text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(current_theme().primary_foreground)))
+        .child(view().w(px(30.0)).h(px(30.0)).rounded(crate::ui::r(7.0)).bg(current_theme().primary).items_center().justify_center()
+            .child(text(initial).text_size(px(12.0)).font_weight(FontWeight::BOLD).text_color(current_theme().primary_foreground)))
         .child(view().flex_1().min_w(px(0.0))
             .child(text(title).text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
             .child(text(who).text_size(px(11.0)).text_color(current_theme().muted_foreground).number_of_lines(1u32)));
@@ -234,7 +267,7 @@ fn nav_item(ui: Ui, p: Page) -> View {
         .h(px(32.0))
         .px(px(10.0))
         .gap(px(10.0))
-        .rounded(px(8.0))
+        .rounded(crate::ui::r(8.0))
         .cursor(Cursor::Pointer)
         .bg(move || if active() { ui::tok("sidebar-accent") } else { ui::tok("sidebar-accent").opacity(0.0) })
         .hover(|s| s.bg(ui::tok("sidebar-accent").opacity(0.55)))
@@ -277,25 +310,25 @@ fn header(ui: Ui, p: Page) -> View {
         .gap(px(8.0))
         .h(px(32.0))
         .px(px(10.0))
-        .rounded(px(8.0))
+        .rounded(crate::ui::r(8.0))
         .border_1()
         .border_color(current_theme().border)
         .child(ui::dot(status.0, 7.0))
         .child(ui::caption(status.1).text_color(current_theme().foreground))
-        .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(px(8.0)).bg(current_theme().popover)
+        .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(crate::ui::r(8.0)).bg(current_theme().popover)
             .border_1().border_color(current_theme().border).child(text(status.2).text_size(px(ts::CAPTION))));
     let button = |name: &'static str, tip: &'static str, press: Rc<dyn Fn()>| {
         view()
             .w(px(32.0))
             .h(px(32.0))
-            .rounded(px(8.0))
+            .rounded(crate::ui::r(8.0))
             .items_center()
             .justify_center()
             .cursor(Cursor::Pointer)
             .hover(|s| s.bg(current_theme().accent))
             .on_press(move |_: &PressEvent| press())
             .child(crate::icon::icon(name, 16.0).text_color(current_theme().muted_foreground))
-            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(px(6.0)).bg(current_theme().popover).border_1()
+            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(crate::ui::r(6.0)).bg(current_theme().popover).border_1()
                 .border_color(current_theme().border).child(text(tip).text_size(px(ts::CAPTION))))
     };
     let private = ui.private.get_untracked();
@@ -307,7 +340,7 @@ fn header(ui: Ui, p: Page) -> View {
         .items_center()
         .gap(px(16.0))
         .child(view().flex_1().min_w(px(160.0)).gap(px(2.0))
-            .child(text(p.label()).text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD))
+            .child(ui::page_title(p.label()))
             .child(ui::caption(subtitle)))
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(pill)
@@ -364,7 +397,7 @@ fn not_ported(p: Page) -> View {
         .p(px(28.0))
         .items_center()
         .gap(px(10.0))
-        .child(view().w(px(44.0)).h(px(44.0)).rounded(px(12.0)).bg(current_theme().primary.opacity(0.14)).items_center().justify_center()
+        .child(view().w(px(44.0)).h(px(44.0)).rounded(crate::ui::r(12.0)).bg(current_theme().primary.opacity(0.14)).items_center().justify_center()
             .child(crate::icon::icon(p.icon(), 20.0).text_color(current_theme().primary)))
         .child(ui::title(format!("{} isn't in this app yet", p.label())))
         .child(ui::caption_wrap("The pages move over from the GPUI app one at a time. Until this one does, open it in Anser."))

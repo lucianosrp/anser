@@ -7,6 +7,7 @@
 //! invested pool (funds, broker, crypto), which grows at the chosen rate; the
 //! rest stays as cash at 0%. Every assumption is printed under the chart.
 
+use crate::zoom::px;
 use finance_core::Bundle;
 use nsh_base::{
     plot::{AxisLabelPlacement, AxisPlacement, Curve, Scale, TickFormat, area, grid, line, plot, plot_axis},
@@ -122,7 +123,7 @@ pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
         view()
             .px(px(9.0))
             .py(px(3.0))
-            .rounded(px(5.0))
+            .rounded(crate::ui::r(5.0))
             .cursor(Cursor::Pointer)
             .bg(if on { theme().card } else { theme().card.opacity(0.0) })
             .on_press(move |_: &PressEvent| growth.set(g))
@@ -134,7 +135,7 @@ pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
         Some(h) => format!("Your history {h:.1}%"),
         None => "Your history —".into(),
     };
-    let toggle = view().flex_row().flex_wrap().p(px(2.0)).gap(px(2.0)).rounded(px(7.0)).border_1().border_color(theme().border)
+    let toggle = view().flex_row().flex_wrap().p(px(2.0)).gap(px(2.0)).rounded(crate::ui::r(7.0)).border_1().border_color(theme().border)
         .child(seg("Savings only".into(), Growth::None))
         .child(seg(format!("{CONSERVATIVE_PCT:.0}% a year"), Growth::Conservative))
         .child(seg(hist_label, Growth::History));
@@ -172,9 +173,9 @@ pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
         .cross_line_class("w-px bg-primary/40")
         .dot_class("size-2 rounded-full bg-primary border-2 border-card")
         .on_hover_change(move |i: &Option<u32>| hovered.set(*i))
-        .child(grid().y(ticks.clone()).stroke_color(theme().border))
+        .child(grid().y(ticks.clone()).stroke_color(theme().border).stroke_width(px(1.0)))
         .child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Inside)
-            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class("text-[11px] text-muted-foreground"))
+            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class(format!("text-{} text-muted-foreground", crate::zoom::class_px(11.))))
         .child(area().y1(RowAccessor::key("p")).curve(Curve::Natural).background_class("bg-linear-to-b from-primary/25 to-primary/0"))
         .child(line().y(RowAccessor::key("f")).curve(Curve::Natural).stroke_color(theme().muted_foreground.opacity(0.8)))
         .child(line().y(RowAccessor::key("p")).curve(Curve::Natural).stroke_color(theme().primary));
