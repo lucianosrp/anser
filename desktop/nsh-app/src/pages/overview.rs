@@ -35,8 +35,6 @@ pub fn completed_trend(b: &Bundle) -> Vec<&Value> {
         .collect()
 }
 
-const OWED_EXPLAIN: &str = "Money that left your accounts but is still yours: deposits held by a landlord (until refunded) and the partner's unpaid part of shared bills. It counts in net worth, not in cash. Office costs the employer repays inside salary are not included, because the data can't tell which are still outstanding.";
-
 /// The page, top to bottom. `go` opens another page; `growth` is the
 /// projection's choice (kept by the app, so it survives a page switch).
 pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal: &crate::store::Calendar, go: impl Fn(Page) + Clone + 'static, growth: Signal<Growth>) -> Vec<AnyElement> {
@@ -89,7 +87,7 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
         back(&s_total, 12).and_then(|a| change(a, total - liab - property))).into_element()];
 
     // ---------- where it sits ----------
-    let owed_tile = owed_tile(b, tail(&s_owed, 13)).filter(|_| has_owed);
+    let owed_tile = super::owed::tile(b, tail(&s_owed, 13)).filter(|_| has_owed);
     let tile_w = if owed_tile.is_some() { 240. } else { 170. };
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
         .when(has_cash, |d| d.child(Tile::explained("Cash", "All bank and pocket balances, each converted at the current rate. Credit-card balances owed are not deducted.", fmt::money(cash))
@@ -224,34 +222,6 @@ fn hero(b: &Bundle, total: f64, liab: f64, property: f64, has_home: bool, bucket
         .child(view().flex_row().justify_between().children(x_ticks.into_iter().map(|t| ui::caption(t))));
 
     ui::card().p(px(20.0)).child(view().flex_row().flex_wrap().items_stretch().gap(px(sp::XL)).child(headline).child(chart))
-}
-
-/// Money owed to you (the bundle's `receivables`): the total and what it is made of.
-fn owed_tile(b: &Bundle, spark: Vec<f64>) -> Option<Tile> {
-    let r = b.at(&["receivables"]);
-    if !r.is_object() || r.get("error").is_some() {
-        return None;
-    }
-    let f = |v: &Value, k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.);
-    let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned);
-    let deposits = r.get("deposits").and_then(Value::as_array).cloned().unwrap_or_default();
-    let partner = r.get("partner").cloned().unwrap_or(Value::Null);
-    let mut parts = Vec::new();
-    if !deposits.is_empty() {
-        parts.push(format!("{} deposit{}", deposits.len(), if deposits.len() == 1 { "" } else { "s" }));
-    }
-    let p = f(&partner, "amount_hkd");
-    if p.abs() >= 0.5 {
-        parts.push(format!("partner {}", fmt::compact(p)));
-    }
-    let since = deposits.iter().filter_map(|d| s(d, "since")).chain(s(&partner, "since")).min();
-    let day = |d: &str| chrono::NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d").map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_else(|_| d.to_owned());
-    let sub = match (parts.is_empty(), since) {
-        (true, _) => "nothing outstanding".to_string(),
-        (false, Some(d)) => format!("{} · since {}", parts.join(" + "), day(&d)),
-        (false, None) => parts.join(" + "),
-    };
-    Some(Tile::explained("Owed to you", OWED_EXPLAIN, fmt::money(f(r, "total_hkd"))).sub(sub).spark(spark, "chart-5"))
 }
 
 /// This month against the budgets; "Not set" leads to the Budgets page.

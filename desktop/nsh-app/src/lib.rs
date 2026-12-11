@@ -388,6 +388,7 @@ fn main(ui: Ui) -> View {
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
+                Page::Banks => pages::banks::render(&s.bundle),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;

@@ -162,6 +162,15 @@ pub fn eyebrow_info(label: impl Into<SharedString>, explain: impl Into<SharedStr
 /// A section title, its caption, and the ⓘ. Under the terminal look a
 /// rule, `── TITLE ⓘ caption ─────`, the title in capitals in the accent.
 pub fn section_info(label: &str, caption_text: &str, explain: &str) -> View {
+    section_with(label, caption_text, Some(explain))
+}
+
+/// [`section_info`] without the ⓘ.
+pub fn section(label: &str, caption_text: &str) -> View {
+    section_with(label, caption_text, None)
+}
+
+fn section_with(label: &str, caption_text: &str, explain: Option<&str>) -> View {
     let term = crate::theme::terminal();
     let title = if term {
         text(label.to_uppercase()).text_size(px(ts::CAPTION)).font_weight(FontWeight::SEMIBOLD).text_color(theme().primary).number_of_lines(1u32)
@@ -174,7 +183,7 @@ pub fn section_info(label: &str, caption_text: &str, explain: &str) -> View {
         .gap(px(8.0))
         .when(term, |d| d.child(rule(false)))
         .child(title)
-        .child(info(explain.to_owned(), if term { 12.0 } else { 13.0 }))
+        .when_some(explain, |d, e| d.child(info(e.to_owned(), if term { 12.0 } else { 13.0 })))
         .child(caption(SharedString::from(caption_text.to_owned())).flex_shrink(1.0).min_w(px(0.0)))
         .when(term, |d| d.flex_1().child(rule(true)))
 }
@@ -425,8 +434,8 @@ pub fn bar_row(label: &str, frac: f64, value: String, color: AdaptiveColor) -> V
         .items_center()
         .gap(px(12.0))
         .py(px(5.0))
-        .child(text(label.to_owned()).w(px(150.0)).flex_shrink_0().text_size(px(ts::BODY)).number_of_lines(1u32))
+        .child(text(label.to_owned()).w(px(150.0)).flex_shrink(1.0).min_w(px(56.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
         .child(view().flex_1().min_w(px(40.0)).h(px(6.0)).rounded_full().bg(theme().muted)
             .child(view().h_full().rounded_full().bg(color).w(relative(frac.clamp(0., 1.) as f32))))
-        .child(text(value).w(px(170.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
+        .child(text(value).w(px(170.0)).flex_shrink(1.0).min_w(px(96.0)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
 }
