@@ -18,7 +18,7 @@ use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 
-use super::spending::stacked_bars;
+use crate::charts::stacked_bars;
 use super::transactions::Txn;
 use crate::store::Store;
 use crate::ui::{self, Tile, sp, ts};

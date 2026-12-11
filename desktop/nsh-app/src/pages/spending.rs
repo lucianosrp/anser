@@ -20,20 +20,16 @@ use std::rc::Rc;
 use finance_core::filter::{Dim, Filter};
 use finance_core::{Bundle, Entry, Ledger, drill, recurring};
 use nsh_base::{
-    plot::{
-        AxisLabelPlacement, AxisPlacement, BandScale, BarCornerRadii, RowClass, Scale, SankeyLinkClass, SankeyLinks,
-        SankeyValueLabel, TickFormat, bar, grid, plot, plot_axis, sankey,
-    },
+    plot::{RowClass, SankeyLinkClass, SankeyLinks, SankeyValueLabel, plot, sankey},
     theme,
 };
 use nsh_core::{
-    element::{RowAccessor, RowText, Rows},
+    element::{RowText, Rows},
     geometry::Percentage,
     prelude::*,
 };
 use serde_json::Value;
 
-use super::projection::nice_ticks;
 use super::transactions::{self, Txn};
 use crate::filterbar;
 use crate::store::Store;
@@ -399,60 +395,6 @@ fn empty(msg: &str) -> View {
     ui::card().p(px(28.0)).items_center().child(ui::caption(SharedString::from(msg.to_owned())))
 }
 
-/// Upright bars, one stack per row: `series` are (key, values, color), drawn
-/// bottom to top. Labels go under the bands; hovering a band shows
-/// `readout(i)`.
-pub(super) fn stacked_bars(labels: Vec<String>, series: Vec<(&'static str, Vec<f64>, AdaptiveColor)>, h: f32, accessibility: &str,
-                readout: impl Fn(Option<usize>) -> String + 'static) -> View {
-    let n = labels.len();
-    let totals: Vec<f64> = (0..n).map(|i| series.iter().map(|s| s.1[i].max(0.)).sum()).collect();
-    let max = totals.iter().copied().fold(0., f64::max);
-    let mut ticks = nice_ticks(0., max.max(1.));
-    // a short chart: only zero and the top
-    if h < 140. && ticks.len() > 2 {
-        ticks = vec![0., *ticks.last().unwrap_or(&1.)];
-    }
-    let rows = Rows::from_columns(n, series.iter().map(|(k, v, _)| ((*k).into(), v.clone())).collect::<Vec<_>>());
-    let mut band = BandScale::default();
-    band.padding_inner = Percentage(0.3);
-    band.padding_outer = Percentage(0.15);
-    band.max_band_width = Some(px(36.0));
-    let mut top = BarCornerRadii::default();
-    top.top_left = px(3.0);
-    top.top_right = px(3.0);
-    // every band labelled, or only the ends when there are too many
-    let shown: Vec<f64> = if n <= 24 { (0..n).map(|i| i as f64).collect() } else { vec![0., (n - 1) as f64] };
-    let label_class = format!("text-{} text-muted-foreground", crate::zoom::class_px(11.));
-    let hovered = signal(None::<u32>);
-    let mut chart = plot()
-        .data(rows)
-        .x_scale(Scale::Band(band))
-        .y_scale(Scale::Linear { domain: Some([0., *ticks.last().unwrap_or(&1.)]), reverse: false })
-        .accessibility_label(accessibility.to_owned())
-        .w_full()
-        .h(px(h))
-        .on_hover_change(move |i: &Option<u32>| hovered.set(*i))
-        .child(grid().y(ticks.clone()).stroke_color(theme().border).stroke_width(px(1.0)))
-        // the labels sit outside the plot (the wrapper's padding): they never cover a bar
-        .child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Outside)
-            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class(label_class.clone()))
-        .child(plot_axis().placement(AxisPlacement::Bottom).label_placement(AxisLabelPlacement::Outside)
-            .tick_values(shown).format(TickFormat::from_fn(move |v, _| labels.get(v as usize).cloned().unwrap_or_default().into()))
-            .label_class(label_class));
-    let last = series.len() - 1;
-    for (k, (key, _, color)) in series.iter().enumerate() {
-        let mut b = bar().value(RowAccessor::key(*key)).stack("s").fill_color(*color);
-        if k == last {
-            b = b.corner_radii(top);
-        }
-        chart = chart.child(b);
-    }
-    view()
-        .gap(px(6.0))
-        .child(ui::caption(move || -> SharedString { readout(hovered.get().map(|i| i as usize)).into() }).tabular_nums())
-        .child(view().pl(px(40.0)).pb(px(22.0)).child(chart))
-}
-
 /// Spending per month: the selected month in full color.
 fn spend_chart(window: &[Value], sel: usize) -> View {
     let labels: Vec<String> = window.iter().map(|t| short_month(month_of(t))).collect();
@@ -462,7 +404,7 @@ fn spend_chart(window: &[Value], sel: usize) -> View {
     let names: Vec<String> = window.iter().map(|t| fmt::month_label(month_of(t))).collect();
     let sel_name = names.get(sel).cloned().unwrap_or_default();
     let sel_v = v.get(sel).copied().unwrap_or(0.);
-    let chart = stacked_bars(labels, vec![("off", off, theme().primary.opacity(0.35)), ("on", on, theme().primary)], 220., "Spending per month",
+    let chart = crate::charts::stacked_bars(labels, vec![("off", off, theme().primary.opacity(0.35)), ("on", on, theme().primary)], 220., "Spending per month",
         move |i| match i {
             Some(i) => format!("{} · {}", names.get(i).cloned().unwrap_or_default(), fmt::money(v.get(i).copied().unwrap_or(0.))),
             None => format!("{sel_name} · {}", fmt::money(sel_v)),
@@ -542,7 +484,7 @@ fn fixed_section(f: &Figures, window: &[Value], done: &[&Value], month: &str) ->
             if f + v > 0. { f / (f + v) * 100. } else { 0. })
     };
     let sel_ix = sel.unwrap_or(0);
-    let chart = stacked_bars(labels, vec![
+    let chart = crate::charts::stacked_bars(labels, vec![
         ("f_off", split("fixed", false), fixed_c.opacity(0.6)),
         ("v_off", split("variable", false), var_c.opacity(0.6)),
         ("f_on", split("fixed", true), fixed_c),

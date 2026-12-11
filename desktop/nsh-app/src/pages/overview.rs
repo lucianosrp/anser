@@ -39,7 +39,7 @@ const OWED_EXPLAIN: &str = "Money that left your accounts but is still yours: de
 
 /// The page, top to bottom. `go` opens another page; `growth` is the
 /// projection's choice (kept by the app, so it survives a page switch).
-pub fn render(s: &Store, go: impl Fn(Page) + Clone + 'static, growth: Signal<Growth>) -> Vec<AnyElement> {
+pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, go: impl Fn(Page) + Clone + 'static, growth: Signal<Growth>) -> Vec<AnyElement> {
     let b = &s.bundle;
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let total = nw("total_hkd");
@@ -114,7 +114,7 @@ pub fn render(s: &Store, go: impl Fn(Page) + Clone + 'static, growth: Signal<Gro
             .spark(s_rate, "muted-foreground").render())
         .child(Tile::explained("Cash drag", "What your bank cash would earn each month at today's 3-month US T-bill yield (for example in IB01). It is an opportunity cost, not a fee you pay.", drag.map(|d| format!("{}/mo", fmt::money(d))).unwrap_or("—".into()))
             .sub(format!("idle cash at {}% T-bill", b.f64(&["costs", "cash_drag", "pct"]).unwrap_or(0.))).tone(ui::money_out()).render())
-        .child(budgets_tile(s, go.clone()))
+        .child(budgets_tile(s, budgets, go.clone()))
         .when(caps.has("cashflow"), |d| d.child(next30_tile(&crate::store::next30(s))))
         .into_element());
 
@@ -255,15 +255,15 @@ fn owed_tile(b: &Bundle, spark: Vec<f64>) -> Option<Tile> {
 }
 
 /// This month against the budgets; "Not set" leads to the Budgets page.
-fn budgets_tile(s: &Store, go: impl Fn(Page) + 'static) -> View {
+fn budgets_tile(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, go: impl Fn(Page) + 'static) -> View {
     let open = move || go(Page::Budgets);
-    if s.budgets.is_empty() {
+    if budgets.is_empty() {
         return ui::card_interactive(open).flex_1().min_w(px(170.0)).gap(px(6.0))
             .child(ui::eyebrow("Budgets"))
             .child(text("Not set").text_size(px(ts::FIGURE)).line_height(px(28.0)).font_weight(FontWeight::SEMIBOLD).text_color(theme().muted_foreground))
             .child(ui::caption("suggest them from your history →"));
     }
-    let st = budget::month_status(&s.ledger, &s.budgets, crate::store::today());
+    let st = budget::month_status(&s.ledger, budgets, crate::store::today());
     let (bt, spent) = (st.budget_total(), st.spent_total());
     let (over, near) = (st.count(budget::Status::Over), st.count(budget::Status::Near));
     let tone = if over > 0 { ui::money_out() } else if near > 0 { ui::tok("warning") } else { ui::money_in() };

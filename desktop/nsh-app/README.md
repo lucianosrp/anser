@@ -58,6 +58,12 @@ Build under the shared lock like every build here:
   "pay a little more"; the cost of living, its breakdown, twelve stacked
   months and the bills. A category opens the table on it; a row its detail
   sheet. Not yet: the deep dives, "Categorize Other", the Settings button.
+- **Budgets:** the month's four numbers and the bar of all budgets, each
+  category's pace (spent, projected, the tick at today), the categories
+  without a budget, a category's last 12 months against its budget (NSH's
+  bars with the budget drawn across), and editing: every category spent on
+  in the last year, "Suggest from history", Enter or Save keeps them (the
+  server's settings, else budgets.toml; the demo only the file).
 
 Every other page says it isn't here yet.
 
@@ -82,6 +88,7 @@ of the crates' version (0.8.1).
   length follows it; rem lengths follow the theme's `font-size` token.
 - `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
   sparklines, the pace bar).
+- `src/charts.rs`: the bar charts the pages share.
 - `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by
   Transactions and Spending.
 - `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's

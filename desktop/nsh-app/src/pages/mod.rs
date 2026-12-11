@@ -3,6 +3,7 @@
 //! page the server has nothing for. Pages are ported one at a time; the rest
 //! say so ([`Page::ported`]).
 
+pub mod budgets;
 pub mod overview;
 pub mod projection;
 pub mod spending;
@@ -72,7 +73,7 @@ impl Page {
 
     /// Drawn by this app yet (else a pointer back to the GPUI app).
     pub fn ported(self) -> bool {
-        matches!(self, Page::Overview | Page::Spending | Page::Transactions)
+        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions)
     }
 
     pub fn label(self) -> &'static str {

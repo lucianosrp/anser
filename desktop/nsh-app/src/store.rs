@@ -34,6 +34,8 @@ pub struct Store {
     pub ledger: Ledger,
     pub series: Vec<recurring::Series>,
     pub budgets: BTreeMap<String, f64>,
+    /// spending per month and category (`finance_core::budget`), for Budgets
+    pub by_month: finance_core::budget::ByMonth,
     pub calendar: Calendar,
     /// what `trip:` can name (the trips travel finds)
     pub trips: Trips,
@@ -83,7 +85,8 @@ fn read(dir: PathBuf) -> Result<Store> {
     let trips = Trips::from_trips(&finance_core::travel::discover(&ledger));
     let mut searcher = Searcher::default();
     searcher.set_trips(trips.clone());
-    Ok(Store { budgets: budgets(), calendar: Calendar::load(), bundle, ledger, series, trips, searcher: RefCell::new(searcher) })
+    let by_month = finance_core::budget::by_month(&ledger);
+    Ok(Store { budgets: budgets(), by_month, calendar: Calendar::load(), bundle, ledger, series, trips, searcher: RefCell::new(searcher) })
 }
 
 /// Today, for the running month. `FINANCE_DESKTOP_TODAY=2026-09-18` pins it
@@ -100,7 +103,11 @@ fn config_dir() -> PathBuf {
 
 /// Monthly budgets per category: the server's (user_settings), else
 /// `budgets.toml` next to theme.toml (`FINANCE_DESKTOP_BUDGETS` moves it).
-/// Read only: the Budgets page (not ported yet) writes them.
+/// The Budgets page writes them (pages/budgets.rs).
+pub fn budgets_path() -> PathBuf {
+    std::env::var_os("FINANCE_DESKTOP_BUDGETS").map(PathBuf::from).unwrap_or_else(|| config_dir().join("budgets.toml"))
+}
+
 fn budgets() -> BTreeMap<String, f64> {
     #[derive(Default, Deserialize)]
     #[serde(default)]
@@ -110,8 +117,7 @@ fn budgets() -> BTreeMap<String, f64> {
     if let Some(v) = finance_core::user_settings::get("budgets") {
         return serde_json::from_value::<File>(v).unwrap_or_default().monthly;
     }
-    let path = std::env::var_os("FINANCE_DESKTOP_BUDGETS").map(PathBuf::from).unwrap_or_else(|| config_dir().join("budgets.toml"));
-    std::fs::read_to_string(path).ok().and_then(|s| toml::from_str::<File>(&s).ok()).unwrap_or_default().monthly
+    std::fs::read_to_string(budgets_path()).ok().and_then(|s| toml::from_str::<File>(&s).ok()).unwrap_or_default().monthly
 }
 
 /// The cash-flow calendar's settings (`calendar.toml`, or the server's):

@@ -353,3 +353,41 @@ impl Tile {
             .when_some(self.spark, |d, (vals, color)| d.child(view().mt(px(4.0)).child(sparkline(&vals, color, 30.0))))
     }
 }
+
+/// How a [`button`] looks.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Btn {
+    /// the one main action: filled with the accent
+    Primary,
+    /// a hairline border
+    Outline,
+    /// text only
+    Ghost,
+}
+
+/// A small button: an optional icon and a label.
+pub fn button(label: &str, icon: Option<&str>, kind: Btn, press: impl Fn() + 'static) -> View {
+    let (fg, bg, border) = match kind {
+        Btn::Primary => (theme().primary_foreground, theme().primary, theme().primary),
+        Btn::Outline => (theme().foreground, theme().background.opacity(0.0), theme().border),
+        Btn::Ghost => (theme().muted_foreground, theme().background.opacity(0.0), theme().background.opacity(0.0)),
+    };
+    let mut b = view()
+        .flex_row()
+        .flex_shrink_0()
+        .items_center()
+        .gap(px(6.0))
+        .h(px(30.0))
+        .px(px(11.0))
+        .rounded(r(7.0))
+        .border_1()
+        .border_color(border)
+        .bg(bg)
+        .cursor(Cursor::Pointer)
+        .on_press(move |_: &PressEvent| press());
+    b = if kind == Btn::Primary { b.hover(|s| s.opacity(0.9)) } else { b.hover(|s| s.bg(theme().accent)) };
+    if let Some(i) = icon {
+        b = b.child(crate::icon::icon(i, 14.0).text_color(fg));
+    }
+    b.child(text(label.to_owned()).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).text_color(fg).number_of_lines(1u32))
+}

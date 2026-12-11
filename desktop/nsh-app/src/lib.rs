@@ -12,6 +12,7 @@
 //! (phone) layout and the collapsed sidebar.
 
 pub mod category;
+pub mod charts;
 pub mod filterbar;
 pub mod fmt;
 pub mod icon;
@@ -49,6 +50,7 @@ struct Ui {
     zoom: Signal<f32>,
     txn: pages::transactions::Txn,
     spend: pages::spending::Spend,
+    bud: pages::budgets::Bud,
 }
 
 impl Ui {
@@ -114,6 +116,7 @@ pub fn App() -> impl IntoElement {
         zoom: signal(zoom::get()),
         txn: pages::transactions::Txn::new(page),
         spend: pages::spending::Spend::new(),
+        bud: pages::budgets::Bud::new(),
     };
     keys(ui);
     load(ui);
@@ -157,6 +160,9 @@ fn load(ui: Ui) {
             Ok(Err(m)) => Err(m),
             Err(e) => Err(Missing::NoCopy(format!("{e:?}"))),
         };
+        if let Ok(st) = &s {
+            ui.bud.budgets.set(st.budgets.clone());
+        }
         ui.store.set(Some(s));
     });
 }
@@ -372,8 +378,9 @@ fn main(ui: Ui) -> View {
             Some(Err(m)) => vec![missing(m).into_element()],
             Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
             Some(Ok(s)) => match p {
-                Page::Overview => pages::overview::render(s, move |p| ui.go(p), ui.growth),
+                Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), move |p| ui.go(p), ui.growth),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
+                Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;
