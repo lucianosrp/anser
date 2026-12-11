@@ -391,3 +391,42 @@ pub fn button(label: &str, icon: Option<&str>, kind: Btn, press: impl Fn() + 'st
     }
     b.child(text(label.to_owned()).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).text_color(fg).number_of_lines(1u32))
 }
+
+/// A segmented control: one option on. `options` are (label, value).
+pub fn segmented<T: Copy + PartialEq + 'static>(options: &[(&str, T)], current: T, on: impl Fn(T) + Clone + 'static) -> View {
+    view().flex_row().child(
+        view().flex_row().p(px(3.0)).gap(px(2.0)).rounded(r(8.0)).border_1().border_color(theme().border)
+            .children(options.iter().map(|(label, value)| {
+                let (v, is_on, on) = (*value, *value == current, on.clone());
+                view()
+                    .px(px(11.0))
+                    .py(px(4.0))
+                    .rounded(r(6.0))
+                    .cursor(Cursor::Pointer)
+                    .bg(if is_on { theme().secondary } else { theme().secondary.opacity(0.0) })
+                    .on_press(move |_: &PressEvent| if !is_on { on(v) })
+                    .child(text(label.to_string()).text_size(px(ts::BODY)).number_of_lines(1u32)
+                        .font_weight(if is_on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                        .text_color(if is_on { theme().foreground } else { theme().muted_foreground }))
+            })),
+    )
+}
+
+/// A neutral tag (muted text, the muted surface).
+pub fn tag(s: impl Into<SharedString>) -> View {
+    let c = chip(s, theme().muted_foreground);
+    if crate::theme::terminal() { c } else { c.bg(theme().muted) }
+}
+
+/// A horizontal bar row: the label, a bar of `frac`, the value.
+pub fn bar_row(label: &str, frac: f64, value: String, color: AdaptiveColor) -> View {
+    view()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .py(px(5.0))
+        .child(text(label.to_owned()).w(px(150.0)).flex_shrink_0().text_size(px(ts::BODY)).number_of_lines(1u32))
+        .child(view().flex_1().min_w(px(40.0)).h(px(6.0)).rounded_full().bg(theme().muted)
+            .child(view().h_full().rounded_full().bg(color).w(relative(frac.clamp(0., 1.) as f32))))
+        .child(text(value).w(px(170.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
+}

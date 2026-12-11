@@ -51,6 +51,7 @@ struct Ui {
     txn: pages::transactions::Txn,
     spend: pages::spending::Spend,
     bud: pages::budgets::Bud,
+    subs: pages::subscriptions::Subs,
 }
 
 impl Ui {
@@ -117,6 +118,7 @@ pub fn App() -> impl IntoElement {
         txn: pages::transactions::Txn::new(page),
         spend: pages::spending::Spend::new(),
         bud: pages::budgets::Bud::new(),
+        subs: pages::subscriptions::Subs::new(),
     };
     keys(ui);
     load(ui);
@@ -381,6 +383,7 @@ fn main(ui: Ui) -> View {
                 Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), move |p| ui.go(p), ui.growth),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
                 Page::Budgets => pages::budgets::render(s, ui.bud),
+                Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;

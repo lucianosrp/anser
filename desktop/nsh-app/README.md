@@ -64,6 +64,12 @@ Build under the shared lock like every build here:
   bars with the budget drawn across), and editing: every category spent on
   in the last year, "Suggest from history", Enter or Save keeps them (the
   server's settings, else budgets.toml; the demo only the file).
+- **Subscriptions:** the four tiles, twelve months of recurring charges (the
+  running month faded), "Worth a look" (price rises, charges easy to
+  forget), the yearly cost by category, the active list sorted by yearly
+  cost, next due or name, and the ended list. The account menu and the
+  status switch narrow the lists; a row opens its latest charge's detail
+  sheet.
 
 Every other page says it isn't here yet.
 

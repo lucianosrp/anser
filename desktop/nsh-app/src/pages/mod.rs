@@ -8,6 +8,7 @@ pub mod overview;
 pub mod projection;
 pub mod spending;
 pub mod spending_home;
+pub mod subscriptions;
 pub mod transactions;
 
 use finance_core::capabilities::Capabilities;
@@ -73,7 +74,7 @@ impl Page {
 
     /// Drawn by this app yet (else a pointer back to the GPUI app).
     pub fn ported(self) -> bool {
-        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions)
+        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions | Page::Subscriptions)
     }
 
     pub fn label(self) -> &'static str {

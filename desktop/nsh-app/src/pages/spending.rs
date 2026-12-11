@@ -232,26 +232,9 @@ pub fn render(s: &Rc<Store>, sp: Spend, txn: Txn) -> Vec<AnyElement> {
     out
 }
 
-/// The tab switch: a segmented control.
+/// The tab switch.
 fn tab_switch(sp: Spend) -> View {
-    let tab = sp.tab.get();
-    let seg = |this: Tab| {
-        let on = tab == this;
-        view()
-            .px(px(12.0))
-            .py(px(4.0))
-            .rounded(crate::ui::r(6.0))
-            .cursor(Cursor::Pointer)
-            .bg(if on { theme().secondary } else { theme().secondary.opacity(0.0) })
-            .on_press(move |_: &PressEvent| if !on { sp.tab.set(this) })
-            .child(text(this.label()).text_size(px(ts::BODY)).number_of_lines(1u32)
-                .font_weight(if on { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                .text_color(if on { theme().foreground } else { theme().muted_foreground }))
-    };
-    view().flex_row().child(
-        view().flex_row().p(px(3.0)).gap(px(2.0)).rounded(crate::ui::r(8.0)).border_1().border_color(theme().border)
-            .children(Tab::ALL.map(seg)),
-    )
+    ui::segmented(&Tab::ALL.map(|t| (t.label(), t)), sp.tab.get(), move |t| sp.tab.set(t))
 }
 
 fn month_view(s: &Rc<Store>, f: &Figures, query: &str, selected: Option<String>, sp: Spend, txn: Txn) -> Vec<AnyElement> {
