@@ -20,11 +20,11 @@
 use std::rc::Rc;
 use std::time::Instant;
 
-use finance_core::filter::{self, DateRange, Dim, Filter, Term};
+use finance_core::filter::{self, Dim, Filter};
 use finance_core::{Entry, Kind, Ledger, drill};
 use nsh_base::{
     DataTableAlign, DataTableCell, DataTableClasses, DataTableColumn, DataTableContextMenu, DataTableRows, DataTableSort,
-    DataTableSortDirection, DataTableTarget, data_table, menu, menu_item, popover, sheet, theme,
+    DataTableSortDirection, DataTableTarget, data_table, sheet, theme,
 };
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -42,6 +42,8 @@ pub struct Txn {
     detail: Signal<Option<usize>>,
     /// the row menu: (ledger row, where)
     menu: Signal<Option<RowMenu>>,
+    /// the app's page, for other pages' "show these in the table"
+    page: Signal<super::Page>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -52,8 +54,8 @@ struct RowMenu {
 }
 
 impl Txn {
-    pub fn new() -> Self {
-        Txn { query: signal(String::new()), sort: signal(None), detail: signal(None), menu: signal(None) }
+    pub fn new(page: Signal<super::Page>) -> Self {
+        Txn { query: signal(String::new()), sort: signal(None), detail: signal(None), menu: signal(None), page }
     }
 
     /// Show the table with query `q` (a chip, a picker, "Show all").
@@ -61,11 +63,30 @@ impl Txn {
         self.menu.set(None);
         self.query.set(q);
     }
-}
 
-impl Default for Txn {
-    fn default() -> Self {
-        Self::new()
+    /// Open the table on query `q` (from another page).
+    pub fn show(self, q: String) {
+        self.detail.set(None);
+        self.search(q);
+        if self.page.get_untracked() != super::Page::Transactions {
+            self.page.set(super::Page::Transactions);
+        }
+    }
+
+    /// Open the detail sheet on ledger row `ix` (any page that draws
+    /// [`detail`]).
+    pub fn open(self, ix: usize) {
+        self.detail.set(Some(ix));
+    }
+
+    /// Close the sheet and the menu (leaving the page).
+    pub fn close(self) {
+        if self.detail.get_untracked().is_some() {
+            self.detail.set(None);
+        }
+        if self.menu.get_untracked().is_some() {
+            self.menu.set(None);
+        }
     }
 }
 
@@ -166,7 +187,7 @@ pub fn render(s: &Rc<Store>, txn: Txn) -> Vec<AnyElement> {
     let bar_store = s.clone();
     let bar = dynamic(move || {
         let q = txn.query.get();
-        vec![filter_bar(&bar_store, &q, txn).into_element()]
+        vec![crate::filterbar::bar(&bar_store, &q, crate::filterbar::TRANSACTIONS, Rc::new(move |q| txn.search(q))).into_element()]
     });
 
     let sum_store = s.clone();
@@ -347,7 +368,7 @@ fn row_menu(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
             txn.detail.set(Some(m.ix));
         })
         .into_element()];
-        items.push(menu_line().into_element());
+        items.push(crate::filterbar::menu_line().into_element());
         if !key.is_empty() && matches!(e.kind, Kind::Bank | Kind::Card) {
             let k = key.clone();
             items.push(menu_row(&format!("Only {name}"), Some("store"), move || edit(Box::new({
@@ -416,348 +437,6 @@ fn menu_row(label: &str, icon: Option<&str>, press: impl Fn() + 'static) -> View
         .child(text(label.to_owned()).text_size(px(ts::BODY)).number_of_lines(1u32))
 }
 
-fn menu_line() -> View {
-    view().h(px(1.0)).my(px(4.0)).bg(theme().border)
-}
-
-// ---------------------------------------------------------------------------
-// the filter bar
-// ---------------------------------------------------------------------------
-
-/// An add button.
-#[derive(Clone, Copy, PartialEq)]
-enum Add {
-    Only(Dim),
-    Date,
-    Amount,
-    Direction,
-}
-
-/// The Transactions page's: everything.
-const ADDS: &[Add] = &[
-    Add::Only(Dim::Account), Add::Only(Dim::Category), Add::Only(Dim::Merchant), Add::Date, Add::Amount,
-    Add::Direction, Add::Only(Dim::Currency), Add::Only(Dim::Trip),
-];
-
-fn amount_label(t: &Term) -> Option<String> {
-    Some(match t {
-        Term::Above(v) => format!("Amount > {}", fmt::count(*v)),
-        Term::Below(v) => format!("Amount < {}", fmt::count(*v)),
-        Term::Between(Some(a), Some(b)) if a == b => format!("Amount = {}", fmt::count(*a)),
-        Term::Between(Some(a), Some(b)) => format!("Amount {} – {}", fmt::count(*a), fmt::count(*b)),
-        Term::Between(Some(a), None) => format!("Amount ≥ {}", fmt::count(*a)),
-        Term::Between(None, Some(b)) => format!("Amount ≤ {}", fmt::count(*b)),
-        _ => return None,
-    })
-}
-
-/// What a chip says for term `t`, and whether it excludes.
-fn chip_label(s: &Store, t: &Term) -> Option<(String, bool)> {
-    Some(match t {
-        Term::Text(_) => return None,
-        Term::Clause(c) if c.values.is_empty() => return None,
-        Term::Clause(c) => {
-            let names: Vec<String> = c.values.iter().map(|v| filter::display(&s.ledger, &s.trips, c.dim, v)).collect();
-            let shown = if names.len() > 2 { format!("{}, {} +{}", names[0], names[1], names.len() - 2) } else { names.join(", ") };
-            let dim = if c.negate { c.dim.label().to_lowercase() } else { c.dim.label().to_owned() };
-            (format!("{}{dim}: {shown}", if c.negate { "Not " } else { "" }), c.negate)
-        }
-        Term::Date(r) => (format!("Date: {}", filter::date_label(r, crate::store::today())), false),
-        Term::Direction(true) => ("Money in".into(), false),
-        Term::Direction(false) => ("Money out".into(), false),
-        t => (amount_label(t)?, false),
-    })
-}
-
-fn filter_bar(s: &Rc<Store>, q: &str, txn: Txn) -> View {
-    let f = Filter::parse(q);
-    let mut chips: Vec<AnyElement> = Vec::new();
-    for (i, term) in f.terms.iter().enumerate() {
-        let Some((label, exclude)) = chip_label(s, term) else { continue };
-        let remove = {
-            let f = f.clone();
-            move || {
-                let mut g = f.clone();
-                g.remove(i);
-                txn.search(g.query());
-            }
-        };
-        let flips = matches!(term, Term::Clause(c) if c.dim != Dim::Merchant && c.dim != Dim::Trip);
-        let flip = {
-            let f = f.clone();
-            move || {
-                let mut g = f.clone();
-                if let Some(Term::Clause(c)) = g.terms.get_mut(i) {
-                    c.negate = !c.negate;
-                }
-                txn.search(g.query());
-            }
-        };
-        chips.push(chip(label, exclude, flips.then_some(flip), remove).into_element());
-    }
-    let any = !chips.is_empty();
-    let mut bar = view()
-        .flex_row()
-        .flex_wrap()
-        .items_center()
-        .gap(px(8.0))
-        .child(crate::icon::icon("list-filter", 15.0).text_color(if any { theme().primary } else { theme().muted_foreground }))
-        .children(chips);
-    if any {
-        let text_only = Filter::parse(&f.text()).query();
-        bar = bar
-            .child(ghost_button("Clear all", None).on_press(move |_: &PressEvent| txn.search(text_only.clone())))
-            .child(view().w(px(1.0)).h(px(16.0)).bg(theme().border));
-    }
-    for &a in ADDS {
-        bar = bar.child(add_button(s, a, &f, txn));
-    }
-    bar
-}
-
-fn chip(label: String, exclude: bool, flip: Option<impl Fn() + 'static>, remove: impl Fn() + 'static) -> View {
-    let (fg, bg, border) = if exclude {
-        (ui::money_out(), ui::money_out().opacity(0.1), ui::money_out().opacity(0.35))
-    } else {
-        (theme().foreground, theme().primary.opacity(0.12), theme().primary.opacity(0.4))
-    };
-    let tip = if exclude { "Press to keep only these instead" } else { "Press to exclude these instead" };
-    let mut label = view()
-        .flex_row()
-        .items_center()
-        .h_full()
-        .child(text(label).text_size(px(ts::CAPTION)).text_color(fg).tabular_nums().number_of_lines(1u32).max_w(px(300.0)));
-    if let Some(flip) = flip {
-        label = label
-            .cursor(Cursor::Pointer)
-            .on_press(move |_: &PressEvent| flip())
-            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(px(6.0)).bg(theme().popover).border_1()
-                .border_color(theme().border).child(text(tip).text_size(px(ts::CAPTION))));
-    }
-    view()
-        .flex_row()
-        .flex_shrink_0()
-        .items_center()
-        .h(px(24.0))
-        .pl(px(8.0))
-        .pr(px(2.0))
-        .gap(px(2.0))
-        .rounded(px(6.0))
-        .border_1()
-        .border_color(border)
-        .bg(bg)
-        .child(label)
-        .child(
-            view()
-                .w(px(20.0))
-                .h(px(20.0))
-                .rounded(px(4.0))
-                .items_center()
-                .justify_center()
-                .cursor(Cursor::Pointer)
-                .hover(|s| s.bg(theme().foreground.opacity(0.08)))
-                .on_press(move |_: &PressEvent| remove())
-                .child(crate::icon::icon("x", 12.0).text_color(fg)),
-        )
-}
-
-fn ghost_button(label: &str, icon: Option<&str>) -> View {
-    let mut b = view()
-        .flex_row()
-        .flex_shrink_0()
-        .items_center()
-        .gap(px(5.0))
-        .h(px(24.0))
-        .px(px(7.0))
-        .rounded(px(6.0))
-        .cursor(Cursor::Pointer)
-        .hover(|s| s.bg(theme().accent));
-    if let Some(i) = icon {
-        b = b.child(crate::icon::icon(i, 13.0).text_color(theme().muted_foreground));
-    }
-    b.child(text(label.to_owned()).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground))
-}
-
-const POPUP: &str = "rounded-lg border border-border bg-popover p-1 shadow-lg";
-
-fn check_item(label: &str, checked: bool, press: impl Fn() + 'static) -> impl IntoElement {
-    menu_item()
-        .checked(Some(checked))
-        .on_select(move || press())
-        .child(
-            view()
-                .flex_row()
-                .items_center()
-                .gap(px(6.0))
-                .h(px(30.0))
-                .min_w(px(180.0))
-                .pl(px(6.0))
-                .pr(px(12.0))
-                .rounded(px(6.0))
-                .cursor(Cursor::Pointer)
-                .hover(|s| s.bg(theme().accent))
-                .child(view().w(px(16.0)).items_center().child(if checked {
-                    text("✓").text_size(px(ts::BODY)).text_color(theme().primary)
-                } else {
-                    text("")
-                }))
-                .child(text(label.to_owned()).text_size(px(ts::BODY)).number_of_lines(1u32)),
-        )
-}
-
-fn add_button(s: &Rc<Store>, a: Add, f: &Filter, txn: Txn) -> AnyElement {
-    let edit = {
-        let f = f.clone();
-        move |change: &dyn Fn(&mut Filter)| {
-            let mut g = f.clone();
-            change(&mut g);
-            txn.search(g.query());
-        }
-    };
-    match a {
-        Add::Only(dim) => picker(s, dim, f, txn).into_element(),
-        Add::Date => {
-            let cur = f.date().cloned();
-            let mut m = menu().popup_class(POPUP).trigger(ghost_button("Date", Some("calendar")));
-            for (name, r) in filter::date_presets(crate::store::today()) {
-                let checked = cur.as_ref() == Some(&r);
-                let edit = edit.clone();
-                m = m.child(check_item(name, checked, move || edit(&|g| g.set_date((!checked).then(|| r.clone())))));
-            }
-            if cur.is_some() {
-                let edit = edit.clone();
-                m = m.child(menu_line()).child(check_item("Any time", false, move || edit(&|g| g.set_date(None::<DateRange>))));
-            }
-            m.into_element()
-        }
-        Add::Amount => {
-            let cur: Vec<Term> = f.terms.iter().filter(|t| matches!(t, Term::Above(_) | Term::Below(_) | Term::Between(..))).cloned().collect();
-            let presets: [(&str, Term); 6] = [
-                ("Over 100", Term::Above(100.)), ("Over 500", Term::Above(500.)), ("Over 1,000", Term::Above(1000.)),
-                ("Over 5,000", Term::Above(5000.)), ("Under 50", Term::Below(50.)), ("100 to 500", Term::Between(Some(100.), Some(500.))),
-            ];
-            let mut m = menu().popup_class(POPUP).trigger(ghost_button("Amount", Some("asterisk")))
-                .child(view().px(px(8.0)).py(px(4.0)).child(ui::caption(format!("{}, either direction", fmt::sym()))));
-            for (name, term) in presets {
-                let checked = cur.len() == 1 && cur[0] == term;
-                let edit = edit.clone();
-                m = m.child(check_item(name, checked, move || edit(&|g| g.set_amount((!checked).then(|| term.clone())))));
-            }
-            if !cur.is_empty() {
-                let edit = edit.clone();
-                m = m.child(menu_line()).child(check_item("Any amount", false, move || edit(&|g| g.set_amount(None))));
-            }
-            m.into_element()
-        }
-        Add::Direction => {
-            let cur = f.direction();
-            let mut m = menu().popup_class(POPUP).trigger(ghost_button("In / out", Some("chevrons-up-down")));
-            for (name, d) in [("Money in", Some(true)), ("Money out", Some(false)), ("Both", None)] {
-                let edit = edit.clone();
-                m = m.child(check_item(name, cur == d, move || edit(&|g| g.set_direction(d))));
-            }
-            m.into_element()
-        }
-    }
-}
-
-/// A searchable list of `dim`'s values with their row counts (accounts also
-/// offer whole kinds and sources); a press toggles one and the list stays
-/// open for more. The counts are made when it opens.
-fn picker(s: &Rc<Store>, dim: Dim, f: &Filter, txn: Txn) -> impl IntoElement {
-    let label = if dim == Dim::Account { "Account".to_owned() } else { dim.label().to_owned() };
-    let dims = if dim == Dim::Account { vec![Dim::Account, Dim::Source] } else { vec![dim] };
-    let opened = signal(false);
-    let needle = signal(String::new());
-    let s = s.clone();
-    let f = f.clone();
-    let content = dynamic(move || {
-        if !opened.get() {
-            return vec![];
-        }
-        let n = needle.get().to_lowercase();
-        let groups: Vec<(Dim, Vec<filter::Choice>)> = dims
-            .iter()
-            .map(|&d| (d, filter::choices(&s.ledger, &f, &s.trips, d)))
-            .filter(|(_, c)| !c.is_empty())
-            .collect();
-        let several = groups.len() > 1;
-        let mut out: Vec<AnyElement> = Vec::new();
-        for (d, choices) in groups {
-            let on = f.values(d, false);
-            let off = f.values(d, true);
-            let heading = match (d, several) {
-                (Dim::Source, _) => "Kinds and sources".to_owned(),
-                (Dim::Account, true) => "Accounts".to_owned(),
-                _ => format!("{} · rows", d.label()),
-            };
-            out.push(ui::eyebrow(heading).px(px(8.0)).pt(px(8.0)).pb(px(4.0)).into_element());
-            for c in choices.into_iter().filter(|c| n.is_empty() || c.label.to_lowercase().contains(&n)) {
-                let checked = on.contains(&c.value);
-                let note = if off.contains(&c.value) { " · excluded" } else { "" };
-                let f = f.clone();
-                out.push(
-                    view()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(8.0))
-                        .h(px(28.0))
-                        .px(px(8.0))
-                        .rounded(px(6.0))
-                        .cursor(Cursor::Pointer)
-                        .hover(|s| s.bg(theme().accent))
-                        .on_press(move |_: &PressEvent| {
-                            let mut g = f.clone();
-                            g.toggle(d, false, &c.value);
-                            txn.search(g.query());
-                        })
-                        .child(view().w(px(14.0)).child(if checked {
-                            text("✓").text_size(px(ts::BODY)).text_color(theme().primary)
-                        } else {
-                            text("")
-                        }))
-                        .child(text(format!("{}{note}", c.label)).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
-                        .child(ui::caption(fmt::count(c.count as f64)).tabular_nums())
-                        .into_element(),
-                );
-            }
-        }
-        if out.is_empty() {
-            out.push(ui::caption("Nothing matches").px(px(8.0)).py(px(6.0)).into_element());
-        }
-        out
-    });
-    popover()
-        .placement(nsh_core::overlay::Placement::Bottom)
-        .align(nsh_core::overlay::Align::Start)
-        .popup_class(POPUP)
-        .on_open(move || opened.set(true))
-        .on_close(move || {
-            opened.set(false);
-            needle.set(String::new());
-        })
-        .trigger(ghost_button(&label, Some("plus")))
-        .child(
-            view()
-                .w(px(340.0))
-                .child(
-                    input()
-                        .h(px(32.0))
-                        .px(px(8.0))
-                        .mb(px(4.0))
-                        .rounded(px(6.0))
-                        .border_1()
-                        .border_color(theme().input)
-                        .text_size(px(ts::BODY))
-                        .placeholder(format!("Search {}…", label.to_lowercase()))
-                        .auto_focus(true)
-                        .value(move || needle.get())
-                        .on_change(move |v: &str| needle.set(v.to_owned())),
-                )
-                .child(scroll().max_h(px(380.0)).child(view().child(content))),
-        )
-}
-
 // ---------------------------------------------------------------------------
 // the summary strip
 // ---------------------------------------------------------------------------
@@ -805,7 +484,8 @@ fn summary(s: &filter::Summary) -> View {
 
 const SAME_SHOWN: usize = 10;
 
-fn detail(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
+/// The detail sheet, while a row is open.
+pub fn detail(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
     let s = s.clone();
     dynamic(move || {
         let Some(ix) = txn.detail.get() else { return vec![] };
@@ -916,10 +596,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
                     .border_color(theme().border)
                     .cursor(Cursor::Pointer)
                     .hover(|s| s.bg(theme().accent))
-                    .on_press(move |_: &PressEvent| {
-                        txn.detail.set(None);
-                        txn.search(q.clone());
-                    })
+                    .on_press(move |_: &PressEvent| txn.show(q.clone()))
                     .child(crate::icon::icon("search", 14.0).text_color(theme().muted_foreground))
                     .child(text(format!("Show all {count} in table")).text_size(px(ts::BODY))),
             ))

@@ -12,6 +12,7 @@
 //! (phone) layout and the collapsed sidebar.
 
 pub mod category;
+pub mod filterbar;
 pub mod fmt;
 pub mod icon;
 pub mod logo;
@@ -44,10 +45,12 @@ struct Ui {
     dark: Signal<bool>,
     growth: Signal<Growth>,
     txn: pages::transactions::Txn,
+    spend: pages::spending::Spend,
 }
 
 impl Ui {
     fn go(self, p: Page) {
+        self.txn.close();
         self.page.set(p);
     }
 
@@ -84,14 +87,16 @@ pub fn App() -> impl IntoElement {
     }
     set_color_scheme(theme::appearance(&cfg.mode));
     fmt::set_private(cfg.privacy);
+    let page = signal(Page::Overview);
     let ui = Ui {
-        page: signal(Page::Overview),
+        page,
         store: signal(None),
         private: signal(cfg.privacy),
         // "system": dark until the first Ctrl+T (as the GPUI app falls back)
         dark: signal(cfg.mode != "light"),
         growth: signal(Growth::default()),
-        txn: pages::transactions::Txn::new(),
+        txn: pages::transactions::Txn::new(page),
+        spend: pages::spending::Spend::new(),
     };
     keys(ui);
     load(ui);
@@ -138,6 +143,16 @@ fn keys(ui: Ui) {
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
     on_key("ctrl+h", move |_| ui.toggle_private());
     on_key("ctrl+t", move |_| ui.toggle_dark());
+    // Spending: the month before / after
+    for (k, step) in [("left", -1), ("[", -1), ("right", 1), ("]", 1)] {
+        on_key(k, move |_| {
+            if ui.page.get_untracked() == Page::Spending
+                && let Some(Ok(s)) = ui.store.get_untracked()
+            {
+                ui.spend.step(&s, step);
+            }
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -325,6 +340,7 @@ fn main(ui: Ui) -> View {
             Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, move |p| ui.go(p), ui.growth),
+                Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;

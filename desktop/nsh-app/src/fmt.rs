@@ -92,6 +92,11 @@ pub fn money(v: f64) -> String {
     format!("{} {}", sym(), int(v))
 }
 
+/// An amount in any currency: "€ 1,234".
+pub fn amount_in(ccy: &str, v: f64) -> String {
+    format!("{} {}", symbol_of(ccy), int(v))
+}
+
 /// "+HK$ 1,234" / "−HK$ 1,234"
 pub fn signed_money(v: f64) -> String {
     let s = sym();

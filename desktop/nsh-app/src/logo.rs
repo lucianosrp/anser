@@ -190,6 +190,11 @@ pub fn for_source(source: &str) -> Mark {
     source_slug(source).map(Mark::Logo).unwrap_or_else(|| Mark::Monogram(monogram(source)))
 }
 
+/// The mark for a name in free text (a merchant): its logo, else a monogram.
+pub fn for_text(text: &str) -> Mark {
+    merchant_slug(text).map(Mark::Logo).unwrap_or_else(|| Mark::Monogram(monogram(text)))
+}
+
 /// One or two letters for a name: skips card-terminal prefixes and digits.
 pub fn monogram(text: &str) -> String {
     const NOISE: &[&str] = &["pos", "mdc", "gpay", "sales:", "kpay", "bbmsl", "qfpay", "yeahpay", "cr", "to", "the"];

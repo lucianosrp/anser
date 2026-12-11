@@ -118,6 +118,19 @@ pub fn from_name(category: &str) -> &'static str {
         .unwrap_or("tag")
 }
 
+/// The category's icon on a tinted rounded square, `size` px.
+pub fn tile(category: &str, size: f32) -> View {
+    view()
+        .w(px(size))
+        .h(px(size))
+        .flex_shrink_0()
+        .rounded(px(size * 0.28))
+        .bg(theme().muted)
+        .items_center()
+        .justify_center()
+        .child(crate::icon::icon(&icon(category), size * 0.58).text_color(theme().muted_foreground))
+}
+
 /// Icon + name, muted: table cells and captions.
 pub fn label(category: &str) -> View {
     view()

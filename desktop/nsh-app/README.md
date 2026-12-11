@@ -44,6 +44,16 @@ Build under the shared lock like every build here:
   and the detail sheet (the row, the same merchant over time, "Show all in
   table"). Not yet: changing a row's category, the deep dives, saved
   filters, the custom date and amount prompts, the plot, the phone list.
+- **Spending:** the month (← → or [ ] and the arrows), its four numbers,
+  the 12-month chart with the month highlighted, where the money went (NSH's
+  `Sankey`), fixed against variable with the active and ended commitments,
+  where it went by category, the biggest outflows, and the month-by-month
+  and averages tables. The filter bar (accounts and categories, kept or
+  excluded) works every figure out from the ledger. The Home tab: the lease
+  and deposit, or the mortgage, equity, balance, interest and principal and
+  "pay a little more"; the cost of living, its breakdown, twelve stacked
+  months and the bills. A category opens the table on it; a row its detail
+  sheet. Not yet: the deep dives, "Categorize Other", the Settings button.
 
 Every other page says it isn't here yet.
 
@@ -66,6 +76,8 @@ of the crates' version (0.8.1).
   each token, so dark / light is `set_color_scheme` with no rebuild.
 - `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
   sparklines, the pace bar).
+- `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by
+  Transactions and Spending.
 - `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's
   formatting, logo matching and category icons, copied (they leave with the
   GPUI app).
@@ -82,5 +94,10 @@ NSH notes worth knowing:
   column's text the row's ledger index, so a new search redraws the cells.
 - Menu items have no look of their own: the app draws the row inside
   `menu_item()`. The sort chevrons take `selected:` classes.
+- Bars stack by `stack` name; a selected bar is a second series in the same
+  stack (zero elsewhere), so it can take its own color. A band scale with
+  `padding_outer` half of `padding_inner` lines the bands up with equal
+  label cells under the plot.
+- A `Sankey`'s labels sit outside its outer columns: give the plot room.
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).

@@ -27,6 +27,7 @@ const ICONS: &[(&str, &str)] = &[
     ("chart-candlestick", include_str!("../assets/icons/chart-candlestick.svg")),
     ("chart-gantt", include_str!("../assets/icons/chart-gantt.svg")),
     ("chart-pie", include_str!("../assets/icons/chart-pie.svg")),
+    ("chevron-left", include_str!("../assets/icons/chevron-left.svg")),
     ("chevron-right", include_str!("../assets/icons/chevron-right.svg")),
     ("chevrons-up-down", include_str!("../assets/icons/chevrons-up-down.svg")),
     ("circle-dashed", include_str!("../assets/icons/circle-dashed.svg")),
