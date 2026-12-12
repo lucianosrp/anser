@@ -119,6 +119,11 @@ Build under the shared lock like every build here:
   (merchants paid three times or more are left out, so it isn't the rent
   six times), travel, investing, bitcoin and a few fun facts. The Travel
   card opens that year's trips.
+- **Source tracking:** a bar per data source from its first row to its
+  last, with its gaps, over 12 months or all time; a bank behind the broker
+  or an exchange is called out (its transfers count twice until the
+  statement is uploaded). A press opens a source's span, gaps and lag under
+  its row (the GPUI page kept them in a tooltip).
 
 Every other page says it isn't here yet.
 

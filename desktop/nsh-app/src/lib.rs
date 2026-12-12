@@ -57,6 +57,7 @@ struct Ui {
     inv: pages::invest::Inv,
     trav: pages::travel::Trav,
     rev: pages::review::Rev,
+    cov: pages::coverage::Cov,
 }
 
 impl Ui {
@@ -140,6 +141,7 @@ pub fn App() -> impl IntoElement {
         inv: pages::invest::Inv::new(),
         trav: pages::travel::Trav::new(),
         rev: pages::review::Rev::new(),
+        cov: pages::coverage::Cov::new(),
     };
     keys(ui);
     load(ui);
@@ -409,6 +411,7 @@ fn main(ui: Ui) -> View {
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
+                Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
                     ui.trav.year.set(Some(y));
                     ui.trav.open.set(None);
