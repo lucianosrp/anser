@@ -8,7 +8,13 @@
 //! as it lands.
 //!
 //! Fixes are one press when they stay inside the app's own files: sync, set
-//! up the server, start a local server, pair, install the web app. Anything
+//! up the server, start a local server, install the web app. Pairing is not
+//! done here: "Pair this device…" opens Settings, Account, which owns it (one
+//! form, with the paste button, the device name and the rules about sending a
+//! code once). Doctor offers the button only when the server answers and
+//! this device isn't paired, and Settings is reachable exactly when Doctor
+//! is (both need the local copy), so a machine that can reach Doctor can
+//! reach Account: there was no case for a second form. Anything
 //! that changes system settings is a command to copy, never run.
 //!
 //! Left out from the GPUI page: the desktop launcher (it would point the
@@ -82,10 +88,8 @@ pub struct Doc {
     setup_open: Signal<bool>,
     setup_note: Signal<Option<(bool, String)>>,
     local: Signal<Option<LocalServer>>,
-    pair_open: Signal<bool>,
-    pair_code: Signal<String>,
-    pairing: Signal<bool>,
-    pair_note: Signal<Option<(bool, String)>>,
+    /// Lock reads' refusal, in words
+    lock_note: Signal<Option<(bool, String)>>,
     install: Signal<Option<Install>>,
     /// a sync this page asked for: run again once the copy reloads
     sync_pending: Signal<bool>,
@@ -104,11 +108,7 @@ impl Doc {
             setup_open: signal(false),
             setup_note: signal(None),
             local: signal(None),
-            // dev and screenshot aid
-            pair_open: signal(std::env::var_os("FINANCE_DESKTOP_PAIR").is_some()),
-            pair_code: signal(String::new()),
-            pairing: signal(false),
-            pair_note: signal(None),
+            lock_note: signal(None),
             install: signal(None),
             sync_pending: signal(false),
             copied: signal(None),
@@ -210,6 +210,12 @@ impl Doc {
     }
 
     /// The copy reloaded: if this page asked for the sync, check again.
+    /// This device paired somewhere else (Settings, Account): the next visit
+    /// checks again.
+    pub fn stale(self) {
+        self.generation.set(0);
+    }
+
     pub fn synced(self) {
         if self.sync_pending.get_untracked() {
             self.sync_pending.set(false);
@@ -230,7 +236,7 @@ impl Doc {
             Action::Install(InstallKind::WebApp) => self.install_webapp(),
             // the launcher isn't this build's to install
             Action::Install(InstallKind::Desktop) => {}
-            Action::Pair => self.pair_open.set(!self.pair_open.get_untracked()),
+            Action::Pair => (links.account)(),
             Action::LockReads => self.lock_reads(),
         }
     }
@@ -303,31 +309,12 @@ impl Doc {
         }
     }
 
-    fn pair(self) {
-        let code = self.pair_code.get_untracked().trim().to_string();
-        let server = cache::server_url();
-        self.pairing.set(true);
-        ui::task(async move {
-            let r = blocking(move || finance_core::auth::pair(&server, &code, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))).await;
-            self.pairing.set(false);
-            match r {
-                Ok(Ok(d)) => {
-                    self.pair_note.set(Some((true, format!("Paired as {}.", d.name))));
-                    self.pair_open.set(false);
-                    self.run();
-                }
-                Ok(Err(e)) => self.pair_note.set(Some((false, e))),
-                Err(e) => self.pair_note.set(Some((false, format!("{e:?}")))),
-            }
-        });
-    }
-
     fn lock_reads(self) {
         let req = finance_core::client::Request::new("POST", "/api/admin/auth-mode").json(&serde_json::json!({"mode": "all"}));
         ui::task(async move {
             if let Ok(resp) = finance_core::client::send(req).await {
                 if !resp.ok() {
-                    self.pair_note.set(Some((false, resp.error())));
+                    self.lock_note.set(Some((false, resp.error())));
                 }
             }
             self.run();
@@ -345,6 +332,8 @@ impl Default for Doc {
 pub struct Links {
     pub sync: Rc<dyn Fn()>,
     pub upload: Rc<dyn Fn()>,
+    /// Settings, Account (where this device pairs)
+    pub account: Rc<dyn Fn()>,
 }
 
 fn parse<T: serde::de::DeserializeOwned>(s: &str) -> Result<(), String> {
@@ -449,7 +438,7 @@ fn fix_row(doc: Doc, check: &Check, links: &Rc<Links>) -> View {
                     Action::SetupServer => (if doc.setup_open.get() { "Hide setup" } else { "Set up server" }, !doc.setup_open.get(), None),
                     Action::StartLocalServer => (busy(doc.local.get() == Some(LocalServer::Starting), "Starting…", "Start a local server"), false, None),
                     Action::OpenUpload => ("Open Upload", true, None),
-                    Action::Pair => (if doc.pair_open.get() { "Hide pairing" } else { "Pair this device" }, !doc.pair_open.get(), None),
+                    Action::Pair => ("Pair this device…", true, None),
                     Action::LockReads => ("Lock reads (FINANCE_AUTH=all)", false, None),
                     Action::Install(_) => {
                         let running = doc.install.with(|i| i.as_ref().is_some_and(|i| i.done.is_none()));
@@ -507,18 +496,6 @@ fn panel(title: &str) -> View {
         .child(text(title.to_owned()).text_size(px(ts::BODY)).font_weight(FontWeight::SEMIBOLD))
 }
 
-/// Pair with the server: a code from `anser-server pair` (or Settings,
-/// Account, Pair another device on a signed-in device), traded for this
-/// machine's token.
-fn pair_form(doc: Doc) -> View {
-    panel("Pair this device")
-        .child(ui::caption_wrap("Run anser-server pair on the server (or Settings, Account, Pair another device on a signed-in device), then enter the code."))
-        .child(view().flex_row().flex_wrap().items_center().gap(px(8.0))
-            .child(field(doc.pair_code, "Pairing code, ABCD-EFGH", Some(180.0), move || doc.pair()))
-            .child(ui::button(if doc.pairing.get() { "Pairing…" } else { "Pair" }, None, Btn::Primary, move || doc.pair())))
-        .when_some(note(doc.pair_note.get()), |d, n| d.child(n))
-}
-
 fn setup_form(doc: Doc) -> View {
     let local = match doc.local.get() {
         None => None,
@@ -568,7 +545,7 @@ fn row(doc: Doc, id: CheckId, links: &Rc<Links>) -> View {
         .child(facts)
         .when(!check.fixes.is_empty(), |d| d.child(fix_row(doc, &check, links)))
         .when(id == CheckId::Server && doc.setup_open.get(), |d| d.child(setup_form(doc)))
-        .when(id == CheckId::Server && doc.pair_open.get(), |d| d.child(pair_form(doc)));
+        .when_some(note(doc.lock_note.get()).filter(|_| id == CheckId::Server), |d, n| d.child(n));
     ui::card().child(view().flex_row().flex_wrap().items_start().gap(px(12.0))
         .child(view().pt(px(6.0)).child(ui::dot(color, 9.0)))
         .child(body)
