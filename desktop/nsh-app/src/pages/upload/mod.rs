@@ -385,7 +385,7 @@ fn drop_zone(up: Up, server: &str, hint: String, hooks: Hooks) -> View {
         .child(view().flex_row().flex_wrap().items_center().justify_center().gap(px(sp::M))
             .child(ui::button("Choose files…", Some("folder"), Btn::Primary, move || up.choose(hooks2.clone())))
             .child(ui::caption("or drop them anywhere in the window")))
-        .child(view().max_w(px(520.0)).child(ui::caption(format!("Uploads to {server}")).opacity(0.8)))
+        .child(view().max_w(px(520.0)).child(ui::caption(if store::demo() { "Demo: files are read here, nothing is sent".to_owned() } else { format!("Uploads to {server}") }).opacity(0.8)))
 }
 
 /// *Paste a message*: the SMS text instead of an SMS Backup XML.
@@ -466,7 +466,7 @@ fn lines(row: &FileRow) -> (String, Option<(String, AdaptiveColor)>) {
 
 fn file_row(row: &FileRow, up: Up, hooks: Hooks, last: bool) -> View {
     let id = row.id;
-    let retry = matches!(row.stage, Stage::Error(_) | Stage::Done(_, Sent::Failed(_)));
+    let retry = !store::demo() && matches!(row.stage, Stage::Error(_) | Stage::Done(_, Sent::Failed(_)));
     let removable = !row.stage.busy();
     let mark = match row.stage.preview() {
         Some(p) => logo::tile(logo::for_source(&p.source), 30.0),
@@ -489,7 +489,7 @@ fn file_row(row: &FileRow, up: Up, hooks: Hooks, last: bool) -> View {
         .child(view().flex_1().min_w(px(0.0)).gap(px(2.0))
             .child(text(row.name.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(ui::caption(what).tabular_nums())
-            .when_some(result, |d, (t, c)| d.child(text(t).text_size(px(ts::CAPTION)).text_color(c).number_of_lines(3u32))))
+            .when_some(result, |d, (t, c)| d.child(text(t).text_size(px(ts::CAPTION)).text_color(c))))
         .child(view().flex_row().flex_shrink_0().items_center().gap(px(6.0))
             .children(counts)
             .when(retry, |d| d.child(ui::button("Try again", Some("rotate-cw"), Btn::Outline, move || up.retry(id, hooks.clone()))))
