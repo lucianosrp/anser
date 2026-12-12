@@ -172,10 +172,14 @@ Build under the shared lock like every build here:
   with Revoke, Create key, the one-time key panel with a setup per client,
   Copy buttons and Test, and local mode for `anser mcp`; the secret is
   dropped on Done or when the tab or Settings is left; `FINANCE_DESKTOP_MCP=stub`
-  fills it with made-up keys for looking at it in `--demo`). Account is
-  still the GPUI app's.
+  fills it with made-up keys for looking at it in `--demo`); Account (the
+  picture: a file, a Gravatar or initials on a colour; name, base currency
+  and home; this device's pairing with a one-time code, "Pair another
+  device", Sign out with the code to jump back in, your other devices with
+  Sign out each, Delete my account; confirmations are panels in the card,
+  not dialogs; the demo has nobody to sign out).
 
-Every page of the GPUI app is here; only the Settings tabs above remain.
+Every page and Settings tab of the GPUI app is here.
 
 ## Not yet
 

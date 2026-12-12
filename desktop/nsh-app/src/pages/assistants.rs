@@ -305,11 +305,15 @@ fn page(left: View, right: Option<View>) -> View {
 const LEDE: &str = "Assistants such as Claude or Codex can read your finances through MCP: read-only (they cannot change anything or \
     move money), and only from devices on your tailnet. Each assistant gets its own key, which you can revoke any time.";
 
-/// Local mode: the setup for `anser mcp` (this executable), which reads this
-/// device's copy.
+/// Local mode: the setup for `anser mcp`, which reads this device's copy.
+/// The installed `anser` (scripts/install.sh) serves it, not this binary;
+/// with no install there is no card.
 fn local_card(m: Mcp) -> Option<View> {
-    // Linux marks a replaced binary " (deleted)"; the new one is at the same path
-    let exe = std::env::current_exe().ok()?.to_string_lossy().trim_end_matches(" (deleted)").to_string();
+    let bin = finance_core::doctor::DesktopPaths::user().bin;
+    if !bin.exists() {
+        return None;
+    }
+    let exe = bin.to_string_lossy().to_string();
     let (cmd, json) = (mcp::local_command(&exe), mcp::local_json(&exe));
     Some(view().gap(px(sp::M)).child(ui::section("Local mode", "this device's copy, no server")).child(ui::card().gap(px(8.0))
         .child(ui::caption_wrap("It reads this device's copy, as fresh as the last sync, and needs no key or network. \

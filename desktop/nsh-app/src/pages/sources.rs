@@ -22,7 +22,7 @@ use crate::zoom::px;
 
 /// JSON that is never equal: every load or reply redraws.
 #[derive(Clone, Default)]
-struct Json(Option<Value>);
+pub(super) struct Json(pub(super) Option<Value>);
 
 impl PartialEq for Json {
     fn eq(&self, _: &Self) -> bool {

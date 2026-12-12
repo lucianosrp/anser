@@ -2,7 +2,10 @@
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
 //! replica syncs from (saved, tested) and the local copy; Data sources is
-//! pages::sources; Supported sources is pages::supported; Home is pages::home_setup; Assistants is pages::assistants (MCP keys). Account is still the GPUI app's.
+//! pages::sources; Supported sources is pages::supported; Home is pages::home_setup;
+//! Assistants is pages::assistants (MCP keys); Account (profile and picture,
+//! this device's pairing and sign-out, your other devices, deleting your
+//! account) is pages::account.
 
 use std::rc::Rc;
 
@@ -69,6 +72,7 @@ pub struct Set {
     src: super::sources::Src,
     pub mcp: super::assistants::Mcp,
     home: super::home_setup::Home,
+    acct: super::account::Acct,
     /// Supported sources' open cards
     open: Signal<Vec<String>>,
 }
@@ -85,6 +89,7 @@ impl Set {
             src: super::sources::Src::new(),
             mcp: super::assistants::Mcp::new(),
             home: super::home_setup::Home::new(),
+            acct: super::account::Acct::new(),
             open: signal(Vec::new()),
         }
     }
@@ -209,6 +214,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
     });
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
+        Tab::Account => super::account::render(set.acct, hooks.sync_now.clone()),
         Tab::Data => super::sources::render(set.src, hooks.sync_now.clone()),
         Tab::Supported => super::supported::render(set.src, set.open, &caps, super::supported::Go {
             set_up: Rc::new(move |k| {
@@ -220,8 +226,6 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
         Tab::Assistants => super::assistants::render(set.mcp),
         Tab::Home => super::home_setup::render(set.home, &hooks.store, hooks.sync_now.clone()),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
-        t => ui::card().gap(px(4.0)).child(ui::title(format!("{} isn't in this app yet", t.label())))
-            .child(ui::caption_wrap("It's still in the GPUI app's Settings.")),
     });
     vec![bar.into_element(), body.into_element()]
 }
