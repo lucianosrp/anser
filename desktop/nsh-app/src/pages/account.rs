@@ -781,7 +781,11 @@ fn status_line(who: &Who) -> AnyElement {
         Who::Known(w) => view().flex_row().flex_wrap().items_center().gap(px(8.0))
             .child(ui::dot(if w.paired { ui::money_in() } else { ui::tok("warning") }, 7.0))
             .child(text(w.label()).text_size(px(ts::BODY)))
-            .when(!w.auth_mode.is_empty(), |d| d.child(ui::tag(format!("auth: {}", w.auth_mode))))
+            .when(!w.auth_mode.is_empty() && w.auth_mode != "off", |d| d.child(ui::tag(match w.auth_mode.as_str() {
+                "writes" => "sign-in to change data".to_string(),
+                "on" | "all" => "sign-in required".to_string(),
+                m => format!("sign-in: {m}"),
+            })))
             .into_element(),
     }
 }
@@ -821,8 +825,8 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
         card = card.child(ui::caption_wrap("Your account has no data on this server yet: the admin restarts the server to make it.").text_color(ui::tok("warning")));
     }
     if crate::store::demo() {
-        return card.child(ui::caption_wrap("The demo is its own account on this computer: nobody is signed in, so there is nothing to pair or sign out of. \
-            Run without --demo for your own."));
+        return card.child(ui::caption_wrap("The demo is its own account on this computer: nobody is signed in, so there is nothing to pair or sign out of."))
+            .child(view().flex_row().child(ui::button("Leave the demo", None, Btn::Outline, crate::accounts_menu::leave_demo)));
     }
     card = match &who {
         Who::Known(w) if !w.paired => {

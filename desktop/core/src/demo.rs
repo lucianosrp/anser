@@ -88,7 +88,14 @@ const CATALOG: &str = include_str!("catalog.json");
 /// The demo's profile, as its bundle has it (crate::Bundle::load keeps it).
 static PROFILE: Mutex<Option<Value>> = Mutex::new(None);
 
+/// The demo's capabilities, as its bundle has them: what GET /api/sources
+/// reports as set up, so Data sources agrees with Supported sources.
+static CAPS: Mutex<Option<Value>> = Mutex::new(None);
+
 pub fn remember(bundle: &Value) {
+    if let Some(c) = bundle.get("capabilities").filter(|c| c.is_object()) {
+        *CAPS.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
+    }
     if let Some(p) = bundle.get("profile").filter(|p| p.is_object()) {
         *PROFILE.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.clone());
     }
@@ -99,6 +106,19 @@ pub fn remember(bundle: &Value) {
 pub fn whoami() -> Value {
     json!({"paired": true, "device": {"id": 0, "name": "this computer"}, "auth_mode": "off", "auth_mode_from_env": false,
            "household": false, "signup": "", "user": {"id": 0, "name": NAME, "role": "user", "data": true}})
+}
+
+/// GET /api/sources in the demo: each API source of the catalog, set up
+/// when the demo's capabilities say it has data (or a key) for it.
+fn sources() -> Value {
+    let caps = crate::capabilities::Capabilities::from_value(CAPS.lock().unwrap_or_else(|e| e.into_inner()).as_ref().unwrap_or(&Value::Null));
+    let catalog: Value = serde_json::from_str(CATALOG).unwrap_or(Value::Null);
+    let api: Vec<Value> = catalog["api"].as_array().into_iter().flatten().map(|a| {
+        let key = a["key"].as_str().unwrap_or("");
+        let on = caps.sources.iter().any(|s| s.key == key && (s.has_data || s.configured));
+        json!({"key": key, "label": a["label"], "configured": on, "env_keys": [], "configured_via": if on { json!("store") } else { Value::Null }, "fields": []})
+    }).collect();
+    json!({"generated_ms": 0, "api": api, "files": []})
 }
 
 /// The answer to a page's call while the demo is on.
@@ -112,6 +132,7 @@ pub fn reply(req: &Request) -> Response {
                 let p = PROFILE.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 return ok(p.unwrap_or_else(|| json!({"name": NAME, "base_currency": "EUR", "onboarding_step": "done"})));
             }
+            "/api/sources" => return ok(sources()),
             "/api/sources/catalog" => return Response { status: 200, body: CATALOG.as_bytes().to_vec() },
             // initials: no picture
             "/api/profile/avatar" => return Response { status: 404, body: vec![] },
@@ -154,11 +175,16 @@ mod tests {
         remember(&json!({"profile": {"name": NAME, "base_currency": "EUR"}}));
         let p = reply(&Request::new("GET", "/api/profile"));
         assert_eq!((p.status, p.json()["base_currency"].as_str()), (200, Some("EUR")));
-        for (m, path) in [("PUT", "/api/profile"), ("POST", "/upload"), ("GET", "/api/sources"), ("PUT", "/api/settings/budgets"), ("POST", "/sync")] {
+        for (m, path) in [("PUT", "/api/profile"), ("POST", "/upload"), ("PUT", "/api/settings/budgets"), ("POST", "/sync")] {
             let r = reply(&Request::new(m, path));
             assert_eq!((r.status, r.error()), (403, NOTE.to_string()), "{m} {path}");
         }
         assert_eq!(reply(&Request::new("GET", "/api/profile/avatar")).status, 404);
+        // the sources report follows the capabilities
+        remember(&json!({"capabilities": {"features": {}, "sources": [{"key": "binance", "kind": "exchange", "group": "crypto", "label": "Binance", "has_data": true}]}}));
+        let src = reply(&Request::new("GET", "/api/sources")).json();
+        let on = |k: &str| src["api"].as_array().unwrap().iter().find(|a| a["key"] == k).map(|a| a["configured"] == true);
+        assert_eq!((on("binance"), on("ibkr")), (Some(true), Some(false)));
         let c = reply(&Request::new("GET", "/api/sources/catalog")).json();
         assert!(c["files"].as_array().is_some_and(|f| !f.is_empty()) && c["api"].as_array().is_some_and(|a| !a.is_empty()));
         assert!(refuse("demo:").is_err());

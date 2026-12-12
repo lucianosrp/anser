@@ -374,7 +374,7 @@ fn keys(ui: Ui) {
 pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
     match ui.sync.get() {
             _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
-                "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
+                "Demo data: the demo household, made up. Leave the demo for your own copy (the account menu).".to_owned()),
             Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
             Sync::Failed(e) => (ui::money_out(), "Sync failed".to_owned(), format!("{e}. Press to try again, or open Doctor.")),
             Sync::Idle => ui.store.with_untracked(|s| match s {

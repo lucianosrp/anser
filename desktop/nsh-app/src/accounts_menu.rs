@@ -93,6 +93,11 @@ fn row(label: &str, icon: &str, press: impl Fn() + 'static) -> impl IntoElement 
     )
 }
 
+/// Restart the app on the owner's own data.
+pub(crate) fn leave_demo() {
+    restart(&Restart { demo: Some(false), ..Default::default() })
+}
+
 fn note(s: impl Into<SharedString>) -> View {
     view().px(px(8.0)).py(px(4.0)).max_w(px(300.0)).child(ui::caption_wrap(s))
 }
@@ -104,7 +109,7 @@ pub(crate) fn menu_on(ui: Ui, trigger: View) -> AnyElement {
         return m
             .child(note(finance_core::demo::NOTE))
             .child(menu_line())
-            .child(row("Leave the demo", "x", || restart(&Restart { demo: Some(false), ..Default::default() })))
+            .child(row("Leave the demo", "x", leave_demo))
             .into_element();
     }
     // never an unfinished account (pruned at start; menu_list hides one that slips through)

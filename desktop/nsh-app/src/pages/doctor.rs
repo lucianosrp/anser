@@ -556,7 +556,7 @@ pub fn render(doc: Doc, links: Links) -> Vec<AnyElement> {
     // the demo has no server: its checks would probe the real one
     if crate::store::demo() {
         return vec![ui::card().gap(px(4.0)).child(ui::title("The demo has no server to check"))
-            .child(ui::caption_wrap("Doctor checks your own setup: the server, its pairing, this computer's copy. Run without --demo to see it.")).into_element()];
+            .child(ui::caption_wrap("Doctor checks your own setup: the server, its pairing, this computer's copy. Leave the demo to see it.")).child(view().flex_row().child(ui::button("Leave the demo", None, Btn::Outline, crate::accounts_menu::leave_demo))).into_element()];
     }
     // the first visit runs every check; later visits show the last run
     if doc.generation.get_untracked() == 0 {

@@ -116,13 +116,12 @@ fn page(s: &Store, tr: Trav, txn: Txn, year: Option<i32>, open: Option<usize>) -
     let keep = |i: usize| year.is_none() || trips.get(i).and_then(start_year) == year;
     let open = open.filter(|&i| keep(i));
 
-    // the last 12 months, or the year picked
-    let year_ago = (crate::store::today() - chrono::Duration::days(365)).format("%Y-%m-%d").to_string();
+    // the year picked, or every trip
     let recent: Vec<&Trip> = match year {
         Some(_) => trips.iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, t)| t).collect(),
-        None => trips.iter().filter(|t| t.end >= year_ago).collect(),
+        None => trips.iter().collect(),
     };
-    let period = year.map(|y| format!("in {y}")).unwrap_or_else(|| "last 12 months".into());
+    let period = year.map(|y| format!("in {y}")).unwrap_or_else(|| "all years".into());
     let days: i64 = recent.iter().map(|t| t.days()).sum();
     let away: f64 = recent.iter().map(|t| t.away_hkd).sum();
     let booked: f64 = recent.iter().map(|t| t.booked_hkd).sum();

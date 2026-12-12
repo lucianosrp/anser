@@ -19,7 +19,6 @@
 
 use crate::zoom::px;
 use std::rc::Rc;
-use std::time::Instant;
 
 use finance_core::filter::{self, Dim, Filter};
 use finance_core::{Entry, Kind, Ledger, drill};
@@ -95,7 +94,6 @@ impl Txn {
 #[derive(Clone)]
 struct Results {
     rows: Rc<Vec<usize>>,
-    ms: f64,
 }
 
 impl PartialEq for Results {
@@ -105,7 +103,6 @@ impl PartialEq for Results {
 }
 
 fn run(s: &Store, q: &str, sort: Option<&DataTableSort>) -> Results {
-    let started = Instant::now();
     let mut rows: Vec<usize> = if q.trim().is_empty() {
         (0..s.ledger.entries.len()).collect()
     } else {
@@ -114,7 +111,7 @@ fn run(s: &Store, q: &str, sort: Option<&DataTableSort>) -> Results {
     if let Some(sort) = sort {
         sort_rows(&s.ledger, &mut rows, sort);
     }
-    Results { rows: Rc::new(rows), ms: started.elapsed().as_secs_f64() * 1000. }
+    Results { rows: Rc::new(rows) }
 }
 
 /// The GPUI table's sorts: date, the base-currency amount, the native amount.
@@ -200,9 +197,8 @@ pub fn render(s: &Rc<Store>, txn: Txn) -> Vec<AnyElement> {
     let status = ui::caption(move || -> SharedString {
         res.with(|r| {
             format!(
-                "{} results in {:.1} ms · Enter or double-click a row for details · right-click for its merchant or category",
-                fmt::count(r.rows.len() as f64),
-                r.ms
+                "{} results · Enter or double-click a row for details · right-click for its merchant or category",
+                fmt::count(r.rows.len() as f64)
             )
         })
         .into()

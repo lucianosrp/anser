@@ -146,7 +146,7 @@ pub fn status_color(s: Status) -> AdaptiveColor {
     match s {
         Status::Over => ui::money_out(),
         Status::Near => ui::tok("warning"),
-        Status::OnTrack => ui::money_in(),
+        Status::OnTrack => theme().primary,
         Status::Unbudgeted => theme().muted_foreground,
     }
 }
@@ -267,7 +267,7 @@ fn totals(st: &MonthStatus) -> View {
             .sub(format!("of {} · {:.0}% used, {:.0}% of the month gone", fmt::money(bt), if bt > 0. { spent / bt * 100. } else { 0. }, st.elapsed() * 100.))
             .tone(tc).min_w(220.).render())
         .child(Tile::explained("Month-end, projected", "What's spent so far plus, per category, the median of what the last 6 complete months spent after today's day of the month. Rent paid on the 1st doesn't count thirty times.", fmt::money(proj))
-            .sub(pace_txt).tone(status_color(if proj > bt * (1. + budget::NEAR_TOLERANCE) { Status::Over } else { Status::OnTrack })).min_w(220.).render())
+            .sub(pace_txt).tone(status_color(if proj > bt * (1. + budget::NEAR_TOLERANCE) { Status::Near } else { Status::OnTrack })).min_w(220.).render())
         .child(Tile::new("Remaining", fmt::signed_money(bt - spent))
             .sub(format!("{} over · {} ahead of pace · {} on track", st.count(Status::Over), st.count(Status::Near), st.count(Status::OnTrack)))
             .tone(ui::signed_color(bt - spent)).min_w(220.).render())
@@ -299,7 +299,8 @@ fn line_row(l: &Line, elapsed: f64, selected: bool, bud: Bud) -> View {
             .child(category::tile(&l.category, 26.0))
             .child(view().flex_1().min_w(px(0.0))
                 .child(text(l.category.clone()).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).number_of_lines(1u32))
-                .child(ui::caption(format!("projected {} · {}", fmt::compact(l.projected), status_label(s)))))
+                .child(ui::caption(format!("projected {} · {}", fmt::compact(l.projected),
+                    if s == Status::OnTrack && l.projected > budget + 0.5 { "just over" } else { status_label(s) }))))
             .child(view().items_end().flex_shrink_0()
                 .child(text(format!("{} / {}", fmt::int(l.spent), fmt::int(budget))).text_size(px(ts::BODY)).tabular_nums())
                 .child(text(if rem >= 0. { format!("{} left", fmt::int(rem)) } else { format!("{} over", fmt::int(-rem)) })

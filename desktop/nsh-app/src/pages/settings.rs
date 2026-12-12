@@ -160,8 +160,10 @@ pub struct Hooks {
 /// Accent presets offered as swatches next to the hex field.
 const SWATCHES: [&str; 6] = ["#7aa2f7", "#7dcfff", "#9ece6a", "#e0af68", "#f7768e", "#bb9af7"];
 
-const KEYS: [(&str, &str); 11] = [
-    ("Ctrl+1 … Ctrl+9", "Overview, Spending, Budgets, Travel, Transactions, Investments, Banks, Crypto, Broker"),
+const KEYS: [(&str, &str); 13] = [
+    ("Ctrl+1 … Ctrl+9", "Overview, Spending, Budgets, Travel, Transactions, Investments, Banks, Crypto, Investments › Broker"),
+    ("Ctrl+K", "search and jump (command palette)"),
+    ("Ctrl+B", "show or hide the sidebar"),
     ("Ctrl+Y", "Year in review"),
     ("Ctrl+U", "Upload"),
     ("Ctrl+,", "Settings"),
@@ -387,8 +389,7 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
         .child(row("Zoom", zoom))
         .child(row("Desktop theme source", source_line))
         .child(row("Logos", logos_row))
-        .child(ui::caption_wrap(format!("Applied live and saved to {}. Money in and out stay green and red whatever the accent.",
-            crate::theme::path().display())).pt(px(6.0)));
+        .child(ui::caption_wrap("Applied live and saved to theme.toml. Money in and out stay green and red whatever the accent.").pt(px(6.0)));
 
     let keys = ui::card().gap(px(2.0)).children(KEYS.iter().map(|(k, what)| {
         view().flex_row().items_start().gap(px(12.0)).py(px(3.0))
@@ -404,7 +405,8 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
 fn sync_tab(set: Set, hooks: &Rc<Hooks>, synced: Option<i64>, version: Option<String>) -> View {
     if crate::store::demo() {
         return ui::card().gap(px(4.0)).max_w(px(760.0)).child(ui::title("The demo has no server"))
-            .child(ui::caption_wrap("The demo household is made up and built in: nothing syncs. Run without --demo for your own copy, its server and its sync."));
+            .child(ui::caption_wrap("The demo household is made up and built in: nothing syncs. Leave the demo for your own copy, its server and its sync."))
+            .child(view().flex_row().child(ui::button("Leave the demo", None, Btn::Outline, crate::accounts_menu::leave_demo)));
     }
     let conn = match set.conn.get() {
         Conn::Idle => None,

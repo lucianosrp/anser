@@ -49,7 +49,7 @@ fn summary(b: &Bundle, m: &Model, scope: Option<Account>, rows: &[&Holding]) -> 
     let broker = scope == Some(Account::Ibkr);
     let fees = m.p.plans.iter().filter(|p| p.dca.position_qty() > 1e-9).fold(0., |a, p| a + p.fees_hkd());
     let fee_yr = rows.iter().filter_map(|h| ter(b, &h.symbol).and_then(|t| t.1)).fold(0., |a, v| a + v);
-    view().flex_row().flex_wrap().gap(px(sp::GRID))
+    let tiles = view().flex_row().flex_wrap().gap(px(sp::GRID))
         .child(Tile::explained("Market value", "Every holding at today's prices: the broker's marks, the coins' last price, the fund's units × NAV.", fmt::money(value))
             .sub(format!("{} holding{}", rows.len(), if rows.len() == 1 { "" } else { "s" })).min_w(150.).render())
         .child(Tile::explained("Cost", "What the units you hold cost, commissions included, each buy at the exchange rate of its day.", fmt::money(cost)).sub("incl. commissions").min_w(150.).render())
@@ -61,7 +61,10 @@ fn summary(b: &Bundle, m: &Model, scope: Option<Account>, rows: &[&Holding]) -> 
             .child(Tile::explained("Fund fees / yr", "Each fund's yearly fee (TER) at today's value. It is taken inside the fund price, so it never shows as a transaction.", format!("{}/yr", fmt::money(fee_yr)))
                 .sub(format!("{:.2}% of value", on(fee_yr, value))).min_w(150.).render())
             .child(Tile::explained("Uninvested cash", "Cash in the broker account, not in any position.", fmt::money(m.broker_cash))
-                .sub(format!("{:.0}% of the account", on(m.broker_cash, value + m.broker_cash))).min_w(150.).render()))
+                .sub(format!("{:.0}% of the account", on(m.broker_cash, value + m.broker_cash))).min_w(150.).render()));
+    view().gap(px(8.0)).child(tiles).when(scope.is_none(), |d| d.child(ui::caption_wrap(
+        "Why these differ from Worth now: market value counts only the holdings, while worth also holds the broker's uninvested cash. \
+         Unrealized is against what the units cost; gain is against all the money put in.")))
 }
 
 // ------------------------------------------------------------------ table

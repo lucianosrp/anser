@@ -111,7 +111,8 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
             .sub(format!("{} in · {} out a month", fmt::compact(income), fmt::compact(spend))).tone(ui::signed_color(rate))
             .spark(s_rate, "muted-foreground").render())
         .child(Tile::explained("Cash drag", "What your bank cash would earn each month at today's 3-month US T-bill yield (for example in IB01). It is an opportunity cost, not a fee you pay.", drag.map(|d| format!("{}/mo", fmt::money(d))).unwrap_or("—".into()))
-            .sub(format!("idle cash at {}% T-bill", b.f64(&["costs", "cash_drag", "pct"]).unwrap_or(0.))).tone(ui::money_out()).render())
+            .sub(match b.f64(&["costs", "cash_drag", "pct"]).filter(|p| *p > 0.) { Some(p) => format!("idle cash at {p}% T-bill"), None => "no T-bill yield yet".into() })
+            .tone(if drag.is_some() { ui::money_out() } else { theme().muted_foreground }).render())
         .child(budgets_tile(s, budgets, go.clone()))
         .when(caps.has("cashflow"), |d| d.child(next30_tile(&crate::store::next30(s, cal))))
         .into_element());

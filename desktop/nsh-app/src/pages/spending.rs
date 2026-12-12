@@ -51,7 +51,7 @@ impl Tab {
 
     pub fn label(self) -> &'static str {
         match self {
-            Tab::Month => "This month",
+            Tab::Month => "Month",
             Tab::Home => "Home",
         }
     }

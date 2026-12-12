@@ -93,8 +93,10 @@ pub fn card(b: &Bundle) -> Option<View> {
         None => s(&p, "note").unwrap_or("starts with the first shared bill").to_owned(),
     };
     let p_title = if pa < -0.5 { "You owe your partner" } else { "Partner's share of shared bills" };
-    rows.push((p_title.into(), p_caption, if s(&p, "since").is_some() { fmt::money(pa.abs()) } else { "—".into() },
-        (pa < -0.5).then(ui::money_out)));
+    // no shared bill yet: nothing to show
+    if s(&p, "since").is_some() {
+        rows.push((p_title.into(), p_caption, fmt::money(pa.abs()), (pa < -0.5).then(ui::money_out)));
+    }
 
     let reimb = r.get("reimbursements").cloned().unwrap_or(Value::Null);
     let reimb_line = (f(&reimb, "t12m_hkd") > 0.).then(|| {

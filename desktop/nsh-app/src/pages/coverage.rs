@@ -201,7 +201,7 @@ fn track_row(tr: &Track, lags: &[Lag], today: NaiveDate, start: NaiveDate, frac:
     let warn = ui::tok("warning");
     let (right, right_c) = match () {
         _ if !tr.active(today) => (format!("ended {}", short(tr.last, today)), theme().muted_foreground),
-        _ if lag.is_some() => (format!("{} days behind", lag.map_or(0, Lag::days)), warn),
+        _ if lag.is_some() => (format!("{age} days old"), warn),
         _ if age > 31 => (ago(age), warn),
         _ => (ago(age), theme().muted_foreground),
     };

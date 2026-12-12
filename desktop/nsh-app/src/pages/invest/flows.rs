@@ -54,7 +54,7 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
     let last_done = m.p.months_in.iter().rev().find(|x| x.month.as_str() < this_month);
     let line = format!("{}{}",
         last_done.map(|l| format!("{} went in during {}{}. ", fmt::money(total(l)), fmt::month_label(&l.month),
-            if plan > 0. { format!(" against a plan of about {} a month{}", fmt::money(plan), if from_file { "" } else { " (the median of the last 3 months)" }) } else { String::new() }))
+            if plan > 0. { format!(" against {} of about {} a month", if from_file { "a plan" } else { "your usual pace" }, fmt::money(plan)) } else { String::new() }))
             .unwrap_or_default(),
         streaks.iter().map(|(a, s)| if s.missed.is_empty() {
             format!("{} has had a buy every month since {}", account_name(*a),
@@ -83,7 +83,7 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
         .children(accts.iter().filter(|_| accts.len() > 1).map(|a| ui::legend(color(*a), account_name(*a))))
         .when(plan > 0., |v| v.child(view().flex_row().items_center().gap(px(6.0))
             .child(view().w(px(12.0)).h(px(1.5)).bg(theme().foreground.opacity(0.6)))
-            .child(ui::caption(format!("plan {}", fmt::compact(plan))))));
+            .child(ui::caption(format!("{} {}", if from_file { "plan" } else { "usual pace" }, fmt::compact(plan))))));
     let chart = ui::card().flex_1().flex_grow(1.6).min_w(px(340.0)).gap(px(8.0))
         .child(ui::section("Money in per month", &format!("{}, last {} months", fmt::base_ccy(), shown.len())))
         .child(legend)
@@ -126,11 +126,11 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
         .child(note(if from_file {
             "The plan is from invest.toml.".to_string()
         } else {
-            format!("No plan set: each account's plan is the median of its last 3 complete months. Set one in invest.toml ([plan], one line per account, in {} a month).", fmt::base_ccy())
+            format!("No plan set, so the usual pace is each account's median of its last 3 complete months. Set a plan in invest.toml ([plan], one line per account, in {} a month).", fmt::base_ccy())
         }));
 
     view().gap(px(sp::GRID))
-        .child(head("Money in", "per month, against the plan",
+        .child(head("Money in", if from_file { "per month, against the plan" } else { "per month, against your usual pace" },
             &format!("Money in = {}. A buy month counts {}. The running month only counts as missed once it is over.",
                 words(&m.mine(&[(Account::FlexInvest, "FlexInvest purchases"), (Account::Ibkr, "broker deposits (the money sits as cash until it buys something)"),
                     (Account::Crypto, "crypto purchases at their USD cost")]), "and"),

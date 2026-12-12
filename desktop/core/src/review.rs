@@ -265,8 +265,11 @@ pub fn build(b: &Bundle, ledger: &Ledger, trips: &[Trip], year: i32, today: Naiv
             coffee_count += 1;
             coffee_hkd += v;
         }
+        // a place you chose: not the rent or a loan, cash from a machine
+        let cat = e.category.to_lowercase();
+        let place = !crate::categories::obligation(&e.category) && !cat.contains("cash") && !cat.contains("atm");
         let key = drill::merchant_key(&e.description);
-        if !key.is_empty() {
+        if place && !key.is_empty() {
             let m = merchants.entry(key).or_default();
             m.0 += v;
             m.1 += 1;

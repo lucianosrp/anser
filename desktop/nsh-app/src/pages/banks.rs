@@ -279,7 +279,7 @@ fn group_block(g: &Group, today: NaiveDate, pct: f64, share: &dyn Fn(f64) -> f64
         .when(!last, |d| d.border_b_1().border_color(theme().border))
         .child(header)
         .child(bar)
-        .when(!single, |d| d.child(view().pt(px(4.0)).children(g.accounts.iter().map(|a| {
+        .when(!single, |d| d.child(view().pt(px(4.0)).children(g.accounts.iter().filter(|a| a.base.abs() >= 0.5 || a.native.abs() >= 0.005).map(|a| {
             let idle = days_since(a.last, today);
             view().flex_row().items_center().gap(px(12.0)).py(px(3.0)).pl(px(16.0))
                 .child(view().flex_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0))

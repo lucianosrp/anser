@@ -238,9 +238,9 @@ fn recent(ledger: &Ledger) -> View {
         }
     }
     let caption = if buys > 0 {
-        format!("last 30 days: {buys} buys, {} · rewards and reconcile noise hidden", fmt::money(spent))
+        format!("latest {} · {buys} buys in the last 30 days, {} · rewards and reconcile noise hidden", rows.len(), fmt::money(spent))
     } else {
-        "no buys in the last 30 days · rewards and reconcile noise hidden".into()
+        format!("latest {} · no buys in the last 30 days · rewards and reconcile noise hidden", rows.len())
     };
     let n = rows.len();
     view().flex_1().min_w(px(460.0)).gap(px(8.0))
