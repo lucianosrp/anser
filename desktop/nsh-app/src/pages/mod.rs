@@ -13,6 +13,7 @@ pub mod coverage;
 pub mod crypto;
 pub mod dca_view;
 pub mod doctor;
+pub mod downloads;
 pub mod home_setup;
 pub mod invest;
 pub mod overview;

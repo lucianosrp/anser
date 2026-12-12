@@ -102,7 +102,7 @@ pub fn render(src: Src, open: Signal<Vec<String>>, caps: &Capabilities, go: Go) 
     page.child(view().gap(px(8.0))
         .child(ui::section("Your bank isn't here?", "any table-shaped export works"))
         .child(ui::card().gap(px(8.0))
-            .child(ui::caption_wrap("Any bank's CSV or Excel export is read once its columns are mapped (Map columns, in the GPUI app's Upload for now). \
+            .child(ui::caption_wrap("Any bank's CSV or Excel export is read once its columns are mapped (Upload's Map columns). \
                 A format file (TOML) teaches the app a bank for good: see desktop/docs/formats.md in the repository."))
             .child(view().flex_row().child(ui::button("Open Upload", Some("arrow-up"), Btn::Outline, move || (g.upload)())))))
 }
