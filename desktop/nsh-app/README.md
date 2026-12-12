@@ -169,7 +169,11 @@ Build under the shared lock like every build here:
 - **Settings:** General (mode, palette with a preview per palette, accent:
   the theme's, the desktop's or a hex, zoom, the desktop theme it follows,
   logos; applied live and saved to theme.toml) and the keys; Sync & storage
-  (the server URL, saved and tested, and the local copy, with Sync now);
+  (left: the server URL, saved and tested, and the local copy, with Sync now;
+  right: encrypting this computer's copy with the OS keyring or a passphrase,
+  Start over, and the backups: the backup key, Fetch latest, Export under a
+  passphrase, Import with Verify and a dry run; the key and Fetch are for
+  admins, and none of it runs in the demo);
   Data sources (each API key's state, an Add/Edit form with the steps,
   Test, Save and Remove, and each bank or card account's country; and
   the Downloads card: opt-in, folder, days, scan now); Supported sources (each source's steps, a
@@ -186,7 +190,11 @@ Build under the shared lock like every build here:
   and home; this device's pairing with a one-time code, "Pair another
   device", Sign out with the code to jump back in, your other devices with
   Sign out each, Delete my account; confirmations are panels in the card,
-  not dialogs; the demo has nobody to sign out).
+  not dialogs; the demo has nobody to sign out; this tab is the only place
+  that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
+  Invite someone, Lock reads, Import keys from .env, the users and their
+  devices with Remove and Sign out, Delete all the server and/or this
+  computer, behind a typed phrase).
 
 Every page and Settings tab of the GPUI app is here.
 

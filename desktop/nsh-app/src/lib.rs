@@ -494,6 +494,7 @@ fn main(ui: Ui) -> View {
                     look: std::rc::Rc::new(move |k, v| ui.set_look(k, v)),
                     zoom: std::rc::Rc::new(move |z| ui.set_zoom(z)),
                     sync_now: std::rc::Rc::new(move || ui.sync_now()),
+                    paired: std::rc::Rc::new(move || ui.doc.stale()),
                     doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
                     store: s.clone(),
@@ -503,6 +504,10 @@ fn main(ui: Ui) -> View {
                 Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
                     sync: std::rc::Rc::new(move || ui.sync_now()),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
+                    account: std::rc::Rc::new(move || {
+                        ui.set.tab.set(pages::settings::Tab::Account);
+                        ui.go(Page::Settings);
+                    }),
                 }),
                 Page::Upload => pages::upload::render(s, ui.up, ui.upload_hooks()),
                 Page::Categories => pages::categories::render(s, ui.cats, std::rc::Rc::new(move || ui.sync_now())),

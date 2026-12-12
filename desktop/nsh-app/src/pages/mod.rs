@@ -4,7 +4,9 @@
 //! say so ([`Page::ported`]).
 
 pub mod account;
+pub mod admin;
 pub mod assistants;
+pub mod backups;
 pub mod banks;
 pub mod budgets;
 pub mod categories;
@@ -29,6 +31,7 @@ pub mod transactions;
 pub mod travel;
 pub mod supported;
 pub mod upload;
+pub mod vault;
 
 use finance_core::capabilities::Capabilities;
 

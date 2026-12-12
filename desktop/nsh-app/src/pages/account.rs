@@ -34,10 +34,9 @@
 //!   `Option<(bool, String)>` notes: a reply fills the fields itself.
 //! * The browser (wasm) branches are dropped: this is the desktop app.
 //!
-//! Doctor also pairs (its "Pair this device" form, for when the server check
-//! fails). Both end in `finance_core::auth::pair`. Account owns signing in
-//! and out and everything about devices; Doctor only gets a stuck machine
-//! past the first pairing and should link here afterwards.
+//! This tab is the only place that pairs: Doctor's "Pair this device…" button
+//! opens it (Doctor used to carry a second form of its own). A successful
+//! pairing also marks Doctor's checks stale so its next visit runs again.
 
 use std::rc::Rc;
 
@@ -55,7 +54,7 @@ use super::sources::{Json, json_of};
 use crate::ui::{self, Btn, sp, ts};
 use crate::zoom::px;
 
-type Note = Option<(bool, String)>;
+pub(super) type Note = Option<(bool, String)>;
 
 /// What the server said about this device.
 #[derive(Clone, PartialEq, Default)]
@@ -157,7 +156,7 @@ impl Acct {
         }
     }
 
-    fn who(self) -> Option<WhoAmI> {
+    pub(super) fn who(self) -> Option<WhoAmI> {
         self.who.with(|w| match w {
             Who::Known(w) => Some(w.clone()),
             _ => None,
@@ -174,6 +173,16 @@ impl Acct {
 
     /// Ask the server again: whoami always; the profile and this account's
     /// devices once signed in (a turned-away device would only hear 401).
+    /// Signed in as an admin of the server (the Admin tab shows then).
+    pub(super) fn admin(self) -> bool {
+        self.who().is_some_and(|w| w.admin())
+    }
+
+    /// Whoami was asked for at least once.
+    pub(super) fn asked(self) -> bool {
+        self.loaded.get_untracked()
+    }
+
     pub fn refresh(self) {
         self.loaded.set(true);
         ui::task(async move {
@@ -529,7 +538,7 @@ impl Default for Acct {
 
 /// This computer lets go of the account: the token goes, and the account (or
 /// its local copy, when it is the only one), then the app starts again.
-fn leave() -> ! {
+pub(super) fn leave() -> ! {
     let p = finance_core::profiles::active();
     let _ = finance_core::auth::forget_key(&p.token_key);
     if finance_core::profiles::list().len() > 1 {
@@ -542,7 +551,7 @@ fn leave() -> ! {
 
 /// Start this program again with the same arguments: the account in use
 /// changed, so every page and cache starts clean.
-fn relaunch() -> ! {
+pub(super) fn relaunch() -> ! {
     restart(&Restart::default())
 }
 
@@ -590,11 +599,11 @@ pub(crate) fn restart(how: &Restart) -> ! {
 // the view
 // ---------------------------------------------------------------------------
 
-fn note(n: Note) -> Option<View> {
+pub(super) fn note(n: Note) -> Option<View> {
     n.map(|(ok, n)| view().child(ui::caption_wrap(n).text_color(if ok { theme().muted_foreground } else { ui::money_out() })))
 }
 
-fn when_of(ms: Option<i64>, fmt: &str) -> Option<String> {
+pub(super) fn when_of(ms: Option<i64>, fmt: &str) -> Option<String> {
     ms.and_then(chrono::DateTime::from_timestamp_millis).map(|d| d.with_timezone(&chrono::Local).format(fmt).to_string())
 }
 
@@ -629,15 +638,15 @@ fn other_devices(mine: &Value, this: i64) -> Vec<Dev> {
 }
 
 /// A one-time code, big, with Copy and what it is for.
-fn code_row(a: Acct, code: &str, what: String) -> View {
+pub(super) fn code_row(copied: Signal<bool>, code: &str, what: String) -> View {
     let shown = finance_core::signin::format_code(code);
     let copy = shown.clone();
-    let copied = a.copied.get();
+    let is_copied = copied.get();
     view().flex_row().flex_wrap().items_center().gap(px(12.0))
         .child(text(shown).text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD).font_family("monospace"))
-        .child(ui::button(if copied { "Copied" } else { "Copy" }, Some(if copied { "check" } else { "copy" }), Btn::Outline, move || {
+        .child(ui::button(if is_copied { "Copied" } else { "Copy" }, Some(if is_copied { "check" } else { "copy" }), Btn::Outline, move || {
             let _ = set_clipboard_text(copy.clone());
-            a.copied.set(true);
+            copied.set(true);
         }))
         .when(!what.is_empty(), |d| d.child(ui::caption_wrap(what).flex_1().min_w(px(200.0))))
 }
@@ -655,28 +664,32 @@ fn code_field(a: Acct, signed: Rc<dyn Fn()>) -> View {
 
 /// A confirmation in the card: what will happen, a phrase to type for the
 /// worst, Cancel and the red button.
-fn confirm_panel(a: Acct, body: String, action: &str, phrase: Option<&'static str>, go: Rc<dyn Fn()>) -> View {
-    let ready = phrase.is_none_or(|p| a.typed.get().trim() == p);
+pub(super) fn confirm_panel(typed: Signal<String>, body: String, action: &str, phrase: Option<&'static str>, go: Rc<dyn Fn()>, cancel: Rc<dyn Fn()>) -> View {
+    let ready = phrase.is_none_or(|p| typed.get().trim() == p);
     let go_label = action.to_string();
     view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(ui::money_out().opacity(0.5))
         .child(ui::caption_wrap(body).text_color(theme().foreground))
         .when_some(phrase, |d, p| d
             .child(ui::caption_wrap(format!("Type {p} to confirm.")))
-            .child(field(a.typed, p, move || {}).w(px(200.0))))
+            .child(field(typed, p, move || {}).w(px(200.0))))
         .child(view().flex_row().flex_wrap().gap(px(8.0))
             .child(view().h(px(30.0)).px(px(11.0)).rounded(ui::r(7.0)).items_center().justify_center()
                 .bg(if ready { ui::money_out() } else { ui::money_out().opacity(0.35) })
                 .cursor(if ready { Cursor::Pointer } else { Cursor::Default })
                 .on_press(move |_: &PressEvent| {
-                    if phrase.is_none_or(|p| a.typed.get_untracked().trim() == p) {
+                    if phrase.is_none_or(|p| typed.get_untracked().trim() == p) {
                         go()
                     }
                 })
                 .child(text(go_label).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).text_color(theme().primary_foreground)))
             .child(ui::button("Cancel", None, Btn::Ghost, move || {
-                a.ask.set(None);
-                a.typed.set(String::new());
+                typed.set(String::new());
+                cancel();
             })))
+}
+
+fn cancel_ask(a: Acct) -> Rc<dyn Fn()> {
+    Rc::new(move || a.ask.set(None))
 }
 
 fn avatar_preview(a: Acct) -> View {
@@ -782,14 +795,14 @@ fn sign_out_flow(a: Acct, card: View) -> View {
             } else {
                 (format!("{gone} You get a code to jump back in on this computer: it works only here, once, and doesn't expire."), "Sign out")
             };
-            card.child(confirm_panel(a, body, action, None, Rc::new(move || a.sign_out_now(good))))
+            card.child(confirm_panel(a.typed, body, action, None, Rc::new(move || a.sign_out_now(good)), cancel_ask(a)))
         }
         (_, Exit::Working) => card.child(ui::caption("Signing out…")),
         (_, Exit::Code(code)) => card.child(view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(theme().border)
             .child(ui::title("Here's the code to jump back in"))
             .child(ui::caption_wrap("To sign in again on this computer, enter it where a pairing code goes. It works only here, once, and doesn't expire. \
                 Keep it somewhere safe (a password manager); anywhere else it is useless."))
-            .child(code_row(a, &code, String::new()))
+            .child(code_row(a.copied, &code, String::new()))
             .child(view().flex_row().child(ui::button("Done", None, Btn::Primary, || leave())))),
         (_, Exit::Unreached(e)) => card.child(view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(ui::money_out().opacity(0.5))
             .child(ui::title("The server didn't answer"))
@@ -829,7 +842,7 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
                 .child(ui::button("Sign out for good…", None, Btn::Ghost, move || a.ask.set(Some(Ask::SignOut { good: true })))));
             if let Some((code, exp)) = a.new_code.get() {
                 let until = when_of(Some(exp), "%H:%M").unwrap_or_default();
-                c = c.child(code_row(a, &code, format!("one device, until {until}: enter it on that device's sign-in screen")));
+                c = c.child(code_row(a.copied, &code, format!("one device, until {until}: enter it on that device's sign-in screen")));
             }
             let this = w.device.as_ref().map(|d| d.id).unwrap_or(0);
             let others = a.mine.with(|m| m.0.as_ref().map(|m| other_devices(m, this)).unwrap_or_default());
@@ -873,10 +886,10 @@ fn danger(a: Acct) -> Option<View> {
                 .child(ui::button("Delete my account and data…", None, Btn::Outline, move || a.ask.set(Some(Ask::Delete { purge: true }))))
                 .child(ui::caption("nothing of yours is kept")));
         card = match a.ask.get() {
-            Some(Ask::Delete { purge: false }) => card.child(confirm_panel(a, "Your account and every device signed in with it are removed. \
-                Your data stays on the server, so an admin can still restore it for you.".into(), "Delete my account", None, Rc::new(move || a.delete_me(false)))),
-            Some(Ask::Delete { purge: true }) => card.child(confirm_panel(a, "Your account, your devices, your transactions, uploads, keys and settings \
-                on the server are deleted for good.".into(), "Delete everything of mine", Some("DELETE"), Rc::new(move || a.delete_me(true)))),
+            Some(Ask::Delete { purge: false }) => card.child(confirm_panel(a.typed, "Your account and every device signed in with it are removed. \
+                Your data stays on the server, so an admin can still restore it for you.".into(), "Delete my account", None, Rc::new(move || a.delete_me(false)), cancel_ask(a))),
+            Some(Ask::Delete { purge: true }) => card.child(confirm_panel(a.typed, "Your account, your devices, your transactions, uploads, keys and settings \
+                on the server are deleted for good.".into(), "Delete everything of mine", Some("DELETE"), Rc::new(move || a.delete_me(true)), cancel_ask(a))),
             _ => card,
         };
     }

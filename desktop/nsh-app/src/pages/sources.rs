@@ -192,7 +192,7 @@ impl Default for Src {
 pub(crate) fn json_of(r: client::Reply) -> Result<Value, String> {
     match r {
         Ok(resp) if resp.ok() => Ok(resp.json()),
-        Ok(resp) if resp.status == 401 => Err("this device isn't signed in to the server: pair it in Doctor".into()),
+        Ok(resp) if resp.status == 401 => Err("this device isn't signed in to the server: pair it in Settings, Account".into()),
         Ok(resp) => Err(resp.error()),
         Err(e) => Err(e),
     }

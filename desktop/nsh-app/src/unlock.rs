@@ -72,8 +72,9 @@ impl Default for Lock {
 }
 
 /// The files the vault encrypts besides the replica (the GPUI app's list:
-/// the investment plan, the targets, the held downloads).
-fn extra_files() -> Vec<PathBuf> {
+/// the investment plan, the targets, the held downloads). Settings' encrypt
+/// card (pages::vault) seals, opens and drops the same list.
+pub(crate) fn extra_files() -> Vec<PathBuf> {
     let dir = dirs::config_dir().unwrap_or_default().join("finance-desktop");
     let env = |k: &str, f: &str| std::env::var_os(k).map(PathBuf::from).unwrap_or_else(|| dir.join(f));
     vec![crate::pages::invest::config_path(), env("FINANCE_DESKTOP_TARGETS", "targets.toml"), env("FINANCE_DESKTOP_DOWNLOADS_FILE", "downloads.toml")]

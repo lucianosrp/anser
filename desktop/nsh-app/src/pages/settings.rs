@@ -5,7 +5,11 @@
 //! pages::sources (with the Downloads watcher's card, pages::downloads); Supported sources is pages::supported; Home is pages::home_setup;
 //! Assistants is pages::assistants (MCP keys); Account (profile and picture,
 //! this device's pairing and sign-out, your other devices, deleting your
-//! account) is pages::account.
+//! account) is pages::account, and the only place that pairs (Doctor links
+//! to it). Admin (invites, locking reads, the users and their devices,
+//! Delete all) is pages::admin and only an admin sees it. Sync & storage
+//! also holds, on the right, the encryption of this computer's copy
+//! (pages::vault) and the backups (pages::backups).
 
 use std::rc::Rc;
 
@@ -29,10 +33,12 @@ pub enum Tab {
     Home,
     Sync,
     Assistants,
+    /// admins only (pages::admin)
+    Admin,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 7] = [Tab::General, Tab::Account, Tab::Data, Tab::Supported, Tab::Home, Tab::Sync, Tab::Assistants];
+    pub const ALL: [Tab; 8] = [Tab::General, Tab::Account, Tab::Data, Tab::Supported, Tab::Home, Tab::Sync, Tab::Assistants, Tab::Admin];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -43,6 +49,7 @@ impl Tab {
             Tab::Home => "Home",
             Tab::Sync => "Sync & storage",
             Tab::Assistants => "Assistants",
+            Tab::Admin => "Admin",
         }
     }
 
@@ -73,6 +80,9 @@ pub struct Set {
     pub mcp: super::assistants::Mcp,
     home: super::home_setup::Home,
     pub(crate) acct: super::account::Acct,
+    adm: super::admin::Adm,
+    vault: super::vault::Vault,
+    bk: super::backups::Backups,
     /// Supported sources' open cards
     open: Signal<Vec<String>>,
 }
@@ -90,6 +100,9 @@ impl Set {
             mcp: super::assistants::Mcp::new(),
             home: super::home_setup::Home::new(),
             acct: super::account::Acct::new(),
+            adm: super::admin::Adm::new(),
+            vault: super::vault::Vault::new(),
+            bk: super::backups::Backups::new(),
             open: signal(Vec::new()),
         }
     }
@@ -135,6 +148,8 @@ pub struct Hooks {
     pub look: Rc<dyn Fn(&str, toml::Value)>,
     pub zoom: Rc<dyn Fn(f32)>,
     pub sync_now: Rc<dyn Fn()>,
+    /// this device paired (Doctor's checks are stale)
+    pub paired: Rc<dyn Fn()>,
     pub doctor: Rc<dyn Fn()>,
     pub upload: Rc<dyn Fn()>,
     pub store: Rc<crate::store::Store>,
@@ -205,9 +220,16 @@ fn swatch(color: &str, on: bool, press: impl Fn() + 'static) -> View {
 pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: finance_core::capabilities::Capabilities) -> Vec<AnyElement> {
     let version = caps.server_version().map(String::from);
     let hooks = Rc::new(hooks);
+    // who we are decides if Admin is a tab: ask once, whatever tab is open
+    if !set.acct.asked() {
+        set.acct.refresh();
+    }
     let bar = dynamic(move || {
-        let opts: Vec<(&str, Tab)> = Tab::ALL.iter().map(|t| (t.label(), *t)).collect();
-        ui::segmented(&opts, set.tab.get(), move |t| {
+        let admin = set.acct.admin();
+        let opts: Vec<(&str, Tab)> = Tab::ALL.iter().filter(|t| **t != Tab::Admin || admin).map(|t| (t.label(), *t)).collect();
+        // Admin is for admins: anyone else on it lands on General
+        let on = if set.tab.get() == Tab::Admin && !admin { Tab::General } else { set.tab.get() };
+        ui::segmented(&opts, on, move |t| {
             // the one-time key goes with its tab
             set.mcp.forget();
             set.tab.set(t)
@@ -215,7 +237,14 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
     });
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
-        Tab::Account => super::account::render(set.acct, hooks.sync_now.clone()),
+        Tab::Account => {
+            // signing in: sync, and Doctor's checks are stale
+            let h = hooks.clone();
+            super::account::render(set.acct, Rc::new(move || {
+                (h.paired)();
+                (h.sync_now)();
+            }))
+        }
         Tab::Data => view().gap(px(sp::M))
             .child(super::sources::render(set.src, hooks.sync_now.clone()))
             .child(ui::section("Downloads", "new bank exports, suggested"))
@@ -230,6 +259,8 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
         Tab::Assistants => super::assistants::render(set.mcp),
         Tab::Home => super::home_setup::render(set.home, &hooks.store, hooks.sync_now.clone()),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
+        Tab::Admin if set.acct.admin() => super::admin::render(set.adm, set.acct, Rc::new(move || set.src.refresh())),
+        Tab::Admin => general(set, &hooks, dark),
     });
     vec![bar.into_element(), body.into_element()]
 }
@@ -397,9 +428,15 @@ fn sync_tab(set: Set, hooks: &Rc<Hooks>, synced: Option<i64>, version: Option<St
         .child(view().flex_row().pt(px(4.0)).child(ui::button(if running { "Syncing…" } else { "Sync now" }, Some("rotate-cw"), Btn::Outline, move || sync_now())))
         .child(ui::caption_wrap("Syncs on start when the copy is over an hour old, and with Ctrl+R. The cache is a full replica; delete it to start over.").pt(px(4.0)));
 
-    view().gap(px(sp::M)).max_w(px(760.0))
-        .child(ui::section("Server", "where the replica syncs from")).child(server)
-        .child(ui::section("Sync", "this computer's copy")).child(sync)
+    let (resync, synced_hook) = (hooks.sync_now.clone(), hooks.sync_now.clone());
+    let column = |w: f32| view().flex_1().min_w(px(w)).gap(px(sp::M));
+    view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
+        .child(column(420.0)
+            .child(ui::section("Server", "where the replica syncs from")).child(server)
+            .child(ui::section("Sync", "this computer's copy")).child(sync))
+        .child(column(420.0)
+            .child(ui::section("This computer's copy", "encryption at rest")).child(super::vault::card(set.vault, resync))
+            .child(super::backups::render(set.bk, set.acct.admin(), synced_hook)))
 }
 
 #[cfg(test)]
