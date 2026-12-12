@@ -79,6 +79,10 @@ struct Ui {
 
 impl Ui {
     fn go(self, p: Page) {
+        if p != Page::Settings && self.page.get_untracked() == Page::Settings {
+            // a new MCP key's secret does not outlive the page
+            self.set.mcp.forget();
+        }
         self.txn.close();
         // the old Broker page: Investments with the broker picked
         let p = match p {

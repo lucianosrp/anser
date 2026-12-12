@@ -2,7 +2,7 @@
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
 //! replica syncs from (saved, tested) and the local copy; Data sources is
-//! pages::sources; Supported sources is pages::supported. The other tabs are still the GPUI app's.
+//! pages::sources; Supported sources is pages::supported; Assistants is pages::assistants (MCP keys). Account and Home are still the GPUI app's.
 
 use std::rc::Rc;
 
@@ -67,6 +67,7 @@ pub struct Set {
     conn: Signal<Conn>,
     note: Signal<Option<String>>,
     src: super::sources::Src,
+    pub mcp: super::assistants::Mcp,
     /// Supported sources' open cards
     open: Signal<Vec<String>>,
 }
@@ -81,6 +82,7 @@ impl Set {
             conn: signal(Conn::Idle),
             note: signal(None),
             src: super::sources::Src::new(),
+            mcp: super::assistants::Mcp::new(),
             open: signal(Vec::new()),
         }
     }
@@ -196,7 +198,11 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
     let hooks = Rc::new(hooks);
     let bar = dynamic(move || {
         let opts: Vec<(&str, Tab)> = Tab::ALL.iter().map(|t| (t.label(), *t)).collect();
-        ui::segmented(&opts, set.tab.get(), move |t| set.tab.set(t))
+        ui::segmented(&opts, set.tab.get(), move |t| {
+            // the one-time key goes with its tab
+            set.mcp.forget();
+            set.tab.set(t)
+        })
     });
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
@@ -208,6 +214,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
             }),
             upload: hooks.upload.clone(),
         }),
+        Tab::Assistants => super::assistants::render(set.mcp),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
         t => ui::card().gap(px(4.0)).child(ui::title(format!("{} isn't in this app yet", t.label())))
             .child(ui::caption_wrap("It's still in the GPUI app's Settings.")),
