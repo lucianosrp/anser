@@ -14,10 +14,15 @@
 //! what-ifs, never advice. The numbers come from finance_core, computed
 //! once per load ([`Model`], in the store).
 
+mod allocation;
+mod costs;
+mod flows;
+mod habits;
 mod holdings;
 mod model;
 mod overview;
 
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use finance_core::portfolio::{Account, Holding};
@@ -96,6 +101,14 @@ pub struct Inv {
     pub sort: Signal<(Sort, bool)>,
     /// the assumed yearly return (milestones, simulations)
     pub return_pct: Signal<f64>,
+    /// bank cash kept aside, in months of spending (buying habits)
+    pub buffer: Signal<f64>,
+    /// the target asset mix (class key -> weight) and the bank-cash switch
+    pub mix_target: Signal<BTreeMap<String, f64>>,
+    pub bank_cash: Signal<bool>,
+    /// target weights inside the broker, and the contribution they split
+    pub weights: Signal<BTreeMap<String, f64>>,
+    pub contribution: Signal<Option<f64>>,
     /// BTC's buys: the current plan or every BTC buy
     pub btc_scope: Signal<finance_core::dca::Scope>,
 }
@@ -115,7 +128,12 @@ impl Inv {
             pct: signal(false),
             sort: signal((Sort::Value, true)),
             return_pct: signal(c.return_pct.unwrap_or(model::DEFAULT_RETURN_PCT)),
+            buffer: signal(c.buffer_months.unwrap_or(model::DEFAULT_BUFFER_MONTHS)),
             btc_scope: signal(finance_core::dca::Scope::default()),
+            mix_target: signal(c.mix.clone()),
+            bank_cash: signal(c.include_bank_cash.unwrap_or(false)),
+            weights: signal(c.weights.clone()),
+            contribution: signal(c.contribution),
         }
     }
 
@@ -129,6 +147,25 @@ impl Inv {
     pub fn open(self, key: &str) {
         self.tab.set(Tab::Holdings);
         self.holding.set(Some(key.to_string()));
+    }
+
+    /// Change the settings file (and the signals it feeds).
+    pub fn edit(self, f: impl FnOnce(&mut Config)) {
+        let mut c = Config::load();
+        f(&mut c);
+        c.save();
+        self.mix_target.set(c.mix.clone());
+        self.bank_cash.set(c.include_bank_cash.unwrap_or(false));
+        self.weights.set(c.weights.clone());
+        self.contribution.set(c.contribution);
+    }
+
+    pub fn set_buffer(self, months: f64) {
+        let v = months.clamp(0., 36.);
+        self.buffer.set(v);
+        let mut c = Config::load();
+        c.buffer_months = Some(v);
+        c.save();
     }
 
     pub fn set_return(self, r: f64) {
@@ -160,7 +197,10 @@ pub fn render(s: &Rc<Store>, inv: Inv, go: overview::Go) -> Vec<AnyElement> {
         let body: Vec<AnyElement> = match tab {
             Tab::Overview => overview::render(&st, m, scope, inv, go.clone()),
             Tab::Holdings => holdings::render(&st, m, scope, inv),
-            t => vec![ui::card().child(ui::caption(format!("{} comes next.", t.label()))).into_element()],
+            Tab::Contributions => flows::render(m, scope),
+            Tab::Income => costs::render(&st, m, scope),
+            Tab::Habits => habits::render(&st, m, scope, inv),
+            Tab::Allocation => allocation::render(&st, m, scope, inv),
         };
         view().gap(px(sp::SECTION))
             .child(view().flex_row().flex_wrap().items_center().gap(px(12.0))
@@ -277,6 +317,44 @@ pub fn months_from_now(m: usize, today: &str) -> String {
     let when = fmt::month_label(&finance_core::jkb::ym(finance_core::dca::month_index(today) + m as i64));
     let span = if m == 1 { "1 month".to_string() } else if m < 24 { format!("{m} months") } else { format!("{:.1} years", m as f64 / 12.) };
     format!("in {span} ({when})")
+}
+
+/// A table cell: its text, and a color (the ink when none).
+pub type Cell = (String, Option<AdaptiveColor>);
+
+pub fn cell(s: impl Into<String>) -> Cell {
+    (s.into(), None)
+}
+
+pub fn toned(s: impl Into<String>, c: AdaptiveColor) -> Cell {
+    (s.into(), Some(c))
+}
+
+/// A plain table: `cols` are (label, width), width 0 for the one that
+/// takes the rest (left aligned; the others are figures, right aligned).
+pub fn table(cols: &[(&str, f32)], rows: Vec<Vec<Cell>>) -> View {
+    table_with(cols, rows, None)
+}
+
+/// [`table`] whose rows open something: `on(i)` for row i.
+pub fn table_with(cols: &[(&str, f32)], rows: Vec<Vec<Cell>>, on: Option<Rc<dyn Fn(usize)>>) -> View {
+    let col = |w: f32, t: Text| if w > 0. {
+        view().w(px(w)).flex_shrink(1.0).min_w(px(w * 0.75)).items_end().child(t.text_right())
+    } else {
+        view().flex_1().min_w(px(110.0)).child(t)
+    };
+    let header = view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
+        .children(cols.iter().map(|(l, w)| col(*w, text(l.to_uppercase()).text_size(px(11.0)).font_weight(FontWeight::MEDIUM)
+            .text_color(theme().muted_foreground).number_of_lines(1u32))));
+    view().child(header).children(rows.into_iter().enumerate().map(|(i, r)| {
+        let on = on.clone();
+        view().flex_row().gap(px(10.0)).py(px(6.0)).items_center()
+            .when(i > 0, |v| v.border_t_1().border_color(theme().border.opacity(0.6)))
+            .when_some(on, |v, f| v.cursor(Cursor::Pointer).rounded(ui::r(4.0)).hover(|s| s.bg(theme().muted.opacity(0.5)))
+                .on_press(move |_: &PressEvent| f(i)))
+            .children(r.into_iter().zip(cols).map(|((s, c), (_, w))| col(*w, text(s).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)
+                .text_color(c.unwrap_or(theme().foreground)))))
+    }))
 }
 
 /// "− 6% +": a small stepper for a setting.

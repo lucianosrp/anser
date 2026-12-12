@@ -27,7 +27,15 @@ use crate::pages::projection::{self, Pace};
 /// [mix]                 # optional target asset mix, normalized to 100%
 /// equity = 80
 /// bond = 20
+/// contribution = 10000  # the next broker contribution the weights split
+/// [weights]             # optional target weights inside the broker, normalized
+/// VWRA = 60
+/// EQQQ = 25
 /// ```
+///
+/// One target system: the mix is the first layer, the broker's holding
+/// weights an optional second. The GPUI app kept the weights in
+/// targets.toml; that file is read while invest.toml has none.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -36,6 +44,8 @@ pub struct Config {
     pub include_bank_cash: Option<bool>,
     pub plan: BTreeMap<String, f64>,
     pub mix: BTreeMap<String, f64>,
+    pub contribution: Option<f64>,
+    pub weights: BTreeMap<String, f64>,
 }
 
 pub const DEFAULT_RETURN_PCT: f64 = 6.;
@@ -43,7 +53,13 @@ pub const DEFAULT_BUFFER_MONTHS: f64 = 6.;
 
 const HEADER: &str = "# anser: the Investments page's assumptions (edited by the app; hand edits are fine).\n\
 # return_pct: expected annual return. buffer_months: bank cash kept aside. [plan]: HKD a month per account (flexinvest, ibkr, crypto).\n\
-# include_bank_cash: the asset mix counts bank cash. [mix]: target asset mix (equity, bond, cash, crypto, commodity), normalized to 100%.\n\n";
+# include_bank_cash: the asset mix counts bank cash. [mix]: target asset mix (equity, bond, cash, crypto, commodity), normalized to 100%.\n\
+# contribution: the next broker contribution, split by [weights]: symbol = target weight inside the broker, normalized to 100%.\n\n";
+
+thread_local! {
+    /// The demo's settings, changed this session.
+    static SESSION: std::cell::RefCell<Option<Config>> = const { std::cell::RefCell::new(None) };
+}
 
 pub fn config_path() -> PathBuf {
     std::env::var_os("FINANCE_DESKTOP_INVEST").map(PathBuf::from)
@@ -51,14 +67,35 @@ pub fn config_path() -> PathBuf {
 }
 
 impl Config {
+    /// The saved assumptions. The demo reads only the file its env var
+    /// names, else what this session changed: never the owner's own.
     pub fn load() -> Config {
+        let Some(path) = crate::store::setting_file("FINANCE_DESKTOP_INVEST", config_path()) else {
+            return SESSION.with(|s| s.borrow().clone()).unwrap_or_default();
+        };
         // sealed (.enc) while the local copy is encrypted
-        finance_core::replica::read_text(&config_path()).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        let mut c: Config = finance_core::replica::read_text(&path).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
+        if c.weights.is_empty() {
+            #[derive(Deserialize, Default)]
+            #[serde(default)]
+            struct Legacy {
+                contribution: Option<f64>,
+                weights: BTreeMap<String, f64>,
+            }
+            let legacy = crate::store::setting_file("FINANCE_DESKTOP_TARGETS",
+                dirs::config_dir().unwrap_or_default().join("finance-desktop").join("targets.toml"));
+            if let Some(l) = legacy.and_then(|p| finance_core::replica::read_text(&p)).and_then(|s| toml::from_str::<Legacy>(&s).ok()) {
+                c.weights = l.weights;
+                c.contribution = c.contribution.or(l.contribution);
+            }
+        }
+        c
     }
 
-    /// Kept in the file; the demo writes only the file its env var names.
+    /// Kept in the file; the demo keeps it for the session only.
     pub fn save(&self) -> String {
         let Some(p) = crate::store::setting_file("FINANCE_DESKTOP_INVEST", config_path()) else {
+            SESSION.with(|s| *s.borrow_mut() = Some(self.clone()));
             return "this session (the demo saves nothing)".into();
         };
         match toml::to_string(self) {
@@ -108,6 +145,9 @@ pub struct Model {
     pub mix: Mix,
     /// bank balances, HKD (the mix's optional extra cash)
     pub bank_cash: f64,
+    /// the broker's buys valued today against the same money at each
+    /// holding's first buy: (DCA, lump sum), HKD
+    pub broker_lump: (f64, f64),
 }
 
 impl Model {
@@ -139,6 +179,7 @@ impl Model {
             mix,
             bank_cash: b.f64(&["net_worth", "banks_hkd"]).unwrap_or(0.).max(0.),
             pace: projection::pace(b),
+            broker_lump: p.plans.iter().fold((0., 0.), |(v, l), h| (v + h.value_hkd() + h.dca.sold * h.fx_now, l + h.lump_hkd())),
             broker_cash,
             p, extra, broker_split, split, dips, pause, broker_best, btc_best, fees_yr, repriced, plan,
         }

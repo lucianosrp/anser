@@ -50,6 +50,8 @@ pub struct Pace {
     pub pool: f64,
     pub save: f64,
     pub invest: f64,
+    /// the average month's spending (the buffer a cash reserve is sized in)
+    pub spend: f64,
 }
 
 pub fn pace(b: &Bundle) -> Pace {
@@ -65,6 +67,7 @@ pub fn pace(b: &Bundle) -> Pace {
         pool,
         save: avg(&|m| g(m, "income") - g(m, "spend")),
         invest: avg(&|m| g(m, "invested") + g(m, "invested_crypto")).max(0.),
+        spend: avg(&|m| g(m, "spend")),
     }
 }
 
@@ -87,7 +90,7 @@ pub fn nice_ticks(lo: f64, hi: f64) -> Vec<f64> {
 
 pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
     let mode = growth.get();
-    let Pace { cash, pool, save, invest } = pace(b);
+    let Pace { cash, pool, save, invest, .. } = pace(b);
     let history = b.f64(&["investments", "totals", "irr_pct"]);
     let rate = match mode {
         Growth::None => 0.,

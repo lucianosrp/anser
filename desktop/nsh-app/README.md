@@ -80,14 +80,32 @@ Build under the shared lock like every build here:
   accounts and pockets, the currency mix, cash over time, net cashflow per
   month (in up, out down), and what you're owed (deposits, the partner,
   reimbursements; the same card Overview's tile opens).
-- **Crypto:** two tabs. Overview: holdings, the gain (one tile, or recurring
-  buys and all coins apart when coins came in from elsewhere), BTC's average
-  cost, the prices and their age, value against money in, the wallets and
-  the last 30 days' moves. BTC DCA (the current plan or every BTC buy): the
-  edge over the average price, the position, against a lump sum, the
-  months kept up, the weekly close on a log scale with your average and
-  every buy as a dot sized by its amount, value against money in, bought per
-  month, every buy's return today, and where you bought.
+- **Investments, with Broker folded in** (the GPUI app had two pages that
+  said much the same twice). An account picker (All, Broker, FlexInvest,
+  Crypto, Revolut) over six tabs, every tab reading the picked account; the
+  Broker key opens it on the broker. Overview: everything against the
+  benchmarks, the accounts, the next milestones; one account its value and
+  result (the broker adds net deposits, both return figures, the latest
+  trades). Holdings: one sortable table and the movers; a row opens the
+  holding: its price with your buys, the regular-buying analysis
+  (`dca_view.rs`, the same view for a broker holding's plan and BTC's), its
+  costs and swings. Contributions: money in per month against the plan with
+  the streaks, where the value came from (money in, markets, currencies,
+  fees; month-ends, or the broker daily) and each holding's share of the
+  gain. Income & costs: rewards, interest, dividends per holding, what
+  investing costs, and the broker's commissions (re-priced on IBKR Fixed and
+  Tiered where its schedules cover the venue). Buying habits: Just Keep
+  Buying's ideas on your own buys, with every plan on one table. Allocation:
+  one target system, the asset mix first and optional weights inside the
+  broker with the next contribution's split, then the look-through and how
+  the holdings move together. All its settings live in invest.toml (the
+  GPUI app's targets.toml is read while it has no weights); the demo keeps
+  them for the session and never reads yours.
+- **Crypto:** holdings, the gain (one tile, or recurring buys and all coins
+  apart when coins came in from elsewhere), BTC's average cost, the prices
+  and their age, value against money in, the wallets and the last 30 days'
+  moves. The BTC plan moved to Investments › Holdings › BTC; a card links
+  there.
 
 Every other page says it isn't here yet.
 
@@ -120,7 +138,9 @@ of the crates' version (0.8.1).
 - `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's
   formatting, logo matching and category icons, copied (they leave with the
   GPUI app).
-- `src/pages/`: one file per page, as in `desktop/app/src/pages`.
+- `src/pages/`: one file per page, as in `desktop/app/src/pages`;
+  Investments is a folder (`invest/`: the model computed once per load, a
+  file per tab, the shared table and steppers).
 
 NSH notes worth knowing:
 
