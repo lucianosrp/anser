@@ -7,8 +7,10 @@
 //! Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark / light), and the theme
 //! from the GPUI app's theme.toml.
 //!
+//! The search palette (Ctrl+K) is palette.rs.
+//!
 //! Not here yet: sync (this app reads the copy the GPUI app keeps current),
-//! the search palette, the unlock screen for a passphrase copy, the compact
+//! the unlock screen for a passphrase copy, the compact
 //! (phone) layout and the collapsed sidebar.
 
 pub mod category;
@@ -21,6 +23,7 @@ pub mod icon;
 pub mod logo;
 pub mod map;
 pub mod pages;
+pub mod palette;
 pub mod store;
 pub mod theme;
 pub mod ui;
@@ -77,6 +80,7 @@ struct Ui {
     set: pages::settings::Set,
     /// bumps when the look changes in Settings (every page redraws)
     look: Signal<u32>,
+    palette: palette::Pal,
 }
 
 impl Ui {
@@ -224,6 +228,7 @@ pub fn App() -> impl IntoElement {
         doc: pages::doctor::Doc::new(),
         set: pages::settings::Set::new(),
         look: signal(0),
+        palette: palette::Pal::new(),
     };
     keys(ui);
     load(ui);
@@ -246,6 +251,7 @@ pub fn App() -> impl IntoElement {
                     .child(sidebar(ui))
                     .child(main(ui))
                     .child(pages::upload::drag_overlay(ui.up.over))
+                    .child(ui.palette.view(ui))
                     // files dropped anywhere: the Upload page takes them
                     .on_file_drag_enter(move |_: &FileDragEvent| ui.up.over.set(true))
                     .on_file_drag_leave(move || ui.up.over.set(false))
@@ -306,6 +312,7 @@ fn keys(ui: Ui) {
     on_key("ctrl+r", move |_| ui.sync_now());
     on_key("ctrl+u", move |_| ui.go(Page::Upload));
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
+    on_key("ctrl+k", move |_| ui.palette.toggle(ui));
     on_key("ctrl+h", move |_| ui.toggle_private());
     on_key("ctrl+t", move |_| ui.toggle_dark());
     on_key("ctrl+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));

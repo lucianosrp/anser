@@ -36,6 +36,12 @@ Build under the shared lock like every build here:
   JSON), the zoom, and the terminal palette's look (the bundled JetBrains
   Mono, square corners, the `> page` prompt, ruled headings, bracketed
   chips).
+- **The search palette (Ctrl+K):** one box over the window: arrows, Enter,
+  Esc, a click outside closes. It finds pages, actions (sync, dark / light,
+  hide amounts), themes (apply a palette or mode), trips (opens Travel on
+  that trip) and transactions (the same searcher as the table; opens
+  Transactions on the row's description with its detail sheet). No live
+  theme preview, no Ctrl+Enter plot yet.
 - **Overview, complete:** the hero (net worth, its changes, the allocation, the
   3-year chart with its hover), the Cash / Investments / Crypto / Owed / Home
   tiles with sparklines and ⓘ explainers, Runway / Savings rate / Cash drag /
@@ -183,8 +189,7 @@ Every page and Settings tab of the GPUI app is here.
 
 ## Not yet
 
-The search
-palette, the compact phone layout, the
+The compact phone layout, the
 collapsed sidebar, the accounts menu, "Saved" filters and glass's
 transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
 of the crates' version (0.9.0).
