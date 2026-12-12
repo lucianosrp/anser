@@ -119,7 +119,8 @@ fn brand(ui: Ui, rail: bool) -> AnyElement {
     // initials, as the GPUI app's avatar: "Alex Demo" -> "AD"
     let initial: String = title.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
     let initial = if initial.is_empty() { "A".to_owned() } else { initial };
-    let avatar = avatar_tile(initial, 30.0);
+    let acct = ui.set.acct;
+    let avatar = dynamic(move || vec![crate::pages::account::avatar(acct, 30.0).unwrap_or_else(|| avatar_tile(initial.clone(), 30.0)).into_element()]);
     let b = view().flex_row().items_center().gap(px(10.0)).pb(px(6.0)).child(avatar);
     let b = if rail {
         b.justify_center()
@@ -143,7 +144,10 @@ fn avatar_tile(initial: String, size: f32) -> View {
 pub(crate) fn header_avatar(ui: Ui) -> AnyElement {
     let name = if store::demo() { finance_core::demo::NAME.to_owned() } else { finance_core::profiles::active().label };
     let initial: String = name.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    let tile = avatar_tile(if initial.is_empty() { "A".into() } else { initial }, 32.0).cursor(Cursor::Pointer);
+    let initial = if initial.is_empty() { "A".to_owned() } else { initial };
+    let acct = ui.set.acct;
+    let tile = view().cursor(Cursor::Pointer)
+        .child(dynamic(move || vec![crate::pages::account::avatar(acct, 32.0).unwrap_or_else(|| avatar_tile(initial.clone(), 32.0)).into_element()]));
     crate::accounts_menu::menu_on(ui, tile)
 }
 

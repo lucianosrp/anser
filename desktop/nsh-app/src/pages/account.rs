@@ -709,6 +709,28 @@ fn avatar_preview(a: Acct) -> View {
     frame.bg(bg).child(text(spec.letters()).text_size(px(side * 0.38)).font_weight(FontWeight::BOLD).text_color(ink))
 }
 
+/// The saved avatar (the sidebar's and the phone header's): the picture the
+/// server keeps, else the chosen letters on the chosen color. None until
+/// the profile has loaded.
+pub(crate) fn avatar(a: Acct, side: f32) -> Option<View> {
+    if !a.profile.with(|p| p.0.is_some()) {
+        return None;
+    }
+    let spec = a.spec();
+    let frame = view().w(px(side)).h(px(side)).flex_shrink_0().rounded(ui::r(side * 0.23)).overflow_hidden().items_center().justify_center();
+    if spec.has_picture() {
+        if let Some(path) = a.av_pic.get() {
+            return Some(frame.child(image(path).w(px(side)).h(px(side))));
+        }
+    }
+    let bg = match spec.background() {
+        Color::Chart(n) => ui::tok(&format!("chart-{n}")),
+        Color::Hex(h) => ui::hex_color(&format!("#{h:06x}")),
+    };
+    let ink = if ui::hsla(bg).l > 0.62 { ui::hex_color("#1a1a1a") } else { ui::hex_color("#ffffff") };
+    Some(frame.bg(bg).child(text(spec.letters()).text_size(px(side * 0.38)).font_weight(FontWeight::BOLD).text_color(ink)))
+}
+
 fn avatar_editor(a: Acct) -> View {
     let kind = a.kind.get();
     let busy = a.av_busy.get();

@@ -248,6 +248,8 @@ pub fn App() -> impl IntoElement {
     accounts_menu::adding_at_start(ui);
     keys(ui);
     load(ui);
+    // the profile, for the avatar in the sidebar (Settings › Account reuses it)
+    ui.set.acct.refresh();
     ui.dl.start();
     app_window()
         .id("main")
