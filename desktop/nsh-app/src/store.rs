@@ -41,6 +41,9 @@ pub struct Store {
     pub invest: crate::pages::invest::Model,
     /// what `trip:` can name (the trips travel finds)
     pub trips: Trips,
+    /// the trips, oldest first, and their routes (the Travel page)
+    pub trip_list: Vec<finance_core::travel::Trip>,
+    pub atlas: finance_core::travel::Atlas,
     /// the Transactions search (its matcher keeps buffers between keystrokes)
     pub searcher: RefCell<Searcher>,
 }
@@ -84,12 +87,14 @@ fn read(dir: PathBuf) -> Result<Store> {
     // settings the server keeps (budgets, the calendar) ride in the bundle
     finance_core::user_settings::set_from_bundle(&bundle);
     let series = recurring::detect(&ledger);
-    let trips = Trips::from_trips(&finance_core::travel::discover(&ledger));
+    let trip_list = finance_core::travel::discover(&ledger);
+    let atlas = finance_core::travel::atlas(&ledger, &trip_list);
+    let trips = Trips::from_trips(&trip_list);
     let mut searcher = Searcher::default();
     searcher.set_trips(trips.clone());
     let by_month = finance_core::budget::by_month(&ledger);
     let invest = crate::pages::invest::Model::build(&ledger, &bundle, &dir.join("finance.db"), &today().format("%Y-%m-%d").to_string());
-    Ok(Store { budgets: budgets(), by_month, calendar: Calendar::load(), invest, bundle, ledger, series, trips, searcher: RefCell::new(searcher) })
+    Ok(Store { budgets: budgets(), by_month, calendar: Calendar::load(), invest, bundle, ledger, series, trips, trip_list, atlas, searcher: RefCell::new(searcher) })
 }
 
 /// Today, for the running month. `FINANCE_DESKTOP_TODAY=2026-09-18` pins it

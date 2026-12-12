@@ -439,3 +439,22 @@ pub fn bar_row(label: &str, frac: f64, value: String, color: AdaptiveColor) -> V
             .child(view().h_full().rounded_full().bg(color).w(relative(frac.clamp(0., 1.) as f32))))
         .child(text(value).w(px(170.0)).flex_shrink(1.0).min_w(px(96.0)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
 }
+
+thread_local! {
+    static DARK: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// The appearance the page is drawn in (set by the shell before each
+/// page), for drawings that need plain colors (the travel map's canvas).
+pub fn set_dark(on: bool) {
+    DARK.with(|d| d.set(on));
+}
+
+pub fn is_dark() -> bool {
+    DARK.with(|d| d.get())
+}
+
+/// The color as drawn now.
+pub fn hsla(c: AdaptiveColor) -> nsh_core::color::Hsla {
+    if is_dark() { c.dark } else { c.light }
+}

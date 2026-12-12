@@ -106,6 +106,12 @@ Build under the shared lock like every build here:
   and their age, value against money in, the wallets and the last 30 days'
   moves. The BTC plan moved to Investments › Holdings › BTC; a card links
   there.
+- **Travel:** a world map drawn on a canvas (Miller projection, countries
+  tinted by days spent, bowed arcs from home, stops sized by spend, hover
+  any stop for its visits), the totals, cost per trip, and the trips as
+  cards. Open one for its route, the transport it used and every row; a row
+  opens the transaction sheet, and a button shows the trip in Transactions.
+  A year control narrows all of it.
 
 Every other page says it isn't here yet.
 
@@ -133,6 +139,8 @@ of the crates' version (0.8.1).
 - `src/charts.rs`: the charts the pages share: stacked bars (negative parts
   go down), and lines over time (fills, sized dots, a log axis drawn as ln v
   since NSH has no log scale).
+- `src/map.rs`: Travel's world map, one canvas: projection, land, tints,
+  arcs, stops, labels that dodge each other, and the hover tip.
 - `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by
   Transactions and Spending.
 - `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's

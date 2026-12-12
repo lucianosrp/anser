@@ -17,6 +17,7 @@ pub mod filterbar;
 pub mod fmt;
 pub mod icon;
 pub mod logo;
+pub mod map;
 pub mod pages;
 pub mod store;
 pub mod theme;
@@ -54,6 +55,7 @@ struct Ui {
     subs: pages::subscriptions::Subs,
     cf: pages::cashflow::Cf,
     inv: pages::invest::Inv,
+    trav: pages::travel::Trav,
 }
 
 impl Ui {
@@ -135,6 +137,7 @@ pub fn App() -> impl IntoElement {
         subs: pages::subscriptions::Subs::new(),
         cf: pages::cashflow::Cf::new(),
         inv: pages::invest::Inv::new(),
+        trav: pages::travel::Trav::new(),
     };
     keys(ui);
     load(ui);
@@ -390,7 +393,7 @@ fn main(ui: Ui) -> View {
         // tracked: the page, the copy, privacy (every amount is drawn again)
         let p = ui.page.get();
         let _ = ui.private.get();
-        let _ = ui.dark.get();
+        ui::set_dark(ui.dark.get());
         let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
             None => vec![ui::caption("Loading the local copy…").into_element()],
@@ -403,6 +406,7 @@ fn main(ui: Ui) -> View {
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
+                Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
                 Page::Crypto => pages::crypto::render(s, std::rc::Rc::new(move || {
                     ui.go(Page::Investments);
                     ui.inv.show(None);
