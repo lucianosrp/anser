@@ -66,6 +66,7 @@ struct Ui {
     trav: pages::travel::Trav,
     rev: pages::review::Rev,
     cov: pages::coverage::Cov,
+    cats: pages::categories::Cats,
     sync: Signal<Sync>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
@@ -202,6 +203,7 @@ pub fn App() -> impl IntoElement {
         trav: pages::travel::Trav::new(),
         rev: pages::review::Rev::new(),
         cov: pages::coverage::Cov::new(),
+        cats: pages::categories::Cats::new(),
         sync: signal(Sync::Idle),
         doc: pages::doctor::Doc::new(),
         set: pages::settings::Set::new(),
@@ -507,6 +509,7 @@ fn main(ui: Ui) -> View {
                     sync: std::rc::Rc::new(move || ui.sync_now()),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
                 }),
+                Page::Categories => pages::categories::render(s, ui.cats, std::rc::Rc::new(move || ui.sync_now())),
                 Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
                     ui.trav.year.set(Some(y));
