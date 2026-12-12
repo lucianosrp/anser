@@ -133,6 +133,17 @@ Build under the shared lock like every build here:
   installing the web app) and system commands to copy. The launcher and GPU
   rows are left out: the launcher belongs to the real app, and the GPU row
   is about GPUI's renderer.
+- **Upload:** drop bank, card or crypto exports anywhere in the window (any
+  page: the page opens and takes them, and the window says "Drop to upload"
+  while you drag) or "Choose files…". Each file is read here first (one per
+  core): its source, kind, rows, dates and how many rows the server doesn't
+  have, then it uploads as soon as it has parsed (one request at a time,
+  skipping what the server already holds) and a drop that saved anything
+  syncs. A failed file has "Try again", any finished row a remove button;
+  "Paste a message" (HSBC FlexInvest, only with an HSBC source) and the list
+  of what the server ingested last. *Map columns…* for an unknown CSV or
+  spreadsheet is still the GPUI app's, as are the Downloads banner's held
+  files. The demo reads files but refuses to send them.
 - **Settings:** General (mode, palette with a preview per palette, accent:
   the theme's, the desktop's or a hex, zoom, the desktop theme it follows,
   logos; applied live and saved to theme.toml) and the keys; Sync & storage
