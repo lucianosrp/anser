@@ -127,7 +127,7 @@ impl Doc {
         self.results.set(Rows::default());
         self.checked_at.set(None);
         self.applicable.set(None);
-        spawn(async move {
+        ui::task(async move {
             let Ok(env) = blocking(tools::detect).await else { return };
             if self.generation.get_untracked() == generation {
                 self.start(generation, Arc::new(env));
@@ -184,7 +184,7 @@ impl Doc {
 
     /// Run `work` off the UI thread; `then` turns its result into rows.
     fn land<T: Send + 'static>(self, generation: u64, work: impl FnOnce() -> T + Send + 'static, then: impl FnOnce(T) -> Vec<Check> + 'static) {
-        spawn(async move {
+        ui::task(async move {
             let Ok(r) = blocking(work).await else { return };
             if self.generation.get_untracked() == generation {
                 let checks = then(r);
@@ -250,10 +250,10 @@ impl Doc {
         let run = Install::default();
         let log = run.lines.clone();
         self.install.set(Some(run));
-        spawn(async move {
+        ui::task(async move {
             // the log ticks while it runs
             let ticking = signal(true);
-            spawn(async move {
+            ui::task(async move {
                 while ticking.get_untracked() {
                     timer(std::time::Duration::from_millis(150)).await;
                     self.install.update(|_| {});
@@ -271,7 +271,7 @@ impl Doc {
             return;
         }
         self.local.set(Some(LocalServer::Starting));
-        spawn(async move {
+        ui::task(async move {
             let log = cache::dir().join("anser-server.log");
             let r = blocking(move || local_server::ensure(dr::LOCAL_SERVER, &log).map(|e| match e {
                 Ensured::Started(pid) => format!("The local server (pid {pid}) answers on {}. It stops when the app quits; log: {}.",
@@ -307,7 +307,7 @@ impl Doc {
         let code = self.pair_code.get_untracked().trim().to_string();
         let server = cache::server_url();
         self.pairing.set(true);
-        spawn(async move {
+        ui::task(async move {
             let r = blocking(move || finance_core::auth::pair(&server, &code, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))).await;
             self.pairing.set(false);
             match r {
@@ -324,7 +324,7 @@ impl Doc {
 
     fn lock_reads(self) {
         let req = finance_core::client::Request::new("POST", "/api/admin/auth-mode").json(&serde_json::json!({"mode": "all"}));
-        spawn(async move {
+        ui::task(async move {
             if let Ok(resp) = finance_core::client::send(req).await {
                 if !resp.ok() {
                     self.pair_note.set(Some((false, resp.error())));

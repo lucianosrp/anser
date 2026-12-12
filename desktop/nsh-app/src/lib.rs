@@ -99,7 +99,7 @@ impl Ui {
         }
         finance_core::signin::user_action();
         self.sync.set(Sync::Running);
-        spawn(async move {
+        ui::task(async move {
             let r = blocking(|| finance_core::sync::pull().map_err(|e| format!("{e:#}"))).await;
             match r {
                 Ok(Ok(_)) => {
@@ -242,7 +242,7 @@ fn apply_tokens(cfg: &theme::Config) {
 
 /// Reads the local copy off the UI thread, then shows it.
 fn load(ui: Ui) {
-    spawn(async move {
+    ui::task(async move {
         let loaded = blocking(store::load).await;
         let s = match loaded {
             Ok(Ok(s)) => Ok(Rc::new(s)),

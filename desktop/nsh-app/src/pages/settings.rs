@@ -1,8 +1,8 @@
 //! Settings: tabs, each saying what it is for. General is the look (mode,
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
-//! replica syncs from (saved, tested) and the local copy. The other tabs
-//! are still the GPUI app's.
+//! replica syncs from (saved, tested) and the local copy; Data sources is
+//! pages::sources. The other tabs are still the GPUI app's.
 
 use std::rc::Rc;
 
@@ -66,6 +66,7 @@ pub struct Set {
     server: Signal<String>,
     conn: Signal<Conn>,
     note: Signal<Option<String>>,
+    src: super::sources::Src,
 }
 
 impl Set {
@@ -77,6 +78,7 @@ impl Set {
             server: signal(cache::server_url()),
             conn: signal(Conn::Idle),
             note: signal(None),
+            src: super::sources::Src::new(),
         }
     }
 
@@ -86,7 +88,7 @@ impl Set {
         }
         let url = self.server.get_untracked().trim().to_string();
         self.conn.set(Conn::Running);
-        spawn(async move {
+        ui::task(async move {
             let r = blocking(move || finance_core::sync::healthz(&url).map(|d| (url, d)).map_err(|e| format!("{e:#}"))).await;
             self.conn.set(match r {
                 Ok(Ok((url, d))) => Conn::Ok(format!("{url} answered in {} ms", d.as_millis())),
@@ -193,6 +195,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, version: 
     });
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
+        Tab::Data => super::sources::render(set.src, hooks.sync_now.clone()),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
         t => ui::card().gap(px(4.0)).child(ui::title(format!("{} isn't in this app yet", t.label())))
             .child(ui::caption_wrap("It's still in the GPUI app's Settings.")),

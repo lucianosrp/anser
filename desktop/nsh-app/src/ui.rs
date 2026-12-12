@@ -466,3 +466,12 @@ pub fn hex_color(hex: &str) -> AdaptiveColor {
     let v = u32::from_str_radix(&full, 16).unwrap_or(0x808080);
     AdaptiveColor::rgb(v, v)
 }
+
+/// Runs `fut` on the engine thread, owned by no view: a click's work goes
+/// on when the click redraws its own button (NSH ends a plain `spawn` with
+/// the owner it was made under). It only writes long-lived signals.
+pub fn task(fut: impl std::future::Future<Output = ()> + 'static) {
+    Owner::detached().run(|| {
+        spawn(fut);
+    });
+}

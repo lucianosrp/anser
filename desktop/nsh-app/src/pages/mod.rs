@@ -16,6 +16,7 @@ pub mod owed;
 pub mod projection;
 pub mod review;
 pub mod settings;
+pub mod sources;
 pub mod spending;
 pub mod spending_home;
 pub mod subscriptions;
