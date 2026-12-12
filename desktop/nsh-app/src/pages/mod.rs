@@ -5,6 +5,7 @@
 
 pub mod banks;
 pub mod budgets;
+pub mod categories;
 pub mod cashflow;
 pub mod coverage;
 pub mod crypto;
@@ -84,11 +85,6 @@ impl Page {
             Page::CashFlow => caps.has("cashflow"),
             _ => true,
         }
-    }
-
-    /// Drawn by this app yet (else a pointer back to the GPUI app).
-    pub fn ported(self) -> bool {
-        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Travel | Page::Review | Page::Coverage | Page::Doctor | Page::Settings | Page::Transactions | Page::Subscriptions | Page::CashFlow | Page::Banks | Page::Crypto | Page::Investments | Page::Broker | Page::Upload)
     }
 
     pub fn label(self) -> &'static str {

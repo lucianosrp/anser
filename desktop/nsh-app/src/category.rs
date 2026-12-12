@@ -71,6 +71,32 @@ const RULES: &[(&str, &str)] = &[
     ("other", "circle-dashed"), ("uncategor", "circle-dashed"), ("misc", "circle-dashed"),
 ];
 
+/// The icons a category can be given by hand, in the picker's order (the
+/// GPUI app's `NAMED`).
+pub const NAMED: &[&str] = &[
+    "utensils", "coffee", "beer", "wine", "shopping-cart", "tram-front", "car", "fuel", "train-front", "bus", "bike", "plane",
+    "bed-double", "luggage", "house", "plug", "zap", "droplet", "flame", "smartphone", "wifi", "repeat", "repeat-2", "tv", "cloud",
+    "heart-pulse", "stethoscope", "pill", "shield", "dumbbell", "banknote", "trending-up", "bitcoin", "chart-candlestick", "receipt",
+    "shopping-bag", "shirt", "laptop", "package", "clapperboard", "music", "gamepad-2", "ticket", "sofa", "wrench", "sparkles",
+    "scissors", "graduation-cap", "book-open", "wallet", "arrow-left-right", "circle-dashed", "tag", "briefcase", "percent",
+    "hand-coins", "undo-2", "credit-card", "coins", "landmark", "gift", "hand-heart", "users", "heart", "baby", "paw-print",
+    "piggy-bank", "arrow-down-left", "arrow-up-right",
+];
+
+/// "gamepad-2" -> "Gamepad2": the name the server's categories table keeps.
+pub fn pascal(kebab: &str) -> String {
+    kebab.split('-').map(|w| {
+        let mut c = w.chars();
+        c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    }).collect()
+}
+
+/// The icon the owner picked for a category (a [`NAMED`] one), if any.
+pub fn picked(category: &str) -> Option<String> {
+    let k = kebab(&finance_core::categories::icon(category)?);
+    NAMED.contains(&k.as_str()).then_some(k)
+}
+
 /// "ShoppingCart" (a categories-table pick) -> "shopping-cart".
 fn kebab(name: &str) -> String {
     let mut out = String::new();
@@ -157,6 +183,16 @@ mod tests {
         assert_eq!(from_name(""), "circle-dashed");
         assert_eq!(kebab("Gamepad2"), "gamepad-2");
         assert_eq!(kebab("ArrowLeftRight"), "arrow-left-right");
+    }
+
+    #[test]
+    fn picker_names_round_trip_and_are_bundled() {
+        for n in NAMED {
+            assert!(crate::icon::has(n), "{n}");
+            assert_eq!(&kebab(&pascal(n)), n);
+        }
+        assert_eq!(pascal("gamepad-2"), "Gamepad2");
+        assert_eq!(pascal("arrow-down-left"), "ArrowDownLeft");
     }
 
     #[test]

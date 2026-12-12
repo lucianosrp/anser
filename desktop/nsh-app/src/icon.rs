@@ -6,6 +6,11 @@ use crate::zoom::px;
 use nsh_core::{element::ImageSrc, prelude::*};
 
 const ICONS: &[(&str, &str)] = &[
+    ("chevron-up", include_str!("../assets/icons/chevron-up.svg")),
+    ("chevron-down", include_str!("../assets/icons/chevron-down.svg")),
+    ("pencil", include_str!("../assets/icons/pencil.svg")),
+    ("trash", include_str!("../assets/icons/trash.svg")),
+    ("git-merge", include_str!("../assets/icons/git-merge.svg")),
     ("bus-front", include_str!("../assets/icons/bus-front.svg")),
     ("car-taxi-front", include_str!("../assets/icons/car-taxi-front.svg")),
     ("ellipsis", include_str!("../assets/icons/ellipsis.svg")),

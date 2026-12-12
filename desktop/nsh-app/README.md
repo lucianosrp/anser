@@ -121,6 +121,18 @@ Build under the shared lock like every build here:
   (merchants paid three times or more are left out, so it isn't the rent
   six times), travel, investing, bitcoin and a few fun facts. The Travel
   card opens that year's trips.
+- **Categories:** the three tabs. Categories: add, rename in place, reorder,
+  kind and fixed menus, the flags (reimbursable, hidden, paid from anywhere,
+  an obligation, how recurring), an icon grid under the row, merge into and
+  delete into another category (a searchable list under the button). Rules:
+  every rule in effective order with its origin and an on / off switch, edited
+  in place, deleted, a filter, and Test (which rule wins a description and
+  why); the starter set when there are few. Categorize Other: the
+  uncategorized rows clustered by merchant with the proposed rule (accept,
+  pick another category, or edit the rule in the card with a preview of the
+  rows it would move). Writes go to the server and its reply shows at once;
+  the copy syncs behind it. The demo household answers every write with its
+  "sign in" refusal and has no suggestions.
 - **Source tracking:** a bar per data source from its first row to its
   last, with its gaps, over 12 months or all time; a bank behind the broker
   or an exchange is called out (its transfers count twice until the
@@ -153,7 +165,7 @@ Build under the shared lock like every build here:
   Downloads card is left out. Account, Supported sources, Home and
   Assistants are still the GPUI app's.
 
-Every other page says it isn't here yet.
+Every page of the GPUI app is here; only the Settings tabs above remain.
 
 ## Not yet
 

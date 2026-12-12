@@ -69,6 +69,7 @@ struct Ui {
     rev: pages::review::Rev,
     cov: pages::coverage::Cov,
     up: pages::upload::Up,
+    cats: pages::categories::Cats,
     sync: Signal<Sync>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
@@ -211,6 +212,7 @@ pub fn App() -> impl IntoElement {
         rev: pages::review::Rev::new(),
         cov: pages::coverage::Cov::new(),
         up: pages::upload::Up::new(),
+        cats: pages::categories::Cats::new(),
         sync: signal(Sync::Idle),
         doc: pages::doctor::Doc::new(),
         set: pages::settings::Set::new(),
@@ -507,7 +509,6 @@ fn main(ui: Ui) -> View {
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
             None => vec![ui::caption("Loading the local copy…").into_element()],
             Some(Err(m)) => vec![missing(m).into_element()],
-            Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), ui.growth),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
@@ -529,6 +530,7 @@ fn main(ui: Ui) -> View {
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
                 }),
                 Page::Upload => pages::upload::render(s, ui.up, ui.upload_hooks()),
+                Page::Categories => pages::categories::render(s, ui.cats, std::rc::Rc::new(move || ui.sync_now())),
                 Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
                     ui.trav.year.set(Some(y));
@@ -546,7 +548,6 @@ fn main(ui: Ui) -> View {
                     fills = true;
                     pages::transactions::render(s, ui.txn)
                 }
-                _ => vec![not_ported(p).into_element()],
             },
         });
         let page = view().p(px(sp::XL)).pt(px(20.0)).gap(px(sp::SECTION)).child(header(ui, p)).children(body);
@@ -557,18 +558,6 @@ fn main(ui: Ui) -> View {
             vec![scroll().key(p.label()).flex_1().child(page).into_element()]
         }
     }))
-}
-
-/// A page the GPUI app has and this one doesn't yet.
-fn not_ported(p: Page) -> View {
-    ui::card()
-        .p(px(28.0))
-        .items_center()
-        .gap(px(10.0))
-        .child(view().w(px(44.0)).h(px(44.0)).rounded(crate::ui::r(12.0)).bg(current_theme().primary.opacity(0.14)).items_center().justify_center()
-            .child(crate::icon::icon(p.icon(), 20.0).text_color(current_theme().primary)))
-        .child(ui::title(format!("{} isn't in this app yet", p.label())))
-        .child(ui::caption_wrap("The pages move over from the GPUI app one at a time. Until this one does, open it in Anser."))
 }
 
 fn missing(m: &Missing) -> View {
