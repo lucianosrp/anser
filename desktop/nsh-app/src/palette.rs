@@ -212,7 +212,9 @@ impl Pal {
 
     /// The overlay: nothing while closed.
     pub(crate) fn view(self, ui: Ui) -> View {
-        view().absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)).bottom(px(0.0)).child(dynamic(move || {
+        // box-none: the closed palette must not take the window's clicks
+        view().absolute().top(px(0.0)).left(px(0.0)).right(px(0.0)).bottom(px(0.0))
+            .pointer_events(PointerEvents::BoxNone).child(dynamic(move || {
             if !self.open.get() {
                 return vec![];
             }
