@@ -97,6 +97,22 @@ pub fn amount_in(ccy: &str, v: f64) -> String {
     format!("{} {}", symbol_of(ccy), int(v))
 }
 
+/// Money coming in, always with its sign: "+HK$ 1,234".
+pub fn inflow(v: f64) -> String {
+    format!("+{}", money(v.abs()))
+}
+
+/// Money going out, always with its sign: "−HK$ 1,234" (an amount that
+/// rounds to nothing carries none).
+pub fn outflow(v: f64) -> String {
+    if v.abs() < 0.5 { money(0.) } else { format!("−{}", money(v.abs())) }
+}
+
+/// "+12k" / "−12k": a compact amount with its sign.
+pub fn compact_signed(v: f64) -> String {
+    if v < 0. { compact(v) } else { format!("+{}", compact(v)) }
+}
+
 /// "+HK$ 1,234" / "−HK$ 1,234"
 pub fn signed_money(v: f64) -> String {
     let s = sym();

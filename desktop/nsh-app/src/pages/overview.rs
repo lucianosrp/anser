@@ -110,7 +110,7 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
         .child(Tile::explained("Savings rate", "(Income − spending) ÷ income over the last 6 completed months. Moves between your own accounts, investing and card-bill payments are neither income nor spending.", format!("{rate:.0}%"))
             .sub(format!("{} in · {} out a month", fmt::compact(income), fmt::compact(spend))).tone(ui::signed_color(rate))
             .spark(s_rate, "muted-foreground").render())
-        .child(Tile::explained("Cash drag", "What your bank cash would earn each month at today's 3-month US T-bill yield (for example in IB01). It is an opportunity cost, not a fee you pay.", drag.map(|d| format!("{}/mo", fmt::money(d))).unwrap_or("—".into()))
+        .child(Tile::explained("Cash drag", "What your bank cash would earn each month at today's 3-month US T-bill yield (for example in IB01). It is an opportunity cost, not a fee you pay.", drag.map(|d| format!("{}/mo", fmt::outflow(d))).unwrap_or("—".into()))
             .sub(match b.f64(&["costs", "cash_drag", "pct"]).filter(|p| *p > 0.) { Some(p) => format!("idle cash at {p}% T-bill"), None => "no T-bill yield yet".into() })
             .tone(if drag.is_some() { ui::money_out() } else { theme().muted_foreground }).render())
         .child(budgets_tile(s, budgets, go.clone()))
@@ -259,13 +259,13 @@ fn budgets_tile(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, go
 fn next30_tile(o: &finance_core::recurring::Outlook) -> View {
     let figure = |label: &str, v: f64, c: AdaptiveColor| view().gap(px(2.0))
         .child(ui::caption(SharedString::from(label.to_owned())))
-        .child(text(fmt::compact(v)).text_size(px(17.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(c));
+        .child(text(fmt::compact_signed(v)).text_size(px(17.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(c));
     let next = o.next_big.as_ref().map(|p| format!("next big: {} {} on {}", p.label, fmt::money(-p.cash_hkd), p.date.format("%-d %b")))
         .unwrap_or_else(|| "nothing big expected".into());
     ui::card().flex_1().min_w(px(170.0)).gap(px(6.0))
         .child(view().h(px(18.0)).child(ui::eyebrow_info("Next 30 days", "What the Cash flow page expects from today: recurring charges paid from a bank account, the card bill, salary, and your own entries. Card charges ride on the card bill. Amounts that vary use recent medians.")))
         .child(view().flex_row().flex_wrap().gap(px(sp::L))
-            .child(figure("out", o.out_hkd, ui::money_out()))
+            .child(figure("out", -o.out_hkd.abs(), ui::money_out()))
             .child(figure("in", o.in_hkd, ui::money_in())))
         .child(ui::caption(next))
 }

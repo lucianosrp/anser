@@ -331,7 +331,8 @@ fn cell(e: &Entry, key: &str) -> View {
         "amt" => {
             let h = e.hkd.unwrap_or(0.);
             let mine = if e.share < 1. { format!(" · {:.0}%", e.share * 100.) } else { String::new() };
-            base.justify_end().child(body(format!("{}{mine}", fmt::int(h))).tabular_nums().text_color(ui::signed_color(h)))
+            let shown = if h > 0.5 { format!("+{}", fmt::int(h)) } else { fmt::int(h) };
+            base.justify_end().child(body(format!("{shown}{mine}")).tabular_nums().text_color(ui::signed_color(h)))
         }
         "cat" => base.child(category::label(&e.category)),
         "native" => base.justify_end().child(body(native(e)).tabular_nums().text_color(theme().muted_foreground)),
@@ -463,8 +464,8 @@ fn summary(s: &filter::Summary) -> View {
         .border_color(theme().border)
         .bg(theme().secondary)
         .child(stat("Rows", fmt::count(s.count as f64), None))
-        .child(stat("In", fmt::money(s.inflow), Some(ui::money_in())))
-        .child(stat("Out", fmt::money(s.outflow), Some(ui::money_out())))
+        .child(stat("In", fmt::inflow(s.inflow), Some(ui::money_in())))
+        .child(stat("Out", fmt::outflow(s.outflow), Some(ui::money_out())))
         .child(stat("Net", fmt::signed_money(s.net()), Some(ui::signed_color(s.net()))));
     if vals.len() >= 2 {
         let label = format!("{} per month · last {} mo", if outgoing { "out" } else { "in" }, vals.len());

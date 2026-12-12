@@ -155,6 +155,18 @@ impl Rgb {
         0.2126 * self.0[0] + 0.7152 * self.0[1] + 0.0722 * self.0[2]
     }
 
+    /// WCAG relative luminance.
+    fn relative(self) -> f32 {
+        let l = |v: f32| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+        0.2126 * l(self.0[0]) + 0.7152 * l(self.0[1]) + 0.0722 * l(self.0[2])
+    }
+
+    /// WCAG contrast ratio against `b`.
+    fn contrast(self, b: Rgb) -> f32 {
+        let (x, y) = (self.relative(), b.relative());
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
     fn opacity(self, a: f32) -> Rgb {
         Rgb([self.0[0], self.0[1], self.0[2], a])
     }
@@ -430,16 +442,29 @@ fn roles(cfg: &Config, dark: bool) -> Vec<(&'static str, String)> {
             }
         }
     }
-    // money in is green, out red, whatever the palette; terminal's own tones
+    // money in is green, out red, whatever the palette; terminal's own tones.
+    // Light palettes get darker tones, then each is nudged until it reads
+    // (4.5:1) on this palette's card.
     let terminal = cfg.palette == "terminal";
-    let (money_in, money_out) = match (terminal, dark) {
-        (true, true) => ("#64ce84", "#da736c"),
-        (true, false) => ("#1d7c3a", "#b4362d"),
-        _ => ("#64c48c", "#e3796d"),
+    let (money_in, money_out, warning) = match (terminal, dark) {
+        (true, true) => ("#64ce84", "#da736c", "#e0b04f"),
+        (true, false) => ("#1d7c3a", "#b4362d", "#a87512"),
+        (false, true) => ("#64c48c", "#e3796d", "#e0b04f"),
+        (false, false) => ("#1f8a4c", "#c0392b", "#a87512"),
     };
-    out.push(("money_in", money_in.into()));
-    out.push(("money_out", money_out.into()));
-    out.push(("warning", if dark { "#e0b04f".into() } else { "#a87512".into() }));
+    // (a translucent card, as glass has, is judged on the background behind it)
+    let solid = |role: &str| out.iter().find(|(r, _)| *r == role).and_then(|(_, v)| Rgb::parse(v)).filter(|c| c.0[3] >= 0.999);
+    let card = solid("card").or_else(|| out.iter().find(|(r, _)| *r == "background").and_then(|(_, v)| Rgb::parse(v)));
+    let legible = |hex: &str| match (Rgb::parse(hex), card) {
+        (Some(c), Some(card)) => {
+            let toward = if dark { Rgb([1., 1., 1., 1.]) } else { Rgb([0., 0., 0., 1.]) };
+            (0..=20).map(|i| c.mix(toward, i as f32 * 0.05)).find(|c| c.contrast(card) >= 4.5).unwrap_or(c).hex()
+        }
+        _ => hex.to_string(),
+    };
+    out.push(("money_in", legible(money_in)));
+    out.push(("money_out", legible(money_out)));
+    out.push(("warning", legible(warning)));
     out
 }
 
@@ -540,6 +565,21 @@ mod tests {
         let light = roles(&cfg, false);
         assert!(light.contains(&("primary", "#b5d17d".into())) && !light.contains(&("background", "#10131a".into())));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn money_and_warning_tones_read_on_every_card() {
+        for (id, _) in PALETTES {
+            for dark in [true, false] {
+                let r = roles(&Config { palette: id.into(), accent: "warm".into(), ..Config::default() }, dark);
+                let get = |k: &str| Rgb::parse(&r.iter().find(|(n, _)| *n == k).unwrap().1).unwrap();
+                let card = if get("card").0[3] >= 0.999 { get("card") } else { get("background") };
+                for tone in ["money_in", "money_out", "warning"] {
+                    let c = get(tone).contrast(card);
+                    assert!(c >= 4.5, "{id} dark={dark}: {tone} is {c:.2}:1 on the card");
+                }
+            }
+        }
     }
 
     #[test]

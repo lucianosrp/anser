@@ -142,7 +142,7 @@ fn page(s: &Rc<Store>, flags: &[Vec<Flag>], newest: &str, sort: Sort, status: St
         worth_tile = worth_tile.tone(ui::tok("warning"));
     }
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
-        .child(Tile::explained("Per month", "Every active recurring charge as a monthly figure: weekly ×52/12, quarterly ÷3, yearly ÷12. Your share of shared bills.", fmt::money(yearly / 12.))
+        .child(Tile::explained("Per month", "Every active recurring charge as a monthly figure: weekly ×52/12, quarterly ÷3, yearly ÷12. Your share of shared bills.", fmt::outflow(yearly / 12.))
             .sub(format!("{} active charges", active.len())).tone(ui::money_out()).min_w(200.).render())
         .child(Tile::new("Per year", fmt::money(yearly))
             .sub(if (yearly_cash - yearly).abs() > 1. { format!("{} in cash, shared bills in full", fmt::compact(yearly_cash)) } else { "your share, at today's pace".into() })
