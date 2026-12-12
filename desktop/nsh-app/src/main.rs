@@ -15,14 +15,25 @@ use nsh_platform_windows as platform;
 
 fn main() -> impl std::process::Termination {
     env_logger::init();
-    anser_nsh::store::set_demo(std::env::args().any(|a| a == "--demo"));
+    let demo = std::env::args().any(|a| a == "--demo");
+    anser_nsh::store::set_demo(demo);
+    // accounts that never signed in go before anything reads the profiles (the
+    // one "Add an account…" started on stays, for this start only). Never in
+    // the demo: it has nothing to do with this machine's accounts.
+    if !demo {
+        let adding = std::env::var(anser_nsh::accounts_menu::ADDING_ENV).ok();
+        let pruned = finance_core::profiles::prune_unfinished(adding.as_deref());
+        if !pruned.is_empty() {
+            eprintln!("anser: removed accounts that never finished signing in: {}", pruned.join(", "));
+        }
+    }
     platform::run_app(
         platform::AppSource::Rust(platform::Root::of::<anser_nsh::App>()),
         platform::AppOptions {
             title: "Anser".to_owned(),
             #[cfg(any(target_os = "linux", target_os = "windows"))]
             app_id: "dev.anser.Anser".to_owned(),
-            size: (1280, 860),
+            size: anser_nsh::shell::first_size(),
             ..Default::default()
         },
     )

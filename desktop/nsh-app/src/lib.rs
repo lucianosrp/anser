@@ -7,10 +7,13 @@
 //! Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark / light), and the theme
 //! from the GPUI app's theme.toml.
 //!
+//! The shell's chrome is in `shell` (the sidebar and its icon rail, the compact
+//! phone layout's tab bar) and `accounts_menu` (switching accounts).
+//!
 //! Not here yet: sync (this app reads the copy the GPUI app keeps current),
-//! the search palette, the unlock screen for a passphrase copy, the compact
-//! (phone) layout and the collapsed sidebar.
+//! the search palette.
 
+pub mod accounts_menu;
 pub mod category;
 pub mod charts;
 pub mod filterbar;
@@ -21,6 +24,8 @@ pub mod icon;
 pub mod logo;
 pub mod map;
 pub mod pages;
+pub mod saved;
+pub mod shell;
 pub mod store;
 pub mod theme;
 pub mod ui;
@@ -33,7 +38,7 @@ use std::rc::Rc;
 use nsh_base::theme as current_theme;
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 
-use pages::{GROUPS, Page, projection::Growth};
+use pages::{Page, projection::Growth};
 use store::{Missing, Store};
 use ui::{sp, ts};
 
@@ -77,6 +82,7 @@ struct Ui {
     set: pages::settings::Set,
     /// bumps when the look changes in Settings (every page redraws)
     look: Signal<u32>,
+    shell: shell::Shell,
 }
 
 impl Ui {
@@ -200,6 +206,7 @@ pub fn App() -> impl IntoElement {
     fmt::set_private(cfg.privacy);
     logo::set_on(cfg.logos);
     let page = signal(Page::Overview);
+    let zoom_signal = signal(zoom::get());
     let ui = Ui {
         page,
         store: signal(None),
@@ -207,7 +214,7 @@ pub fn App() -> impl IntoElement {
         // "system": dark until the first Ctrl+T (as the GPUI app falls back)
         dark: signal(cfg.mode != "light"),
         growth: signal(Growth::default()),
-        zoom: signal(zoom::get()),
+        zoom: zoom_signal,
         txn: pages::transactions::Txn::new(page),
         spend: pages::spending::Spend::new(),
         bud: pages::budgets::Bud::new(),
@@ -224,13 +231,15 @@ pub fn App() -> impl IntoElement {
         doc: pages::doctor::Doc::new(),
         set: pages::settings::Set::new(),
         look: signal(0),
+        shell: shell::Shell::new(zoom_signal, cfg.sidebar_collapsed),
     };
+    accounts_menu::adding_at_start(ui);
     keys(ui);
     load(ui);
     app_window()
         .id("main")
         .title("Anser")
-        .default_size(nsh_core::geometry::Size::new(px(1280.0), px(860.0)))
+        .default_size(nsh_core::geometry::Size::new(px(shell::first_size().0 as f32), px(shell::first_size().1 as f32)))
         // in a `dynamic` that reads the theme: `set_tokens` lands after the
         // first build, and the colors read while building must follow it
         .content(move || {
@@ -238,13 +247,19 @@ pub fn App() -> impl IntoElement {
                 // every length is built at the zoom: a change builds again
                 let _ = ui.zoom.get();
                 let t = current_theme();
+                // the phone layout: a tab bar in place of the sidebar
+                let compact = ui.shell.compact.get();
                 vec![view()
                     .flex_1()
-                    .flex_row()
+                    .w_full()
+                    .h_full()
+                    .when(!compact, |v| v.flex_row())
                     .bg(t.background)
                     .text_color(t.foreground)
-                    .child(sidebar(ui))
+                    .when(!compact, |v| v.child(shell::sidebar(ui)))
                     .child(main(ui))
+                    .when(compact, |v| v.child(shell::tab_bar(ui)))
+                    .child(accounts_menu::add_sheet(ui))
                     .child(pages::upload::drag_overlay(ui.up.over))
                     // files dropped anywhere: the Upload page takes them
                     .on_file_drag_enter(move |_: &FileDragEvent| ui.up.over.set(true))
@@ -308,6 +323,7 @@ fn keys(ui: Ui) {
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
     on_key("ctrl+h", move |_| ui.toggle_private());
     on_key("ctrl+t", move |_| ui.toggle_dark());
+    on_key("ctrl+b", move |_| ui.shell.toggle_rail());
     on_key("ctrl+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));
     on_key("ctrl+shift+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));
     on_key("ctrl+minus", move |_| ui.set_zoom(zoom::get() - zoom::STEP));
@@ -325,113 +341,12 @@ fn keys(ui: Ui) {
 }
 
 // ---------------------------------------------------------------------------
-// the sidebar
-// ---------------------------------------------------------------------------
-
-fn sidebar(ui: Ui) -> View {
-    let (title, who) = if store::demo() {
-        (finance_core::demo::NAME.to_owned(), finance_core::demo::LABEL.to_owned())
-    } else {
-        let p = finance_core::profiles::active();
-        let host = finance_core::profiles::short_host(&p.url);
-        let title = if p.label.is_empty() { "Anser".to_owned() } else { p.label.clone() };
-        (title, if host.is_empty() { "local-first".to_owned() } else { host.to_owned() })
-    };
-    // initials, as the GPUI app's avatar: "Alex Demo" -> "AD"
-    let initial: String = title.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
-    let initial = if initial.is_empty() { "A".to_owned() } else { initial };
-    let brand = view()
-        .flex_row()
-        .items_center()
-        .gap(px(10.0))
-        .px(px(10.0))
-        .pb(px(6.0))
-        .child(view().w(px(30.0)).h(px(30.0)).rounded(crate::ui::r(7.0)).bg(current_theme().primary).items_center().justify_center()
-            .child(text(initial).text_size(px(12.0)).font_weight(FontWeight::BOLD).text_color(current_theme().primary_foreground)))
-        .child(view().flex_1().min_w(px(0.0))
-            .child(text(title).text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
-            .child(text(who).text_size(px(11.0)).text_color(current_theme().muted_foreground).number_of_lines(1u32)));
-
-    let nav = scroll().flex_1().child(view().gap(px(2.0)).child(dynamic(move || {
-        let mut out: Vec<AnyElement> = Vec::new();
-        for (label, pages) in GROUPS {
-            out.push(text(label.to_uppercase()).text_size(px(10.5)).font_weight(FontWeight::MEDIUM)
-                .text_color(current_theme().muted_foreground.opacity(0.8)).px(px(10.0)).pt(px(14.0)).pb(px(4.0)).into_element());
-            for p in pages.iter().copied().filter(|p| ui.visible(*p)) {
-                out.push(nav_item(ui, p).into_element());
-            }
-        }
-        out
-    })));
-
-    let footer = view()
-        .gap(px(8.0))
-        .px(px(10.0))
-        .pt(px(12.0))
-        .border_t_1()
-        .border_color(current_theme().border)
-        .child(dynamic(move || {
-            let line = ui.store.with(|s| match s {
-                Some(Ok(s)) => format!("{} entries on this machine", fmt::count(s.ledger.entries.len() as f64)),
-                Some(Err(Missing::Locked)) => "the local copy is locked".into(),
-                Some(Err(_)) => "no local copy yet".into(),
-                None => "loading the local copy…".into(),
-            });
-            vec![ui::caption(line).tabular_nums().into_element()]
-        }))
-        .child(view().flex_row().flex_wrap().gap(px(10.0))
-            .child(view().flex_row().items_center().gap(px(4.0)).child(ui::kbd("ctrl-h")).child(ui::caption("private")))
-            .child(view().flex_row().items_center().gap(px(4.0)).child(ui::kbd("ctrl-t")).child(ui::caption("theme"))));
-
-    view()
-        .w(px(200.0))
-        .flex_shrink_0()
-        .h_full()
-        .px(px(10.0))
-        .pt(px(16.0))
-        .pb(px(14.0))
-        .bg(ui::tok("sidebar"))
-        .border_r_1()
-        .border_color(current_theme().border)
-        .child(brand)
-        .child(nav)
-        .child(footer)
-}
-
-fn nav_item(ui: Ui, p: Page) -> View {
-    let active = move || ui.page.get() == p;
-    view()
-        .flex_row()
-        .items_center()
-        .h(px(32.0))
-        .px(px(10.0))
-        .gap(px(10.0))
-        .rounded(crate::ui::r(8.0))
-        .cursor(Cursor::Pointer)
-        .bg(move || if active() { ui::tok("sidebar-accent") } else { ui::tok("sidebar-accent").opacity(0.0) })
-        .hover(|s| s.bg(ui::tok("sidebar-accent").opacity(0.55)))
-        .on_press(move |_: &PressEvent| ui.go(p))
-        // the active page's accent bar, on the sidebar's edge
-        .child(view().absolute().left(px(-10.0)).top(px(8.0)).w(px(3.0)).h(px(16.0)).rounded_full()
-            .bg(move || if active() { current_theme().primary } else { current_theme().primary.opacity(0.0) }))
-        .child(crate::icon::icon(p.icon(), 16.0)
-            .text_color(move || if active() { current_theme().primary } else { current_theme().muted_foreground }))
-        .child(text(p.label()).flex_1().text_size(px(13.5)).number_of_lines(1u32)
-            .text_color(move || if active() { current_theme().foreground } else { current_theme().muted_foreground }))
-        .child(text(p.key()).text_size(px(10.5)).text_color(current_theme().muted_foreground.opacity(0.6)))
-}
-
-// ---------------------------------------------------------------------------
 // the header and the page
 // ---------------------------------------------------------------------------
 
-fn header(ui: Ui, p: Page) -> View {
-    let subtitle = match p {
-        Page::Investments => format!("Measured against the {}", finance_core::base::get().benchmark_label()),
-        p => p.subtitle().to_owned(),
-    };
-    let pill = dynamic(move || {
-        let status = match ui.sync.get() {
+/// The sync pill's state: its dot's color, what it says, and its tooltip.
+pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
+    match ui.sync.get() {
             _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
                 "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
             Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
@@ -448,7 +363,16 @@ fn header(ui: Ui, p: Page) -> View {
                 Some(Err(Missing::Locked)) => (current_theme().muted_foreground, "Locked".into(), "Unlock the local copy first.".into()),
                 _ => (current_theme().muted_foreground, "No local copy".into(), "Press to sync (Ctrl+R).".into()),
             }),
-        };
+    }
+}
+
+fn header(ui: Ui, p: Page) -> View {
+    let subtitle = match p {
+        Page::Investments => format!("Measured against the {}", finance_core::base::get().benchmark_label()),
+        p => p.subtitle().to_owned(),
+    };
+    let pill = dynamic(move || {
+        let status = sync_status(ui);
         view()
             .flex_row()
             .items_center()
@@ -488,12 +412,14 @@ fn header(ui: Ui, p: Page) -> View {
         .gap(px(16.0))
         .child(view().flex_1().min_w(px(160.0)).gap(px(2.0))
             .child(ui::page_title(p.label()))
-            .child(ui::caption(subtitle)))
+            .when(!shell::compact(), |d| d.child(ui::caption(subtitle))))
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(pill)
             .child(button(if private { "eye-off" } else { "eye" }, if private { "Show amounts · Ctrl+H" } else { "Hide amounts · Ctrl+H" },
                 Rc::new(move || ui.toggle_private())))
-            .child(button(if dark { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark()))))
+            .child(button(if dark { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark())))
+            // the phone layout has no sidebar to hold the accounts menu
+            .when(shell::compact(), |d| d.child(shell::header_avatar(ui))))
 }
 
 /// "3 min ago"
@@ -508,9 +434,11 @@ pub(crate) fn ago(ms: i64) -> String {
 }
 
 fn main(ui: Ui) -> View {
-    view().flex_1().min_w(px(0.0)).child(dynamic(move || {
+    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(dynamic(move || {
         // tracked: the page, the copy, privacy (every amount is drawn again)
         let p = ui.page.get();
+        // and the window's width class (the gutter, the header)
+        let compact = ui.shell.compact.get();
         let _ = ui.private.get();
         let _ = ui.look.get();
         ui::set_dark(ui.dark.get());
@@ -519,7 +447,15 @@ fn main(ui: Ui) -> View {
             None => vec![ui::caption("Loading the local copy…").into_element()],
             // a passphrase copy: its unlock screen in place of every page
             Some(Err(Missing::Locked)) => vec![unlock::render(ui.lock, Rc::new(move || load(ui)), Rc::new(move || { load(ui); ui.sync_now() })).into_element()],
-            Some(Err(m)) => vec![missing(m).into_element()],
+            Some(Err(m)) => {
+                let mut v = vec![missing(m).into_element()];
+                // no copy and nobody signed in (a new account): the pairing, here
+                // because Settings, where it lives, needs a copy to show
+                if matches!(m, Missing::NoCopy(w) if w.is_empty()) && !store::demo() {
+                    v.push(pages::account::render(ui.set.acct, Rc::new(move || ui.sync_now())).into_element());
+                }
+                v
+            }
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), ui.growth),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
@@ -562,12 +498,12 @@ fn main(ui: Ui) -> View {
                 }
             },
         });
-        let page = view().p(px(sp::XL)).pt(px(20.0)).gap(px(sp::SECTION)).child(header(ui, p)).children(body);
+        let page = view().p(px(if compact { shell::GUTTER.0 } else { sp::XL })).pt(px(if compact { 12.0 } else { 20.0 })).gap(px(sp::SECTION)).child(header(ui, p)).children(body);
         if fills {
             vec![page.flex_1().min_h(px(0.0)).into_element()]
         } else {
             // keyed by page: a new page is a new scroll view, at its top
-            vec![scroll().key(p.label()).flex_1().child(page).into_element()]
+            vec![scroll().key(p.label()).flex_1().min_w(px(0.0)).child(page.w_full().min_w(px(0.0))).into_element()]
         }
     }))
 }

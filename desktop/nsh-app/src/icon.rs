@@ -7,6 +7,8 @@ use nsh_core::{element::ImageSrc, prelude::*};
 
 const ICONS: &[(&str, &str)] = &[
     ("star", include_str!("../assets/icons/star.svg")),
+    ("bookmark", include_str!("../assets/icons/bookmark.svg")),
+    ("menu", include_str!("../assets/icons/menu.svg")),
     ("chevron-up", include_str!("../assets/icons/chevron-up.svg")),
     ("chevron-down", include_str!("../assets/icons/chevron-down.svg")),
     ("pencil", include_str!("../assets/icons/pencil.svg")),

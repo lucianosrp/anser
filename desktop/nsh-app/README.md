@@ -49,8 +49,7 @@ Build under the shared lock like every build here:
   table (NSH's `DataTable`: logos, category icons, sorting by date, amount
   and native amount), the row menu (only / hide its merchant or category)
   and the detail sheet (the row, the same merchant over time, "Show all in
-  table"). Not yet: changing a row's category, the deep dives, saved
-  filters, the custom date and amount prompts, the plot, the phone list.
+  table"). Not yet: changing a row's category, the deep dives, the custom date and amount prompts, the plot, the phone list.
 - **Spending:** the month (← → or [ ] and the arrows), its four numbers,
   the 12-month chart with the month highlighted, where the money went (NSH's
   `Sankey`), fixed against variable with the active and ended commitments,
@@ -181,13 +180,37 @@ Build under the shared lock like every build here:
 
 Every page and Settings tab of the GPUI app is here.
 
+## Shell
+
+- **Collapsed sidebar** (`src/shell.rs`): Ctrl+B or the chevron at the foot
+  of the sidebar; a 56 px rail of icons with tooltips, saved as
+  `sidebar_collapsed` in theme.toml (the GPUI app's key).
+- **Compact (phone) layout**: under 600 px (times the zoom) the sidebar gives
+  way to a bottom tab bar (Overview, Spending, Activity, Invest, More; More is
+  a sheet with every page), the gutter shrinks, the header loses its
+  subtitle and gets the avatar. Checked in `--demo` at 500 x 800
+  (`FINANCE_DESKTOP_WINDOW=500x800` sets the first size): Overview, Spending,
+  Budgets, Travel, Transactions and Crypto fit; Investments (its tab strip and
+  the wide tables), Banks (the account card and the stale-export notice) and
+  Travel's header still run past the edge and need compact work; the other
+  pages were not looked at. The phone's safe areas (notch, home indicator)
+  are not handled.
+- **Accounts menu** (`src/accounts_menu.rs`): the brand in the sidebar (the
+  avatar in the phone header) lists the accounts on this computer (a press
+  switches and starts the app again), adds one (a server, then the start
+  opens Settings, Account, where the pairing code goes; with no copy yet
+  that tab is shown in place of the empty page), tries the demo, and opens
+  Account for the sign-out. In `--demo` it says what the demo is and offers
+  "Leave the demo". Switching, adding and leaving are not exercised in the
+  demo checks (they would touch real accounts); the list is unit-tested.
+- **Saved filters** (`src/saved.rs`, the filter bar's "Saved" popover on
+  Transactions and Spending): save the bar's query under a name, apply or
+  delete one. Same file and server setting as the GPUI app.
+
 ## Not yet
 
-The search
-palette, the compact phone layout, the
-collapsed sidebar, the accounts menu, "Saved" filters and glass's
-transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
-of the crates' version (0.9.0).
+The search palette and glass's transparent window. The web build
+(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.9.0).
 
 ## How it is built
 
