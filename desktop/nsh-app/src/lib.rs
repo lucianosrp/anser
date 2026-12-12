@@ -56,6 +56,7 @@ struct Ui {
     cf: pages::cashflow::Cf,
     inv: pages::invest::Inv,
     trav: pages::travel::Trav,
+    rev: pages::review::Rev,
 }
 
 impl Ui {
@@ -138,6 +139,7 @@ pub fn App() -> impl IntoElement {
         cf: pages::cashflow::Cf::new(),
         inv: pages::invest::Inv::new(),
         trav: pages::travel::Trav::new(),
+        rev: pages::review::Rev::new(),
     };
     keys(ui);
     load(ui);
@@ -407,6 +409,11 @@ fn main(ui: Ui) -> View {
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
+                Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
+                    ui.trav.year.set(Some(y));
+                    ui.trav.open.set(None);
+                    ui.go(Page::Travel);
+                })),
                 Page::Crypto => pages::crypto::render(s, std::rc::Rc::new(move || {
                     ui.go(Page::Investments);
                     ui.inv.show(None);
@@ -425,7 +432,8 @@ fn main(ui: Ui) -> View {
         if fills {
             vec![page.flex_1().min_h(px(0.0)).into_element()]
         } else {
-            vec![scroll().flex_1().child(page).into_element()]
+            // keyed by page: a new page is a new scroll view, at its top
+            vec![scroll().key(p.label()).flex_1().child(page).into_element()]
         }
     }))
 }

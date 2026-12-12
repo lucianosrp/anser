@@ -65,10 +65,20 @@ pub fn bars_with_line(labels: Vec<String>, series: Vec<(&'static str, Vec<f64>, 
         .child(plot_axis().placement(AxisPlacement::Bottom).label_placement(AxisLabelPlacement::Outside)
             .tick_values(shown).format(TickFormat::from_fn(move |v, _| labels.get(v as usize).cloned().unwrap_or_default().into()))
             .label_class(label_class));
-    let last = series.len() - 1;
-    for (k, (key, _, color)) in series.iter().enumerate() {
-        let mut b = bar().value(RowAccessor::key(*key)).stack("s").fill_color(*color);
-        if k == last {
+    // NSH stacks a series on the ones before it whatever its sign, so a
+    // series that goes down where others went up (money in and out the
+    // same month) gets its own stack, hanging from zero beside them
+    let down = |v: &[f64]| v.iter().all(|x| *x <= 0.) && (0..n).any(|i| v[i] < 0. && tops[i] > 0.);
+    let last = series.iter().rposition(|s| !down(&s.1));
+    for (k, (key, vals, color)) in series.iter().enumerate() {
+        let neg = down(vals);
+        let mut b = bar().value(RowAccessor::key(*key)).stack(if neg { "down" } else { "s" }).fill_color(*color);
+        if neg {
+            let mut bottom = BarCornerRadii::default();
+            bottom.bottom_left = px(3.0);
+            bottom.bottom_right = px(3.0);
+            b = b.corner_radii(bottom);
+        } else if Some(k) == last {
             b = b.corner_radii(top);
         }
         chart = chart.child(b);

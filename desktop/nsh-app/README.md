@@ -112,6 +112,13 @@ Build under the shared lock like every build here:
   cards. Open one for its route, the transport it used and every row; a row
   opens the transaction sheet, and a button shows the trip in Transactions.
   A year control narrows all of it.
+- **Year in review:** one calendar year as a story: earned, spent, kept
+  (against the year before), net worth from January to December, money in
+  and out per month in one chart, where it went and the favourite places
+  (each opens its rows in Transactions), the biggest one-off purchases
+  (merchants paid three times or more are left out, so it isn't the rent
+  six times), travel, investing, bitcoin and a few fun facts. The Travel
+  card opens that year's trips.
 
 Every other page says it isn't here yet.
 
