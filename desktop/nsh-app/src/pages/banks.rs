@@ -11,7 +11,7 @@ use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
 
-use crate::ui::{self, Tile, sp, ts};
+use crate::ui::{self, Btn, Tile, sp, ts};
 use crate::zoom::px;
 use crate::{fmt, logo};
 
@@ -108,7 +108,7 @@ fn groups(b: &Bundle, today: NaiveDate) -> (Vec<Group>, Vec<Account>) {
     (live, dead.into_iter().flat_map(|g| g.accounts).collect())
 }
 
-pub fn render(b: &Bundle) -> Vec<AnyElement> {
+pub fn render(b: &Bundle, upload: std::rc::Rc<dyn Fn()>) -> Vec<AnyElement> {
     let today = crate::store::today();
     let this_month = today.format("%Y-%m").to_string();
     let (groups, inactive) = groups(b, today);
@@ -177,7 +177,8 @@ pub fn render(b: &Bundle) -> Vec<AnyElement> {
         out.push(view().flex_row().flex_wrap().items_center().gap(px(8.0)).px(px(12.0)).py(px(8.0))
             .rounded(ui::r(8.0)).bg(warn.opacity(0.12)).border_1().border_color(warn.opacity(0.4))
             .child(text("Old exports").text_size(px(ts::BODY)).font_weight(FontWeight::SEMIBOLD).text_color(warn))
-            .child(text(format!("{}: balances may be out of date. Download a fresh statement and upload it.", stale.join(", "))).text_size(px(ts::BODY)))
+            .child(text(format!("{}: balances may be out of date. Download a fresh statement and upload it.", stale.join(", "))).flex_1().min_w(px(180.0)).text_size(px(ts::BODY)))
+            .child(ui::button("Upload", Some("arrow-up"), Btn::Outline, move || upload()))
             .into_element());
     }
 
@@ -208,7 +209,7 @@ pub fn render(b: &Bundle) -> Vec<AnyElement> {
 
     let owed = finance_core::capabilities::Capabilities::of(b).has("receivables").then(|| super::owed::card(b)).flatten();
     out.push(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-        .child(view().flex_1().flex_grow(1.4).min_w(px(460.0)).gap(px(8.0))
+        .child(view().flex_1().flex_grow(1.4).min_w(crate::shell::fit(460.)).gap(px(8.0))
             .child(ui::section("Accounts", &format!("balance now · native · {base} · share of cash")))
             .child(accounts))
         .child(view().flex_1().min_w(px(300.0)).gap(px(8.0))
@@ -239,10 +240,10 @@ pub fn render(b: &Bundle) -> Vec<AnyElement> {
             format!("{} · net {} · in {} · out {}", names.get(i).cloned().unwrap_or_default(), fmt::signed_money(n), fmt::compact(a), fmt::compact(o))
         });
     out.push(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-        .child(view().flex_1().min_w(px(420.0)).gap(px(8.0))
+        .child(view().flex_1().min_w(crate::shell::fit(420.)).gap(px(8.0))
             .child(ui::section("Cash over time", &format!("all bank accounts, month-end, {base}")))
             .child(ui::card().child(cash_chart)))
-        .child(view().flex_1().min_w(px(420.0)).gap(px(8.0))
+        .child(view().flex_1().min_w(crate::shell::fit(420.)).gap(px(8.0))
             .child(ui::section("Net cashflow", &format!("in − out per completed month, {base}")))
             .child(ui::card().child(flow_chart)))
         .into_element());
@@ -265,14 +266,21 @@ fn group_block(g: &Group, today: NaiveDate, pct: f64, share: &dyn Fn(f64) -> f64
         None => ui::chip("no export date", ui::tok("warning")),
     };
     let muted = theme().muted_foreground;
-    let header = view().flex_row().items_center().gap(px(12.0)).py(px(4.0))
-        .child(view().flex_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0))
-            .child(logo::tile(logo::for_source(&g.name), 22.0))
-            .child(text(g.name.clone()).text_size(px(ts::BODY)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
-            .child(fresh))
-        .child(num(if single { native(&g.accounts[0]) } else { String::new() }, 130.).text_color(muted))
-        .child(num(fmt::money(g.base()), 110.).font_weight(FontWeight::SEMIBOLD))
-        .child(num(format!("{pct:.0}%"), 48.).text_color(muted));
+    let compact = crate::shell::compact();
+    let name = view().flex_row().items_center().gap(px(8.0))
+        .child(logo::tile(logo::for_source(&g.name), 22.0))
+        .child(text(g.name.clone()).text_size(px(ts::BODY)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32));
+    // the phone layout: the freshness under the name, no native column
+    let title = if compact {
+        view().flex_1().min_w(px(0.0)).child(name).child(view().flex_row().pl(px(30.0)).child(fresh))
+    } else {
+        view().flex_row().flex_1().min_w(px(0.0)).items_center().gap(px(8.0)).child(name).child(fresh)
+    };
+    let header = view().flex_row().items_center().gap(px(if compact { 8.0 } else { 12.0 })).py(px(4.0))
+        .child(title)
+        .when(!compact, |d| d.child(num(if single { native(&g.accounts[0]) } else { String::new() }, 130.).text_color(muted)))
+        .child(num(fmt::money(g.base()), if compact { 84. } else { 110. }).font_weight(FontWeight::SEMIBOLD))
+        .child(num(format!("{pct:.0}%"), if compact { 36. } else { 48. }).text_color(muted));
     let bar = view().h(px(4.0)).rounded_full().bg(theme().muted)
         .child(view().h_full().rounded_full().bg(theme().primary).w(relative((pct / 100.).clamp(0., 1.) as f32)));
     view().py(px(8.0))
@@ -289,9 +297,9 @@ fn group_block(g: &Group, today: NaiveDate, pct: f64, share: &dyn Fn(f64) -> f64
                         text(a.name.clone()).text_size(px(ts::BODY)).number_of_lines(1u32)
                     })
                     .when(idle > IDLE_DAYS && idle != i64::MAX, |d| d.child(ui::caption(format!("idle since {}", short_day(a.last.unwrap_or(today)))))))
-                .child(num(native(a), 130.).text_color(muted))
-                .child(num(fmt::money(a.base), 110.))
-                .child(num(format!("{:.0}%", share(a.base)), 48.).text_color(muted))
+                .when(!compact, |d| d.child(num(native(a), 130.).text_color(muted)))
+                .child(num(fmt::money(a.base), if compact { 84. } else { 110. }))
+                .child(num(format!("{:.0}%", share(a.base)), if compact { 36. } else { 48. }).text_color(muted))
         }))))
 }
 

@@ -485,12 +485,16 @@ fn main(ui: Ui) -> View {
                 v
             }
             Some(Ok(s)) => match p {
-                Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), ui.growth),
+                Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), std::rc::Rc::new(move || {
+                    ui.inv.tab.set(pages::invest::Tab::Habits);
+                    ui.inv.show(None);
+                    ui.go(Page::Investments);
+                }), ui.growth),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
-                Page::Banks => pages::banks::render(&s.bundle),
+                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
                 Page::Settings => pages::settings::render(ui.set, pages::settings::Hooks {
                     look: std::rc::Rc::new(move |k, v| ui.set_look(k, v)),

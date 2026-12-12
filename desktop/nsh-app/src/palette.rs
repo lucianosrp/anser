@@ -267,9 +267,12 @@ impl Pal {
             .child(view().flex_row().items_center().gap(px(5.0)).child(ui::kbd("up")).child(ui::kbd("down")).child(ui::caption("move")))
             .child(view().flex_row().items_center().gap(px(5.0)).child(ui::kbd("enter")).child(ui::caption("open")))
             .child(view().flex_row().items_center().gap(px(5.0)).child(ui::kbd("esc")).child(ui::caption("close")));
+        // no keyboard hints on the phone layout (and nothing to say there)
+        let footer = view().when(ui::show_shortcuts(), |d| d.child(footer));
         let panel = view()
-            .w(px(640.0))
-            .max_w(px(900.0))
+            .w_full()
+            .max_w(px(640.0))
+            .flex_shrink_0()
             .rounded(ui::r(12.0))
             .border_1()
             .border_color(t.border)
@@ -287,8 +290,8 @@ impl Pal {
             .right(px(0.0))
             .bottom(px(0.0))
             .items_center()
-            .pt(px(90.0))
-            .px(px(16.0))
+            .pt(px(if crate::shell::compact() { 24.0 } else { 90.0 }))
+            .px(px(if crate::shell::compact() { 8.0 } else { 16.0 }))
             .bg(t.background.opacity(0.7))
             .on_press(move |_: &PressEvent| self.open.set(false))
             .child(panel)
@@ -370,10 +373,10 @@ impl Pal {
                     Some(en) => {
                         let hkd = en.hkd.unwrap_or(en.amount);
                         view().flex_row().items_center().gap(px(10.0)).flex_1().min_w(px(0.0))
-                            .child(ui::caption(en.date.clone()).w(px(76.0)).tabular_nums())
+                            .child(ui::caption(en.date.clone()).w(px(82.0)).flex_shrink_0().tabular_nums())
                             .child(crate::logo::tile(crate::logo::for_entry(en), 20.0))
                             .child(name(en.description.clone()))
-                            .child(view().max_w(px(150.0)).child(crate::category::label(&en.category)))
+                            .when(!crate::shell::compact(), |d| d.child(view().max_w(px(150.0)).child(crate::category::label(&en.category))))
                             .child(text(fmt::signed_money(hkd)).w(px(110.0)).text_right().flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().text_color(ui::signed_color(hkd)))
                     }
                     None => view(),

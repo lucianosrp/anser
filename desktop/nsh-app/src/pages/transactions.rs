@@ -197,8 +197,9 @@ pub fn render(s: &Rc<Store>, txn: Txn) -> Vec<AnyElement> {
     let status = ui::caption(move || -> SharedString {
         res.with(|r| {
             format!(
-                "{} results · Enter or double-click a row for details · right-click for its merchant or category",
-                fmt::count(r.rows.len() as f64)
+                "{} results{}",
+                fmt::count(r.rows.len() as f64),
+                if ui::show_shortcuts() { " · Enter or double-click a row for details · right-click for its merchant or category" } else { "" }
             )
         })
         .into()
@@ -236,6 +237,15 @@ fn column(key: &str, title: String, width: f32) -> DataTableColumn {
 const KEYS: [&str; 6] = ["date", "desc", "amt", "cat", "native", "src"];
 
 fn columns() -> Vec<DataTableColumn> {
+    // the phone layout: the description with the date under it, and the amount
+    if crate::shell::compact() {
+        let mut desc = column("desc", "Description".into(), 200.);
+        desc.grow = Some(1.);
+        let mut amt = column("amt", fmt::base_ccy(), 96.);
+        amt.align = DataTableAlign::End;
+        amt.sortable = true;
+        return vec![desc, amt];
+    }
     let mut date = column("date", "Date".into(), 100.);
     date.sortable = true;
     let mut desc = column("desc", "Description".into(), 330.);
@@ -299,7 +309,7 @@ fn table(s: &Rc<Store>, txn: Txn, res: Memo<Results>) -> View {
                 KEYS.iter().fold(DataTableRows::new(r.rows.len()), |d, k| d.texts(k, &ix))
             }))
             .sort(move || txn.sort.get())
-            .row_height(px(30.0))
+            .row_height(px(if crate::shell::compact() { 44.0 } else { 30.0 }))
             .font_size(px(ts::BODY))
             .stripe(true)
             .column_selectable(false)
@@ -327,6 +337,10 @@ fn cell(e: &Entry, key: &str) -> View {
     let body = |s: String| text(s).text_size(px(ts::BODY)).number_of_lines(1u32);
     match key {
         "date" => base.child(body(e.date.clone()).tabular_nums().text_color(theme().muted_foreground)),
+        "desc" if crate::shell::compact() => base.child(logo::tile(logo::for_entry(e), 22.0)).child(
+            view().flex_1().min_w(px(0.0))
+                .child(body(e.description.clone()))
+                .child(ui::caption(e.date.clone()).tabular_nums())),
         "desc" => base.child(logo::tile(logo::for_entry(e), 18.0)).child(body(e.description.clone()).flex_1().min_w(px(0.0))),
         "amt" => {
             let h = e.hkd.unwrap_or(0.);

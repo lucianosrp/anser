@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::{Cell, Model, cell, head, note, table, toned, words};
 use crate::store::{Store, date_label};
-use crate::ui::{self, Tile, sp, ts};
+use crate::ui::{self, Btn, Tile, sp, ts};
 use crate::zoom::px;
 use crate::{fmt, logo};
 
@@ -27,11 +27,11 @@ const TARGET_PCT: f64 = 0.25;
 /// Orders listed, newest first.
 const ORDERS: usize = 20;
 
-pub fn render(s: &Store, m: &Model, scope: Option<Account>) -> Vec<AnyElement> {
+pub fn render(s: &Store, m: &Model, scope: Option<Account>, inv: super::Inv) -> Vec<AnyElement> {
     let b = &s.bundle;
     let mut out = vec![income(b, m, scope).into_element(), costs(b, m, scope).into_element()];
     if m.has(Account::Ibkr) && matches!(scope, None | Some(Account::Ibkr)) && !m.repriced.is_empty() {
-        out.push(commissions(m).into_element());
+        out.push(commissions(m, inv).into_element());
     }
     out
 }
@@ -100,7 +100,7 @@ fn income(b: &Bundle, m: &Model, scope: Option<Account>) -> View {
 
 /// Dividends per holding and the tax withheld; while there are none, why.
 fn dividends(b: &Bundle, m: &Model, divs: &[invest::Income]) -> View {
-    let card = ui::card().flex_1().flex_grow(1.4).min_w(px(380.0)).gap(px(8.0));
+    let card = ui::card().flex_1().flex_grow(1.4).min_w(crate::shell::fit(380.)).gap(px(8.0));
     if divs.is_empty() {
         let kinds = invest::flow_kinds(&m.extra.cash_flows);
         let have = if kinds.is_empty() {
@@ -232,7 +232,7 @@ fn costs(b: &Bundle, m: &Model, scope: Option<Account>) -> View {
 
 /// Orders on venues the schedules don't cover: what they paid, nothing
 /// re-priced.
-fn unpriced(m: &Model, all: &Totals) -> View {
+fn unpriced(m: &Model, all: &Totals, inv: super::Inv) -> View {
     let rows = &m.repriced;
     let proj = &m.fees_yr;
     let warn = ui::tok("warning");
@@ -247,7 +247,8 @@ fn unpriced(m: &Model, all: &Totals) -> View {
             .sub(format!("{:.2}% of {} traded", all.actual_pct(), fmt::money(all.value_hkd))).min_w(200.).render())
         .child(Tile::explained("Next 12 months", "The buys of the last 91 days, scaled to a year: same symbols, same sizes, same fees.", format!("{}/yr", fmt::money(proj.actual_yr_hkd)))
             .sub(format!("{:.2}% of {} a year bought", proj.actual_pct(), fmt::money(proj.money_yr_hkd))).min_w(200.).render())
-        .child(Tile::new(format!("Over {TARGET_PCT}% of the order"), format!("{small} of {}", all.trades)).sub("small orders pay the minimum").min_w(200.).render());
+        .child(Tile::new(format!("Over {TARGET_PCT}% of the order"), format!("{small} of {}", all.trades)).sub("small orders pay the minimum").min_w(200.)
+            .open(move || inv.tab.set(super::Tab::Habits)).render());
     let order_rows: Vec<Vec<Cell>> = rows.iter().rev().take(ORDERS).map(|r| {
         let fee_pct = r.actual_pct();
         vec![
@@ -261,6 +262,7 @@ fn unpriced(m: &Model, all: &Totals) -> View {
     view().gap(px(sp::GRID))
         .child(head("Commissions", "what each broker order paid",
             "The commission on each broker trade, from the broker's own records.", line))
+        .child(view().flex_row().child(ui::button("Buying habits", None, Btn::Outline, move || inv.tab.set(super::Tab::Habits))))
         .child(tiles)
         .child(ui::card().gap(px(8.0))
             .child(ui::section("Latest orders", &format!("newest {} of {} · fees in the trading currency", order_rows.len(), rows.len())))
@@ -279,14 +281,14 @@ fn venue_label(v: Venue, ccy: &str) -> String {
 
 /// The broker's commissions: what set them, the order size under 0.25%,
 /// Fixed against Tiered, the latest orders, the schedules used.
-fn commissions(m: &Model) -> View {
+fn commissions(m: &Model, inv: super::Inv) -> View {
     let rows = &m.repriced;
     let all = Totals::of(rows);
     let proj = &m.fees_yr;
     let warn = ui::tok("warning");
     let model_matches = rows.iter().all(|r| r.fixed.is_some_and(|f| (f.0 - r.actual).abs() < 0.01));
     if rows.iter().all(|r| r.fixed.is_none()) {
-        return unpriced(m, &all);
+        return unpriced(m, &all, inv);
     }
     let line = format!(
         "{} of {} orders paid the per-order minimum (or the 1% cap under it): {} so far, {:.2}% of what was bought. At the last {} days' pattern that is about {} a year. On IBKR Tiered (approximate) the same orders come to about {}, {} less.",

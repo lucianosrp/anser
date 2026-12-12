@@ -198,7 +198,7 @@ pub fn render(s: &Rc<Store>, inv: Inv, go: overview::Go) -> Vec<AnyElement> {
             Tab::Overview => overview::render(&st, m, scope, inv, go.clone()),
             Tab::Holdings => holdings::render(&st, m, scope, inv),
             Tab::Contributions => flows::render(m, scope),
-            Tab::Income => costs::render(&st, m, scope),
+            Tab::Income => costs::render(&st, m, scope, inv),
             Tab::Habits => habits::render(&st, m, scope, inv),
             Tab::Allocation => allocation::render(&st, m, scope, inv),
         };

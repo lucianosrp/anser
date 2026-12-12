@@ -398,8 +398,8 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
     }));
 
     view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-        .child(view().flex_1().min_w(px(420.0)).gap(px(sp::M)).child(ui::section("Appearance", "theme.toml")).child(appearance))
-        .child(view().flex_1().min_w(px(320.0)).gap(px(sp::M)).child(ui::section("Keys", "everything is reachable from the keyboard")).child(keys))
+        .child(view().flex_1().min_w(crate::shell::fit(420.)).gap(px(sp::M)).child(ui::section("Appearance", "theme.toml")).child(appearance))
+        .when(ui::show_shortcuts(), |d| d.child(view().flex_1().min_w(px(320.0)).gap(px(sp::M)).child(ui::section("Keys", "everything is reachable from the keyboard")).child(keys)))
 }
 
 fn sync_tab(set: Set, hooks: &Rc<Hooks>, synced: Option<i64>, version: Option<String>) -> View {

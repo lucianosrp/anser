@@ -148,12 +148,32 @@ fn ticks(start: NaiveDate, end: NaiveDate) -> Vec<(NaiveDate, String)> {
 const LABEL_W: f32 = 180.;
 const RIGHT_W: f32 = 116.;
 
+/// The label column's width, and the right column's (none on the phone
+/// layout: the age goes under the name there).
+fn label_w() -> f32 {
+    if crate::shell::compact() { 96. } else { LABEL_W }
+}
+
+fn right_w() -> f32 {
+    if crate::shell::compact() { 0. } else { RIGHT_W }
+}
+
 fn timeline(tracks: &[Track], lags: &[Lag], today: NaiveDate, cov: Cov, all: bool, open: Option<String>) -> View {
     let from = (!all).then(|| today - Duration::days(365));
     let (start, end) = coverage::window(tracks, today, from);
     let span = (end - start).num_days().max(1) as f32;
     let frac = move |d: NaiveDate| ((d - start).num_days() as f32 / span).clamp(0., 1.);
     let ticks = ticks(start, end);
+    // the month names that fit the bar: those that would touch the one before go (DESIGN §4)
+    let bar_w = (if crate::shell::compact() { 390. - 24. - 32. - 96. } else { 640. }) * crate::zoom::get();
+    let room = 30. * crate::zoom::get();
+    let mut last_x = f32::MIN;
+    let labelled: Vec<(NaiveDate, String)> = ticks.iter().filter(|(d, _)| {
+        let x = frac(*d) * bar_w;
+        let ok = x - last_x >= room;
+        if ok { last_x = x; }
+        ok
+    }).cloned().collect();
 
     let switch = ui::segmented(&[("12 months", false), ("All time", true)], all, move |a| cov.all.set(a));
     let gaps: usize = tracks.iter().map(|t| t.gaps().len()).sum();
@@ -164,12 +184,12 @@ fn timeline(tracks: &[Track], lags: &[Lag], today: NaiveDate, cov: Cov, all: boo
     };
 
     let axis = view().flex_row()
-        .child(view().w(px(LABEL_W)).flex_shrink_0())
+        .child(view().w(px(label_w())).flex_shrink_0())
         .child(view().flex_1().h(px(16.0))
             // a fixed width: the last label may run into the right column, not shrink to "…"
-            .children(ticks.iter().map(|(d, l)| view().absolute().top(px(0.0)).left(relative(frac(*d))).pl(px(3.0)).w(px(44.0))
+            .children(labelled.iter().map(|(d, l)| view().absolute().top(px(0.0)).left(relative(frac(*d))).pl(px(3.0)).w(px(44.0))
                 .child(ui::caption(l.clone()).tabular_nums()))))
-        .child(view().w(px(RIGHT_W)).flex_shrink_0());
+        .child(view().w(px(right_w())).flex_shrink_0());
 
     let mut rows = view().gap(px(6.0)).child(axis);
     for (key, title) in coverage::GROUPS.iter().copied().chain([("", "Other")]) {
@@ -228,11 +248,12 @@ fn track_row(tr: &Track, lags: &[Lag], today: NaiveDate, start: NaiveDate, frac:
     let line = view().flex_row().items_center().py(px(2.0)).rounded(ui::r(5.0))
         .cursor(Cursor::Pointer).hover(|s| s.bg(theme().muted))
         .on_press(move |_: &PressEvent| cov.open.set(if cov.open.get_untracked().as_deref() == Some(key.as_str()) { None } else { Some(key.clone()) }))
-        .child(view().w(px(LABEL_W)).flex_shrink_0().pr(px(8.0)).pl(px(4.0))
+        .child(view().w(px(label_w())).flex_shrink_0().pr(px(8.0)).pl(px(4.0))
             .child(text(tr.label.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
-            .child(ui::caption(format!("since {}", short(tr.first, today)))))
+            .child(ui::caption(if crate::shell::compact() { right.clone() } else { format!("since {}", short(tr.first, today)) })
+                .text_color(if crate::shell::compact() { right_c } else { theme().muted_foreground })))
         .child(bar)
-        .child(ui::caption(right).w(px(RIGHT_W)).flex_shrink_0().text_right().pr(px(4.0)).tabular_nums().number_of_lines(1u32).text_color(right_c));
+        .when(!crate::shell::compact(), |d| d.child(ui::caption(right).w(px(RIGHT_W)).flex_shrink_0().text_right().pr(px(4.0)).tabular_nums().number_of_lines(1u32).text_color(right_c)));
     if !is_open {
         return line;
     }
@@ -248,7 +269,7 @@ fn track_row(tr: &Track, lags: &[Lag], today: NaiveDate, start: NaiveDate, frac:
         facts.push(format!("{} has data to {}: {} days ahead", l.ahead, day(l.ahead_last), l.days()));
     }
     view().gap(px(4.0)).child(line)
-        .child(view().ml(px(LABEL_W)).mb(px(4.0)).p(px(10.0)).gap(px(3.0)).rounded(ui::r(6.0)).bg(theme().muted)
+        .child(view().ml(px(label_w())).mb(px(4.0)).p(px(10.0)).gap(px(3.0)).rounded(ui::r(6.0)).bg(theme().muted)
             .children(facts.into_iter().map(|f| ui::caption(f).text_color(theme().foreground))))
 }
 

@@ -184,15 +184,19 @@ fn row(c: Cats, cat: &Category, i: usize, n: usize, names: &[String], order: &Rc
         }))
     };
 
-    let line = view().flex_row().items_center().gap(px(8.0)).py(px(6.0)).px(px(12.0))
-        .child(movers)
-        .child(tile)
-        .child(name_el)
-        .child(view().flex_shrink_0().min_w(px(88.0)).flex_row().justify_end().child(kind))
-        .child(view().flex_shrink_0().w(px(120.0)).child(fixed))
-        .child(more)
-        .child(if other { icon_btn("git-merge", "", false, || {}).into_element() } else { merge.into_element() })
-        .child(if other { icon_btn("trash", "", false, || {}).into_element() } else { delete.into_element() });
+    let kind = view().flex_shrink_0().min_w(px(88.0)).flex_row().justify_end().child(kind);
+    let fixed = view().flex_shrink_0().w(px(120.0)).child(fixed);
+    let merge = if other { icon_btn("git-merge", "", false, || {}).into_element() } else { merge.into_element() };
+    let delete = if other { icon_btn("trash", "", false, || {}).into_element() } else { delete.into_element() };
+    let line = if crate::shell::compact() {
+        // the phone layout: the name on a line of its own, the controls under it
+        view().gap(px(4.0)).py(px(8.0)).px(px(12.0))
+            .child(view().flex_row().items_center().gap(px(8.0)).child(tile).child(name_el))
+            .child(view().flex_row().flex_wrap().items_center().gap(px(8.0)).child(kind).child(fixed).child(more).child(merge).child(delete).child(movers))
+    } else {
+        view().flex_row().items_center().gap(px(8.0)).py(px(6.0)).px(px(12.0))
+            .child(movers).child(tile).child(name_el).child(kind).child(fixed).child(more).child(merge).child(delete)
+    };
 
     let mut out = view().border_b_1().border_color(theme().border.opacity(0.6)).child(line);
     if picking {

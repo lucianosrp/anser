@@ -297,7 +297,7 @@ fn switch(on: bool, label: &str, press: impl Fn() + 'static) -> View {
 
 /// Two columns that wrap: `left`, then `right`.
 fn page(left: View, right: Option<View>) -> View {
-    let col = || view().flex_1().min_w(px(360.0)).gap(px(sp::M));
+    let col = || view().flex_1().min_w(crate::shell::fit(360.)).gap(px(sp::M));
     view().flex_row().flex_wrap().items_start().gap(px(sp::L)).max_w(px(1100.0))
         .child(col().child(left)).when_some(right, |d, r| d.child(col().child(r)))
 }

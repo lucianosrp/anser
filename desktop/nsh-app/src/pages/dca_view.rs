@@ -74,8 +74,8 @@ pub fn render(d: &Dca, u: &Unit) -> Vec<AnyElement> {
         price_chart(d, u).into_element(),
         value_chart(d, u).into_element(),
         view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-            .child(view().flex_1().min_w(px(360.0)).child(monthly_chart(d, u)))
-            .child(view().flex_1().min_w(px(360.0)).child(each_buy_chart(d, u)))
+            .child(view().flex_1().min_w(crate::shell::fit(360.)).child(monthly_chart(d, u)))
+            .child(view().flex_1().min_w(crate::shell::fit(360.)).child(each_buy_chart(d, u)))
             .into_element(),
         buys(d, u).into_element(),
     ]

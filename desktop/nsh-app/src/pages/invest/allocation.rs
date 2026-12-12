@@ -207,7 +207,7 @@ fn mix_section(s: Rc<Store>, scope: Option<Account>, inv: Inv) -> View {
         }).collect::<Vec<_>>();
         let seed: Vec<(&'static str, f64)> = AssetClass::ALL.into_iter().filter(|c| *c != AssetClass::Unclassified)
             .map(|c| (c.key(), (mix.pct(c) / 5.).round() * 5.)).filter(|x| x.1 > 0.).collect();
-        let table_card = ui::card().flex_1().flex_grow(1.4).min_w(px(420.0)).gap(px(8.0))
+        let table_card = ui::card().flex_1().flex_grow(1.4).min_w(crate::shell::fit(420.)).gap(px(8.0))
             .child(ui::section("By class", &if has_target {
                 format!("target weights sum to {weight_sum:.0}{}", if (weight_sum - 100.).abs() > 0.5 { ", read as shares of it" } else { "" })
             } else { "no target set".into() }))
@@ -542,7 +542,7 @@ fn together(s: &Store, m: &Model) -> Option<View> {
         if r.dd_all < -30. { toned(format!("{:.1}%", r.dd_all), warn) } else { cell(format!("{:.1}%", r.dd_all)) },
         cell(format!("{:.1}%", r.from_high)),
     ]).collect();
-    let risk_card = ui::card().flex_1().min_w(px(360.0)).gap(px(8.0))
+    let risk_card = ui::card().flex_1().min_w(crate::shell::fit(360.)).gap(px(8.0))
         .child(ui::section_info("Swings", "from daily closes in the trading currency",
             "Vol: the yearly standard deviation of daily returns over the last year. Since buy: the deepest fall from a peak since your first buy. Worst: the deepest peak-to-trough fall in the cached history (up to five years). vs high: the last close against the highest close cached. Currency moves are not in these."))
         .child(table(&[("Holding", 0.), ("Vol 1y", 56.), ("Since buy", 72.), ("Worst", 64.), ("vs high", 60.)], rows));

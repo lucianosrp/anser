@@ -66,6 +66,12 @@ pub fn compact() -> bool {
     COMPACT.load(Ordering::Relaxed)
 }
 
+/// A column's wanted width `w`, but no wider than the phone layout has
+/// (a wrapping row of columns then puts each on its own line).
+pub fn fit(w: f32) -> nsh_core::geometry::Points {
+    px(if compact() { w.min(340.) } else { w })
+}
+
 /// The page gutter now.
 pub fn gutter() -> f32 {
     if compact() { GUTTER.0 } else { GUTTER.1 }
@@ -278,7 +284,6 @@ fn nav_item(ui: Ui, p: Page, rail: bool, pad: f32) -> View {
 
 fn short_label(p: Page) -> &'static str {
     match p {
-        Page::Transactions => "Activity",
         Page::Investments => "Invest",
         Page::Review => "Year",
         Page::Subscriptions => "Subs",
@@ -333,7 +338,7 @@ fn more_sheet(ui: Ui) -> impl IntoElement {
             return vec![];
         }
         let page = ui.page.get_untracked();
-        let mut list = view().gap(px(2.0)).p(px(12.0));
+        let mut list = view().gap(px(2.0)).px(px(12.0)).pb(px(12.0));
         for (label, pages) in GROUPS {
             list = list.child(ui::eyebrow(label).px(px(12.0)).pt(px(8.0)).pb(px(2.0)));
             for p in pages.iter().copied().filter(|p| ui.visible(*p)) {
@@ -362,7 +367,13 @@ fn more_sheet(ui: Ui) -> impl IntoElement {
             .side(nsh_core::overlay::Placement::Bottom)
             .popup_class("bg-background border-t border-border")
             .on_close(move || more.set(false))
-            .child(scroll().max_h(px(560.0)).child(list))
+            .child(view()
+                .child(view().flex_row().items_center().justify_between().h(px(TOUCH)).pl(px(24.0)).pr(px(8.0))
+                    .child(ui::title("More"))
+                    .child(view().w(px(TOUCH)).h(px(TOUCH)).items_center().justify_center().rounded(crate::ui::r(8.0)).cursor(Cursor::Pointer)
+                        .on_press(move |_: &PressEvent| more.set(false))
+                        .child(crate::icon::icon("x", 18.0).text_color(current_theme().muted_foreground))))
+                .child(scroll().max_h(px(560.0)).child(list)))
             .into_element()]
     })
 }

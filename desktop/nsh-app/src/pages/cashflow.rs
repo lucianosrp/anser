@@ -396,13 +396,17 @@ fn balance_chart(days: &[(NaiveDate, f64)], low: f64, near: bool) -> View {
     };
     // ticks under the plot: the first day, each Monday, the last day
     let n = days.len();
-    let x_ticks: Vec<f64> = days.iter().enumerate()
+    let wanted: Vec<usize> = days.iter().enumerate()
         .filter(|(i, (d, _))| *i == 0 || *i == n - 1 || (d.weekday() == chrono::Weekday::Mon && *i > 3 && *i + 3 < n))
-        .map(|(i, _)| i as f64).collect();
+        .map(|(i, _)| i).collect();
     let tick_labels: Vec<String> = days.iter().map(|(d, _)| d.format("%-d %b").to_string()).collect();
+    let room = crate::charts::label_room(&tick_labels);
     let warn = ui::tok("warning");
+    let draw = move |w: f32| -> AnyElement {
+    let x_ticks: Vec<f64> = crate::charts::fit(&wanted, n, w, room, false).into_iter().map(|i| i as f64).collect();
+    let tick_labels = tick_labels.clone();
     let chart = plot()
-        .data(Rows::from_columns(n, [("v".into(), values)]))
+        .data(Rows::from_columns(n, [("v".into(), values.clone())]))
         .y(RowAccessor::key("v"))
         .y_scale(Scale::Linear { domain: Some([ticks[0], *ticks.last().unwrap_or(&1.)]), reverse: false })
         .accessibility_label("Projected cash, day by day")
@@ -415,16 +419,18 @@ fn balance_chart(days: &[(NaiveDate, f64)], low: f64, near: bool) -> View {
         .child(grid().y(ticks.clone()).stroke_color(theme().border).stroke_width(px(1.0)))
         .when(near, |p| p.child(grid().y(vec![low]).stroke_color(warn).stroke_width(px(1.5))))
         .child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Outside)
-            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into()))
+            .tick_values(ticks.clone()).format(TickFormat::from_fn(|v, _| fmt::compact(v).into()))
             .label_class(format!("text-{} text-muted-foreground", crate::zoom::class_px(11.))))
         .child(plot_axis().placement(AxisPlacement::Bottom).label_placement(AxisLabelPlacement::Outside)
             .tick_values(x_ticks).format(TickFormat::from_fn(move |v, _| tick_labels.get(v.round() as usize).cloned().unwrap_or_default().into()))
             .label_class(format!("text-{} text-muted-foreground", crate::zoom::class_px(11.))))
         // an end-of-day balance holds until the next day: steps, not a curve
         .child(line().curve(Curve::StepAfter).stroke_color(ui::tok("chart-2")));
+    chart.into_element()
+    };
     view().gap(px(6.0))
         .child(ui::caption(readout).tabular_nums())
-        .child(view().pl(px(40.0)).pb(px(22.0)).child(chart))
+        .child(view().pl(px(40.0)).pb(px(22.0)).child(crate::charts::measured(draw)))
 }
 
 /// One expected payment: date, logo, label over account · category, amount.

@@ -296,7 +296,7 @@ fn month_view(s: &Rc<Store>, f: &Figures, query: &str, selected: Option<String>,
         .child(arrow("chevron-left", first, -1))
         .child(text(label.clone()).min_w(px(84.0)).text_size(px(18.0)).font_weight(FontWeight::SEMIBOLD).text_center())
         .child(arrow("chevron-right", last, 1))
-        .child(ui::caption(if running { "month to date — still running" } else { "← → or [ ] to move" }))
+        .when(running || ui::show_shortcuts(), |d| d.child(ui::caption(if running { "month to date — still running" } else { "← → or [ ] to move" })))
         .when(active, |d| d.child(ui::chip("filtered", ui::tok("warning"))))
         .into_element());
 
@@ -363,7 +363,7 @@ fn month_view(s: &Rc<Store>, f: &Figures, query: &str, selected: Option<String>,
                 "Spending by category this month, your share of shared bills. Press a category to see its rows in the table.")))
             .child(cat_card))
         .child(view().flex_1().min_w(px(340.0)).gap(px(8.0))
-            .child(view().flex_row().justify_between().items_center().h(px(24.0))
+            .child(view().flex_row().justify_between().items_center().h(px(24.0)).gap(px(8.0))
                 .child(ui::section_info("Biggest this month", "spending only, your share", "The month's largest single outflows that count as spending. Press one for its details."))
                 .child(filterbar::ghost_button("all outflows →", None).on_press(move |_: &PressEvent| txn.show(all_q.clone()))))
             .child(big_card))
@@ -486,6 +486,17 @@ fn fixed_section(f: &Figures, window: &[Value], done: &[&Value], month: &str) ->
     let active_total: f64 = f.active.iter().map(|r| r.2).sum();
     let mut list = view();
     for (name, cat, avg, last) in &f.active {
+        if crate::shell::compact() {
+            // the phone layout: the amount at the right, what and when under the name
+            list = list.child(view().flex_row().items_center().gap(px(10.0)).py(px(6.0)).border_b_1().border_color(theme().border)
+                .child(logo::tile(logo::for_text(name), 22.0))
+                .child(view().flex_1().min_w(px(0.0))
+                    .child(text(name.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+                    .child(view().flex_row().items_center().gap(px(6.0)).child(category::label(cat))
+                        .child(ui::caption(format!("last {}", last.get(5..).unwrap_or(""))).tabular_nums())))
+                .child(text(format!("{}/mo", fmt::money(*avg))).flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)));
+            continue;
+        }
         list = list.child(view().flex_row().items_center().gap(px(10.0)).py(px(6.0)).border_b_1().border_color(theme().border)
             .child(logo::tile(logo::for_text(name), 22.0))
             .child(text(name.clone()).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
@@ -658,7 +669,7 @@ fn flow_section(trend: &[Value], ledger: &Ledger, month: &str, pass: &dyn Fn(usi
             .link_background_class(SankeyLinkClass::from(RowClass::from_fn(move |i| ribbons.get(i).cloned().unwrap_or_default().into())))
             .node_label(RowText::from_fn(move |i| names.get(i).cloned().unwrap_or_default()))
             .value_label(SankeyValueLabel::from_fn(|_, v| fmt::compact(v).into()))
-            .node_label_class(format!("px-2 text-{} text-muted-foreground max-w-{} truncate", crate::zoom::class_px(12.), crate::zoom::class_px(140.)))
+            .node_label_class(format!("px-2 text-{} text-muted-foreground max-w-{} truncate", crate::zoom::class_px(12.), crate::zoom::class_px(if crate::shell::compact() { 56. } else { 140. })))
             .value_label_class("text-foreground font-medium"));
     let caption = format!("{} in · {} spent · {} invested · {} {}", fmt::compact(total_in), fmt::compact(total_out), fmt::compact(invested),
         if kept >= 0. { "kept" } else { "drawn from savings" }, fmt::compact(kept.abs()));
@@ -666,7 +677,7 @@ fn flow_section(trend: &[Value], ledger: &Ledger, month: &str, pass: &dyn Fn(usi
         .child(ui::section_info("Where the money went", &format!("{} · {caption}", fmt::month_label(month)),
             "Income by source flows into one pot, then out to spending by category (your share of shared bills), to investing (funds, broker, crypto), and what stayed as cash. When spending and investing exceed income, the difference comes from savings and appears as a source on the left. Transfers between your own accounts are left out."))
         // the labels sit outside the outer columns: room for them
-        .child(ui::card().child(view().px(px(150.0)).child(chart))))
+        .child(ui::card().child(view().px(px(if crate::shell::compact() { 56.0 } else { 150.0 })).child(chart))))
 }
 
 #[cfg(test)]

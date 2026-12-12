@@ -190,7 +190,7 @@ fn overview(b: &Bundle, ledger: &Ledger) -> Vec<AnyElement> {
 
     // ---- where it sits, and recent moves ----
     out.push(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-        .child(view().flex_1().min_w(px(460.0)).gap(px(8.0))
+        .child(view().flex_1().min_w(crate::shell::fit(460.)).gap(px(8.0))
             .child(ui::section("Where it sits", "per wallet, valued at the prices above"))
             .child(wallets_card(&wallets)))
         .child(recent(ledger))
@@ -216,16 +216,17 @@ fn wallets_card(wallets: &[&Value]) -> View {
             let cold = gs(s, "key").starts_with("trezor");
             let v = g(s, "hkd_value");
             let coin = label.split_whitespace().last().unwrap_or("").to_owned();
-            view().flex_row().items_center().gap(px(12.0)).py(px(5.0))
-                .child(view().flex_row().items_center().gap(px(8.0)).w(px(176.0)).flex_shrink(1.0).min_w(px(100.0))
+            let compact = crate::shell::compact();
+            view().flex_row().items_center().gap(px(if compact { 8.0 } else { 12.0 })).py(px(5.0))
+                .child(view().flex_row().items_center().gap(px(8.0)).w(px(if compact { 0. } else { 176. })).flex_shrink(1.0).flex_grow(if compact { 1. } else { 0. }).min_w(px(if compact { 0. } else { 100. }))
                     .child(logo::tile(logo::for_coin(&coin), 20.0))
                     .child(text(label).flex_shrink(1.0).min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
                     .when(cold, |d| d.child(ui::chip("cold", ui::tok("chart-2")))))
-                .child(view().flex_1().min_w(px(40.0)).h(px(6.0)).rounded_full().bg(theme().muted)
+                .when(!compact, |d| d.child(view().flex_1().min_w(px(40.0)).h(px(6.0)).rounded_full().bg(theme().muted)
                     .child(view().h_full().rounded_full().bg(ui::tok("chart-1")).w(relative((v / top).clamp(0., 1.) as f32))))
-                .child(num(format!("{} {}", qty(g(s, "native_amount")), gs(s, "currency")), 130.).flex_shrink(1.0).min_w(px(80.0)).text_color(theme().muted_foreground))
-                .child(num(fmt::money(v), 100.))
-                .child(num(format!("{:.0}%", if sum > 0. { v / sum * 100. } else { 0. }), 44.).text_color(theme().muted_foreground))
+                    .child(num(format!("{} {}", qty(g(s, "native_amount")), gs(s, "currency")), 130.).flex_shrink(1.0).min_w(px(80.0)).text_color(theme().muted_foreground)))
+                .child(num(fmt::money(v), if compact { 84. } else { 100. }))
+                .child(num(format!("{:.0}%", if sum > 0. { v / sum * 100. } else { 0. }), if compact { 36. } else { 44. }).text_color(theme().muted_foreground))
         }))
         .child(ui::caption_wrap(format!("Coins (BTC, ETH, BNB) {} · stablecoins and cash parked {} · other coins {}",
             fmt::compact(coins), fmt::compact(stable), fmt::compact(other))).pt(px(8.0)))
@@ -257,7 +258,7 @@ fn recent(ledger: &Ledger) -> View {
         format!("latest {} · no buys in the last 30 days · rewards and reconcile noise hidden", rows.len())
     };
     let n = rows.len();
-    view().flex_1().min_w(px(460.0)).gap(px(8.0))
+    view().flex_1().min_w(crate::shell::fit(460.)).gap(px(8.0))
         .child(ui::section("Recent moves", &caption))
         .child(ui::card().gap(px(0.0)).children(rows.into_iter().enumerate().map(|(i, (e, v))| {
             let tone = match v {
@@ -265,12 +266,14 @@ fn recent(ledger: &Ledger) -> View {
                 "Sell" | "Withdraw" | "Cash out" => ui::money_out(),
                 _ => ui::tok("chart-2"),
             };
-            view().flex_row().items_center().gap(px(12.0)).py(px(5.0))
+            let compact = crate::shell::compact();
+            let qty_text = format!("{} {}", qty(e.amount), e.currency);
+            view().flex_row().items_center().gap(px(if compact { 8.0 } else { 12.0 })).py(px(5.0))
                 .when(i + 1 < n, |d| d.border_b_1().border_color(theme().border))
                 .child(ui::caption(crate::store::day_label(&e.date)).w(px(52.0)).flex_shrink_0())
-                .child(view().flex_row().w(px(104.0)).flex_shrink_0().child(ui::chip(v, tone)))
-                .child(text(format!("{} {}", qty(e.amount), e.currency)).flex_1().min_w(px(90.0)).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
-                .child(ui::caption(e.source.clone()).w(px(72.0)).flex_shrink(1.0).min_w(px(0.0)))
+                .child(view().flex_row().w(px(if compact { 52. } else { 104. })).flex_shrink_0().child(ui::chip(v, tone)))
+                .child(text(qty_text).flex_1().min_w(px(if compact { 0. } else { 90. })).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
+                .when(!compact, |d| d.child(ui::caption(e.source.clone()).w(px(72.0)).flex_shrink(1.0).min_w(px(0.0))))
                 .child(text(e.hkd.filter(|h| h.abs() >= 0.01).map(|h| fmt::money(h.abs())).unwrap_or_else(|| "—".into()))
                     .w(px(84.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums())
         })))

@@ -234,7 +234,7 @@ fn page(s: &Rc<Store>, bud: Bud, budgets: &BTreeMap<String, f64>, drafts: Option
             .child(text(fmt::money(l.spent)).text_size(px(ts::BODY)).tabular_nums())
     }));
     out.push(view().flex_row().flex_wrap().items_start().gap(px(sp::L))
-        .child(view().flex_grow(1.6).basis(px(420.0)).min_w(px(340.0)).gap(px(8.0))
+        .child(view().flex_grow(1.6).basis(crate::shell::fit(420.)).min_w(px(340.0)).gap(px(8.0))
             .child(ui::section_info("By category", "press one for its last 12 months", "Each budgeted category: spent against its budget, the tick where the month is, and where it is headed by month-end."))
             .child(ui::card().p(px(8.0)).child(rows)))
         .child(view().flex_1().basis(px(260.0)).min_w(px(260.0)).gap(px(8.0))

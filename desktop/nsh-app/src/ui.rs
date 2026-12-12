@@ -237,8 +237,18 @@ pub fn legend(color: AdaptiveColor, label: &str) -> View {
         .child(text(label.to_owned()).text_size(px(ts::CAPTION)))
 }
 
-/// A key hint: "Ctrl" "K".
+/// Do key hints mean anything here? Not on the phone layout (no keyboard to
+/// speak of): every key cap, "← → to move" line and Keys card goes away.
+/// Like the GPUI app's `ui::show_shortcuts`.
+pub fn show_shortcuts() -> bool {
+    !crate::shell::compact()
+}
+
+/// A key hint: "Ctrl" "K". Nothing where [`show_shortcuts`] says no.
 pub fn kbd(keys: &str) -> View {
+    if !show_shortcuts() {
+        return view();
+    }
     view().flex_row().gap(px(3.0)).children(keys.split('-').map(|k| {
         let label = match k {
             "ctrl" => "Ctrl".to_owned(),
@@ -298,11 +308,12 @@ pub struct Tile {
     spark: Option<(Vec<f64>, &'static str)>,
     info: Option<SharedString>,
     min_w: f32,
+    open: Option<std::rc::Rc<dyn Fn()>>,
 }
 
 impl Tile {
     pub fn new(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
-        Tile { label: label.into(), value: value.into(), sub: None, tone: None, delta: None, spark: None, info: None, min_w: 170. }
+        Tile { label: label.into(), value: value.into(), sub: None, tone: None, delta: None, spark: None, info: None, min_w: 170., open: None }
     }
 
     /// With an ⓘ that says what it is and how it is computed.
@@ -339,16 +350,24 @@ impl Tile {
         self
     }
 
+    /// The tile leads somewhere: a press on it runs `f`.
+    pub fn open(mut self, f: impl Fn() + 'static) -> Self {
+        self.open = Some(std::rc::Rc::new(f));
+        self
+    }
+
     pub fn render(self) -> View {
         let label = match self.info {
             Some(explain) => eyebrow_info(self.label, explain),
             None => view().child(eyebrow(self.label)),
         };
         let value = text(self.value).text_size(px(ts::FIGURE)).line_height(px(28.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().number_of_lines(1u32);
+        let open = self.open;
         card()
             .flex_1()
             .min_w(px(self.min_w))
             .gap(px(6.0))
+            .when_some(open, |d, f| d.cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent)).on_press(move |_: &PressEvent| f()))
             .child(
                 view().flex_row().justify_between().items_center().gap(px(8.0)).h(px(18.0))
                     .child(label)
@@ -406,8 +425,10 @@ pub fn button(label: &str, icon: Option<&str>, kind: Btn, press: impl Fn() + 'st
 
 /// A segmented control: one option on. `options` are (label, value).
 pub fn segmented<T: Copy + PartialEq + 'static>(options: &[(&str, T)], current: T, on: impl Fn(T) + Clone + 'static) -> View {
-    view().flex_row().child(
-        view().flex_row().p(px(3.0)).gap(px(2.0)).rounded(r(8.0)).border_1().border_color(theme().border)
+    // on the phone layout the options wrap onto more lines rather than run off the screen
+    let compact = crate::shell::compact();
+    view().flex_row().min_w(px(0.0)).flex_shrink(1.0).child(
+        view().flex_row().when(compact, |d| d.flex_wrap().min_w(px(0.0)).flex_shrink(1.0)).p(px(3.0)).gap(px(2.0)).rounded(r(8.0)).border_1().border_color(theme().border)
             .children(options.iter().map(|(label, value)| {
                 let (v, is_on, on) = (*value, *value == current, on.clone());
                 view()

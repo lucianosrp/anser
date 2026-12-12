@@ -37,7 +37,7 @@ pub fn completed_trend(b: &Bundle) -> Vec<&Value> {
 
 /// The page, top to bottom. `go` opens another page; `growth` is the
 /// projection's choice (kept by the app, so it survives a page switch).
-pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal: &crate::store::Calendar, go: impl Fn(Page) + Clone + 'static, growth: Signal<Growth>) -> Vec<AnyElement> {
+pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal: &crate::store::Calendar, go: impl Fn(Page) + Clone + 'static, to_habits: std::rc::Rc<dyn Fn()>, growth: Signal<Growth>) -> Vec<AnyElement> {
     let b = &s.bundle;
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let total = nw("total_hkd");
@@ -89,14 +89,16 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
     // ---------- where it sits ----------
     let owed_tile = super::owed::tile(b, tail(&s_owed, 13)).filter(|_| has_owed);
     let tile_w = if owed_tile.is_some() { 240. } else { 170. };
+    // every tile opens the page its figure comes from
+    let to = |p: Page| { let go = go.clone(); move || go(p) };
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
         .when(has_cash, |d| d.child(Tile::explained("Cash", "All bank and pocket balances, each converted at the current rate. Credit-card balances owed are not deducted.", fmt::money(cash))
-            .sub("banks, all currencies").delta_opt(d1(&s_cash), "1m").spark(tail(&s_cash, 13), "chart-3").min_w(tile_w).render()))
+            .sub("banks, all currencies").delta_opt(d1(&s_cash), "1m").spark(tail(&s_cash, 13), "chart-3").min_w(tile_w).open(to(Page::Banks)).render()))
         .when(has_inv, |d| d.child(Tile::explained("Investments", "Funds and the broker at their latest marks (the broker's valuation, or the fund's NAV). The gain is value minus money put in.", fmt::money(inv))
-            .sub(format!("gain {}", fmt::signed_money(nw("investments_gain_hkd")))).delta_opt(d1(&s_inv), "1m").spark(tail(&s_inv, 13), "chart-2").min_w(tile_w).render()))
+            .sub(format!("gain {}", fmt::signed_money(nw("investments_gain_hkd")))).delta_opt(d1(&s_inv), "1m").spark(tail(&s_inv, 13), "chart-2").min_w(tile_w).open(to(Page::Investments)).render()))
         .when(has_crypto, |d| d.child(Tile::explained("Crypto", "Every exchange and wallet account, at live prices (or the last snapshot when offline).", fmt::money(crypto))
-            .sub("exchanges + cold storage").delta_opt(d1(&s_crypto), "1m").spark(tail(&s_crypto, 13), "chart-4").min_w(tile_w).render()))
-        .when_some(owed_tile, |d, t| d.child(t.min_w(tile_w).render()))
+            .sub("exchanges + cold storage").delta_opt(d1(&s_crypto), "1m").spark(tail(&s_crypto, 13), "chart-4").min_w(tile_w).open(to(Page::Crypto)).render()))
+        .when_some(owed_tile, |d, t| d.child(t.min_w(tile_w).open(to(Page::Banks)).render()))
         .when(has_home, |d| d.child(Tile::explained("Home", "Your home's value as you entered it (Settings › Home) less what is left of the mortgage, from the loan's schedule as of today. Both are in net worth: the home as property, the mortgage as a liability. With no home value set it shows only what you owe.",
                 fmt::signed_money(property + liab))
             .sub(if property > 0. { format!("home {} − mortgage {}", fmt::compact(property), fmt::compact(-liab)) } else { format!("mortgage owed {}", fmt::compact(-liab)) })
@@ -106,15 +108,15 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
     // ---------- what drives decisions ----------
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
         .child(Tile::explained("Runway", "How many months your bank cash alone would last at your average spending of the last 6 completed months, if all income stopped. Investments and crypto are not counted.", format!("{runway:.0} months"))
-            .sub(format!("cash ÷ {}/mo spend ({} mo avg)", fmt::compact(spend), last6.len())).render())
+            .sub(format!("cash ÷ {}/mo spend ({} mo avg)", fmt::compact(spend), last6.len())).open(to(Page::Banks)).render())
         .child(Tile::explained("Savings rate", "(Income − spending) ÷ income over the last 6 completed months. Moves between your own accounts, investing and card-bill payments are neither income nor spending.", format!("{rate:.0}%"))
             .sub(format!("{} in · {} out a month", fmt::compact(income), fmt::compact(spend))).tone(ui::signed_color(rate))
-            .spark(s_rate, "muted-foreground").render())
+            .spark(s_rate, "muted-foreground").open(to(Page::Spending)).render())
         .child(Tile::explained("Cash drag", "What your bank cash would earn each month at today's 3-month US T-bill yield (for example in IB01). It is an opportunity cost, not a fee you pay.", drag.map(|d| format!("{}/mo", fmt::outflow(d))).unwrap_or("—".into()))
             .sub(match b.f64(&["costs", "cash_drag", "pct"]).filter(|p| *p > 0.) { Some(p) => format!("idle cash at {p}% T-bill"), None => "no T-bill yield yet".into() })
-            .tone(if drag.is_some() { ui::money_out() } else { theme().muted_foreground }).render())
+            .tone(if drag.is_some() { ui::money_out() } else { theme().muted_foreground }).open(move || to_habits()).render())
         .child(budgets_tile(s, budgets, go.clone()))
-        .when(caps.has("cashflow"), |d| d.child(next30_tile(&crate::store::next30(s, cal))))
+        .when(caps.has("cashflow"), |d| d.child(next30_tile(&crate::store::next30(s, cal), to(Page::CashFlow))))
         .into_element());
 
     // ---------- the year in review ----------
@@ -127,7 +129,7 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
                 .child(view().flex_1().min_w(px(0.0))
                     .child(ui::title(format!("Your {year} in review")))
                     .child(ui::caption("income, spending, net worth, trips, favourite places and a few fun facts")))
-                .child(ui::kbd("ctrl-y")))
+                .when(ui::show_shortcuts(), |d| d.child(ui::kbd("ctrl-y"))))
             .into_element());
     }
 
@@ -256,13 +258,13 @@ fn budgets_tile(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, go
 }
 
 /// What the Cash flow page expects over the next 30 days.
-fn next30_tile(o: &finance_core::recurring::Outlook) -> View {
+fn next30_tile(o: &finance_core::recurring::Outlook, open: impl Fn() + 'static) -> View {
     let figure = |label: &str, v: f64, c: AdaptiveColor| view().gap(px(2.0))
         .child(ui::caption(SharedString::from(label.to_owned())))
         .child(text(fmt::compact_signed(v)).text_size(px(17.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(c));
     let next = o.next_big.as_ref().map(|p| format!("next big: {} {} on {}", p.label, fmt::money(-p.cash_hkd), p.date.format("%-d %b")))
         .unwrap_or_else(|| "nothing big expected".into());
-    ui::card().flex_1().min_w(px(170.0)).gap(px(6.0))
+    ui::card_interactive(open).flex_1().min_w(px(170.0)).gap(px(6.0))
         .child(view().h(px(18.0)).child(ui::eyebrow_info("Next 30 days", "What the Cash flow page expects from today: recurring charges paid from a bank account, the card bill, salary, and your own entries. Card charges ride on the card bill. Amounts that vary use recent medians.")))
         .child(view().flex_row().flex_wrap().gap(px(sp::L))
             .child(figure("out", -o.out_hkd.abs(), ui::money_out()))
@@ -300,7 +302,7 @@ fn latest(s: &Store, go: impl Fn(Page) + 'static) -> View {
             .child(view().flex_row().items_center().gap(px(6.0)).cursor(Cursor::Pointer)
                 .on_press(move |_: &PressEvent| go(Page::Transactions))
                 .child(ui::caption("all of it in Transactions"))
-                .child(ui::kbd("ctrl-5"))))
+                .when(ui::show_shortcuts(), |d| d.child(ui::kbd("ctrl-5")))))
         .child(list)
 }
 
