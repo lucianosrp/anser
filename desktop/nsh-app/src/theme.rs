@@ -362,6 +362,13 @@ pub fn hex_ok(s: &str) -> bool {
 }
 
 /// The desktop theme's accent (Omarchy's or matugen's primary), if one is found.
+/// The desktop theme's background, card and accent, for its Settings tile.
+pub fn desktop_preview(cfg: &Config, dark: bool) -> Option<[String; 3]> {
+    let r = desktop(cfg, dark)?;
+    let get = |k: &str| r.iter().find(|(n, _)| *n == k).map(|(_, v)| v[..7.min(v.len())].to_string());
+    Some([get("background")?, get("card").or_else(|| get("background"))?, get("primary")?])
+}
+
 pub fn desktop_accent(cfg: &Config, dark: bool) -> Option<String> {
     desktop(cfg, dark)?.into_iter().find(|(r, _)| *r == "primary").map(|(_, c)| c[..7.min(c.len())].to_string())
 }

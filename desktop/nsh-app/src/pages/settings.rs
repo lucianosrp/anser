@@ -281,23 +281,48 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
         .child(choice("System", system, look("mode", "system".into())))
         .when(system, |d| d.child(ui::caption(format!("follows the system: now {}", if dark { "dark" } else { "light" }))));
 
-    // palettes: a mini card each, in the current mode
+    // palettes: a mini card each, in the current mode, then the desktop's
+    // (accent "matugen" in theme.toml: the desktop paints every color, so no
+    // palette is on, and picking one hands the colors back to it)
+    let whole_desktop = cfg.accent == "matugen";
+    let desktop = crate::theme::desktop_accent(&cfg, dark);
     let palettes = view().flex_row().flex_wrap().gap(px(8.0)).children(crate::theme::PALETTES.iter().map(|&(id, label)| {
         let [bg, card, accent, chart] = crate::theme::preview(id, dark);
-        let on = cfg.palette == id;
+        let on = cfg.palette == id && !whole_desktop;
         let sw = view().flex_row().h(px(26.0)).w(px(64.0)).rounded(ui::r(6.0)).overflow_hidden().border_1().border_color(theme().border)
             .bg(ui::hex_color(&bg)).p(px(4.0)).gap(px(3.0))
             .child(view().flex_1().h_full().rounded(ui::r(3.0)).bg(ui::hex_color(&card)))
             .child(view().w(px(8.0)).h_full().rounded(ui::r(3.0)).bg(ui::hex_color(&accent)))
             .child(view().w(px(8.0)).h_full().rounded(ui::r(3.0)).bg(ui::hex_color(&chart)));
-        let press = look("palette", id.into());
+        let (pick, own) = (look("palette", id.into()), look("accent", "warm".into()));
+        let press = move || {
+            if whole_desktop {
+                own();
+            }
+            pick();
+        };
         view().gap(px(4.0)).p(px(5.0)).rounded(ui::r(8.0)).border_1()
             .border_color(if on { theme().primary } else { theme().primary.opacity(0.0) })
             .cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent)).on_press(move |_: &PressEvent| press())
             .child(sw)
             .child(ui::caption(label).text_center().text_color(if on { theme().foreground } else { theme().muted_foreground }))
     }));
+    // the desktop's own: its background, its accent
+    let palettes = palettes.when_some(crate::theme::desktop_preview(&cfg, dark), |d, [bg, card, c]| {
+        let press = look("accent", "matugen".into());
+        let sw = view().flex_row().h(px(26.0)).w(px(64.0)).rounded(ui::r(6.0)).overflow_hidden().border_1().border_color(theme().border)
+            .bg(ui::hex_color(&bg)).p(px(4.0)).gap(px(3.0))
+            .child(view().flex_1().h_full().rounded(ui::r(3.0)).bg(ui::hex_color(&card)))
+            .child(view().w(px(8.0)).h_full().rounded(ui::r(3.0)).bg(ui::hex_color(&c)))
+            .child(view().w(px(8.0)).h_full().rounded(ui::r(3.0)).bg(ui::hex_color(&c).opacity(0.5)));
+        d.child(view().gap(px(4.0)).p(px(5.0)).rounded(ui::r(8.0)).border_1()
+            .border_color(if whole_desktop { theme().primary } else { theme().primary.opacity(0.0) })
+            .cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent)).on_press(move |_: &PressEvent| press())
+            .child(sw)
+            .child(ui::caption("Desktop").text_center().text_color(if whole_desktop { theme().foreground } else { theme().muted_foreground })))
+    });
     let palette_note = match cfg.palette.as_str() {
+        _ if whole_desktop => Some("Every color comes from your desktop theme. Pick a palette to use its colors instead."),
         "glass" => Some("Glass's see-through window isn't in this app yet: its colors are."),
         "terminal" => Some("The terminal look's font and brackets take a restart to switch fully."),
         _ => None,
@@ -315,9 +340,7 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
             }
         }
     };
-    let desktop = crate::theme::desktop_accent(&cfg, dark);
     let swatches = view().flex_row().items_center().gap(px(8.0))
-        .when_some(desktop, |d, c| d.child(swatch(&c, accent == "matugen-accent", look("accent", "matugen-accent".into()))))
         .children(SWATCHES.iter().map(|hex| {
             let h = hooks.clone();
             swatch(hex, accent.eq_ignore_ascii_case(hex), move || {
@@ -328,7 +351,7 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
     let accents = view().gap(px(8.0))
         .child(view().flex_row().flex_wrap().gap(px(8.0))
             .child(choice("Theme's own", accent == "warm", look("accent", "warm".into())))
-            .child(choice("Desktop theme", accent == "matugen", look("accent", "matugen".into())))
+            .when(desktop.is_some(), |d| d.child(choice("Desktop accent", accent == "matugen-accent", look("accent", "matugen-accent".into()))))
             .child(choice("Custom", custom, apply_hex.clone())))
         .child(view().flex_row().flex_wrap().items_center().gap(px(8.0))
             .child(view().w(px(130.0)).child(field(set.accent, "#rrggbb", apply_hex.clone())))
