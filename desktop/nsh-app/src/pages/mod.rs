@@ -3,6 +3,7 @@
 //! page the server has nothing for. Pages are ported one at a time; the rest
 //! say so ([`Page::ported`]).
 
+pub mod assistants;
 pub mod banks;
 pub mod budgets;
 pub mod categories;
