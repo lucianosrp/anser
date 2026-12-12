@@ -143,7 +143,7 @@ palette, the unlock screen for a passphrase-encrypted copy (set
 `FINANCE_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
 collapsed sidebar, the accounts menu, "Saved" filters and glass's
 transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
-of the crates' version (0.8.1).
+of the crates' version (0.9.0).
 
 ## How it is built
 

@@ -422,7 +422,7 @@ fn command_box(doc: Doc, cmd: &str) -> View {
         .child(view().px(px(8.0)).py(px(3.0)).rounded(ui::r(5.0)).border_1().border_color(theme().border).bg(theme().muted)
             .child(text(cmd.to_string()).text_size(px(ts::CAPTION)).font_family("monospace")))
         .child(ui::button(if copied { "Copied" } else { "Copy" }, None, Btn::Ghost, move || {
-            let _ = set_clipboard(c.clone());
+            let _ = set_clipboard_text(c.clone());
             doc.copied.set(Some(c.clone()));
         }))
 }
