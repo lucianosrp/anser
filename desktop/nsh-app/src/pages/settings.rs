@@ -2,7 +2,7 @@
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
 //! replica syncs from (saved, tested) and the local copy; Data sources is
-//! pages::sources; Supported sources is pages::supported; Home is pages::home_setup;
+//! pages::sources (with the Downloads watcher's card, pages::downloads); Supported sources is pages::supported; Home is pages::home_setup;
 //! Assistants is pages::assistants (MCP keys); Account (profile and picture,
 //! this device's pairing and sign-out, your other devices, deleting your
 //! account) is pages::account.
@@ -138,6 +138,7 @@ pub struct Hooks {
     pub doctor: Rc<dyn Fn()>,
     pub upload: Rc<dyn Fn()>,
     pub store: Rc<crate::store::Store>,
+    pub dl: super::downloads::Dl,
     pub(crate) sync: Signal<Sync>,
 }
 
@@ -215,7 +216,10 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
         Tab::Account => super::account::render(set.acct, hooks.sync_now.clone()),
-        Tab::Data => super::sources::render(set.src, hooks.sync_now.clone()),
+        Tab::Data => view().gap(px(sp::M))
+            .child(super::sources::render(set.src, hooks.sync_now.clone()))
+            .child(ui::section("Downloads", "new bank exports, suggested"))
+            .child(hooks.dl.settings_card()),
         Tab::Supported => super::supported::render(set.src, set.open, &caps, super::supported::Go {
             set_up: Rc::new(move |k| {
                 set.tab.set(Tab::Data);

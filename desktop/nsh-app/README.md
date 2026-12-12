@@ -154,16 +154,20 @@ Build under the shared lock like every build here:
   skipping what the server already holds) and a drop that saved anything
   syncs. A failed file has "Try again", any finished row a remove button;
   "Paste a message" (HSBC FlexInvest, only with an HSBC source) and the list
-  of what the server ingested last. *Map columns…* for an unknown CSV or
-  spreadsheet is still the GPUI app's, as are the Downloads banner's held
-  files. The demo reads files but refuses to send them.
+  of what the server ingested last. *Map columns…* on an unknown CSV or
+  spreadsheet opens a sheet (columns, date pattern, numbers, sign, live
+  preview) that saves a format file, sends it to the server and reads the
+  file again; "Which banks are supported?" opens Settings > Supported
+  sources. The Downloads banner (bottom right, any page) offers *Import
+  all*, *Review* (files parsed and held on Upload: *Upload N files* or
+  *Skip*) and *Dismiss*. The demo reads files but refuses to send them.
 - **Settings:** General (mode, palette with a preview per palette, accent:
   the theme's, the desktop's or a hex, zoom, the desktop theme it follows,
   logos; applied live and saved to theme.toml) and the keys; Sync & storage
   (the server URL, saved and tested, and the local copy, with Sync now);
   Data sources (each API key's state, an Add/Edit form with the steps,
-  Test, Save and Remove, and each bank or card account's country; the
-  Downloads card is left out); Supported sources (each source's steps, a
+  Test, Save and Remove, and each bank or card account's country; and
+  the Downloads card: opt-in, folder, days, scan now); Supported sources (each source's steps, a
   tick for what you have, Set up opening its Data sources form; the same
   catalog fetch as Data sources); Home (rent, mortgage or none: lease,
   loan, overpayments, rate changes, one-off costs, suggestions from the

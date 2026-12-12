@@ -29,15 +29,21 @@
 //!   upload is refused, as in the GPUI demo
 //! * the page keeps its files across page switches
 //!
-//! Left out: *Map columns…* for an unknown CSV or spreadsheet (the mapper is
-//! still the GPUI app's; the row says so), the Downloads banner's held
-//! batches (the banner isn't in this app), and the "Which banks are
-//! supported?" link (that list is a Settings tab not ported yet).
+//! * an unknown CSV or spreadsheet's row has *Map columns…*: [`mapper`], a
+//!   sheet that writes a format file, sends it to the server and reads the
+//!   file again as a known source (the GPUI page dropped its own "saved"
+//!   note by clearing it; here it stays)
+//! * *Review* on the Downloads banner ([`crate::pages::downloads`]) queues
+//!   files *held*: parsed, with an *Upload N files* button and a *Skip* per
+//!   file; *Import all* queues them like a drop
+//! * *Which banks are supported?* opens Settings > Supported sources
+//!   ([`Hooks::supported`])
 //!
 //! Dev aids: `FINANCE_DESKTOP_UPLOAD=path1:path2` enqueues files at start,
 //! `FINANCE_DESKTOP_UPLOAD_STEP_MS` slows each stage down for a mid-flow
 //! screenshot.
 
+pub mod mapper;
 pub mod model;
 
 use std::cell::{Cell, RefCell};
@@ -69,6 +75,8 @@ const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "�
 pub struct Hooks {
     /// a drop saved something on the server: sync, so every page sees it
     pub saved: Rc<dyn Fn()>,
+    /// "Which banks are supported?": Settings, on its Supported sources tab
+    pub supported: Rc<dyn Fn()>,
 }
 
 /// The queue (never equal: every change redraws).
@@ -76,6 +84,17 @@ pub struct Hooks {
 struct Rows(Queue);
 
 impl PartialEq for Rows {
+    fn eq(&self, _: &Self) -> bool {
+        false
+    }
+}
+
+/// The drops that wait for the user's go (the Downloads banner's *Review*;
+/// never equal: every change redraws).
+#[derive(Clone, Default)]
+struct Held(Vec<Rc<Flow>>);
+
+impl PartialEq for Held {
     fn eq(&self, _: &Self) -> bool {
         false
     }
@@ -91,6 +110,9 @@ pub struct Up {
     paste_date: Signal<String>,
     /// files are being dragged over the window
     pub over: Signal<bool>,
+    held: Signal<Held>,
+    /// the column mapper's sheet
+    map: mapper::Map,
     /// the spinner's frame
     spin: Signal<usize>,
     ticking: Signal<bool>,
@@ -103,6 +125,8 @@ struct Flow {
     pending: Cell<usize>,
     ready: RefCell<VecDeque<usize>>,
     sending: Cell<bool>,
+    /// parsed files wait for [`Up::release`] instead of uploading
+    hold: Cell<bool>,
     known: RefCell<Option<BTreeSet<String>>>,
     saved: Cell<usize>,
     scratch: Arc<Scratch>,
@@ -118,6 +142,8 @@ impl Up {
             paste: signal(String::new()),
             paste_date: signal(chrono::Local::now().format("%Y-%m-%d").to_string()),
             over: signal(false),
+            held: signal(Held::default()),
+            map: mapper::Map::new(),
             spin: signal(0),
             ticking: signal(false),
         };
@@ -134,6 +160,16 @@ impl Up {
     /// Queue dropped or picked files (a folder stands for its files) and
     /// start on them.
     pub fn add(self, paths: Vec<PathBuf>, hooks: Hooks) {
+        self.queue(paths, hooks, false);
+    }
+
+    /// Queue files that wait, parsed, for the user's *Upload* (the
+    /// Downloads banner's *Review*).
+    pub fn add_held(self, paths: Vec<PathBuf>, hooks: Hooks) {
+        self.queue(paths, hooks, true);
+    }
+
+    fn queue(self, paths: Vec<PathBuf>, hooks: Hooks, hold: bool) {
         self.note.set(None);
         let mut ids = Vec::new();
         self.rows.update(|r| ids = r.0.enqueue(&paths));
@@ -147,12 +183,16 @@ impl Up {
             todo: RefCell::new(ids.iter().copied().collect()),
             ready: RefCell::new(VecDeque::new()),
             sending: Cell::new(false),
+            hold: Cell::new(hold),
             known: RefCell::new(None),
             saved: Cell::new(0),
             scratch: Arc::new(Mutex::new(None)),
             demo,
             hooks,
         });
+        if hold {
+            self.held.update(|h| h.0.push(flow.clone()));
+        }
         for _ in 0..model::parallel().min(ids.len()) {
             let flow = flow.clone();
             ui::task(async move { self.worker(flow).await });
@@ -176,14 +216,19 @@ impl Up {
                 Err(e) => (None, Stage::Error(format!("{e:?}"))),
             };
             let parsed = matches!(stage, Stage::Parsed(_));
+            // ready before the row shows as parsed: a held row must draw as held
+            if parsed {
+                flow.ready.borrow_mut().push_back(id);
+            }
             self.rows.update(|r| {
                 r.0.set_md5(id, md5);
                 r.0.set(id, stage);
             });
             flow.pending.set(flow.pending.get() - 1);
             if parsed {
-                flow.ready.borrow_mut().push_back(id);
-                self.kick_sender(flow.clone());
+                if !flow.hold.get() {
+                    self.kick_sender(flow.clone());
+                }
             }
         }
         self.finish(&flow);
@@ -255,7 +300,8 @@ impl Up {
         }
         self.ticking.set(true);
         ui::task(async move {
-            while self.rows.with_untracked(|r| r.0.summary().busy > 0) {
+            // a held file waits for the user, not for a spinner
+            while self.rows.with_untracked(|r| r.0.rows.iter().any(|f| matches!(f.stage, Stage::Queued | Stage::Parsing | Stage::Uploading(_)))) {
                 timer(Duration::from_millis(90)).await;
                 self.spin.update(|n| *n = (*n + 1) % SPINNER.len());
             }
@@ -286,6 +332,66 @@ impl Up {
         }
     }
 
+    /// The held drops with files parsed and waiting: (drop, how many).
+    fn held_ready(self) -> Vec<(Rc<Flow>, usize)> {
+        let flows = self.held.with(|h| h.0.clone());
+        self.rows.with(|r| {
+            flows.into_iter().filter(|f| f.hold.get()).filter_map(|f| {
+                let n = f.ready.borrow().iter().filter(|id| matches!(r.0.get(**id), Some(FileRow { stage: Stage::Parsed(_), .. }))).count();
+                (n > 0).then_some((f, n))
+            }).collect()
+        })
+    }
+
+    /// Is row `id` parsed and held for the user's go?
+    fn is_held(self, id: usize) -> bool {
+        self.held.with(|h| h.0.iter().any(|f| f.hold.get() && f.ready.borrow().contains(&id)))
+    }
+
+    /// *Upload N files*: send a held drop.
+    fn release(self, flow: Rc<Flow>) {
+        flow.hold.set(false);
+        self.held.update(|h| h.0.retain(|f| !Rc::ptr_eq(f, &flow)));
+        self.kick_sender(flow);
+    }
+
+    /// *Map columns…* on an unknown file: open the sheet.
+    fn open_map(self, id: usize) {
+        if let Some((path, name)) = self.rows.with_untracked(|r| r.0.get(id).map(|r| (r.path.clone(), r.name.clone()))) {
+            self.map.begin(id, path, name);
+        }
+    }
+
+    /// A format was saved for a row's file: send it to the server (its
+    /// ingest needs it), and read the file again, now as a known source.
+    fn mapped(self, saved: mapper::Saved, hooks: Hooks) {
+        let mapper::Saved { id, path, def } = saved;
+        self.rows.update(|r| r.0.remove(id));
+        self.add(vec![path], hooks);
+        let demo = store::demo();
+        if demo {
+            self.note.set(Some(format!("Saved the {} format here. The demo has no server to send it to.", def.label)));
+            return;
+        }
+        self.note.set(Some(format!("Saved the {} format; sending it to the server…", def.label)));
+        let server = model::server(false);
+        ui::task(async move {
+            let label = def.label.clone();
+            let sent = blocking(move || crate::formats::push(&def.id, &server).map_err(|e| format!("{e:#}"))).await;
+            let why = match sent {
+                Ok(Ok(())) => {
+                    self.note.set(Some(format!("The {label} format is on the server too: its ingest reads these files now.")));
+                    return;
+                }
+                Ok(Err(e)) => e,
+                Err(e) => format!("{e:?}"),
+            };
+            self.note.set(Some(format!(
+                "The {label} format is saved here, but the server didn't take it ({why}). Its files upload, and are read once it has the format."
+            )));
+        });
+    }
+
     /// Put a failed file back in line.
     fn retry(self, id: usize, hooks: Hooks) {
         let Some(path) = self.rows.with_untracked(|r| r.0.get(id).map(|r| r.path.clone())) else { return };
@@ -302,7 +408,7 @@ impl Default for Up {
 
 /// Point the engine at the format definitions, and (once, in the
 /// background) fetch the server's own, so files they read preview here.
-fn prepare_formats(demo: bool) {
+pub fn prepare_formats(demo: bool) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         finance_engine::sources::format::set_dirs(if demo {
@@ -348,8 +454,13 @@ pub fn render(s: &Store, up: Up, hooks: Hooks) -> Vec<AnyElement> {
     out.push(dynamic(move || {
         up.note.get().map(|n| vec![text(n).text_size(px(ts::CAPTION)).text_color(ui::tok("warning")).into_element()]).unwrap_or_default()
     }).into_element());
+    let files_hooks = hooks.clone();
     out.push(dynamic(move || {
-        if up.rows.with(|r| r.0.rows.is_empty()) { vec![] } else { vec![files_card(up, hooks.clone()).into_element()] }
+        if up.rows.with(|r| r.0.rows.is_empty()) { vec![] } else { vec![files_card(up, files_hooks.clone()).into_element()] }
+    }).into_element());
+    out.push(mapper::render(up.map, {
+        let hooks = hooks.clone();
+        Rc::new(move |saved| up.mapped(saved, hooks.clone()))
     }).into_element());
     out.push(ui::section("Ingested on the server", "newest first, as of the last sync").into_element());
     out.push(history_card(&finance_core::upload::replica_history(&model::replica(demo), HISTORY)).into_element());
@@ -385,6 +496,7 @@ fn drop_zone(up: Up, server: &str, hint: String, hooks: Hooks) -> View {
         .child(view().flex_row().flex_wrap().items_center().justify_center().gap(px(sp::M))
             .child(ui::button("Choose files…", Some("folder"), Btn::Primary, move || up.choose(hooks2.clone())))
             .child(ui::caption("or drop them anywhere in the window")))
+        .child(ui::button("Which banks are supported?", None, Btn::Ghost, move || (hooks.supported)()))
         .child(view().max_w(px(520.0)).child(ui::caption(if store::demo() { "Demo: files are read here, nothing is sent".to_owned() } else { format!("Uploads to {server}") }).opacity(0.8)))
 }
 
@@ -434,7 +546,7 @@ fn status(row: &FileRow, up: Up) -> View {
 }
 
 /// What the file is (line 1) and what happened to it (line 2, colored).
-fn lines(row: &FileRow) -> (String, Option<(String, AdaptiveColor)>) {
+fn lines(row: &FileRow, held: bool) -> (String, Option<(String, AdaptiveColor)>) {
     let muted = theme().muted_foreground;
     let what = match row.stage.preview() {
         Some(p) => {
@@ -448,10 +560,11 @@ fn lines(row: &FileRow) -> (String, Option<(String, AdaptiveColor)>) {
         Stage::Queued => Some(("waiting for a free core".into(), muted)),
         Stage::Parsing => Some(("reading and checking against the local replica…".into(), muted)),
         Stage::Parsed(p) if p.new == 0 => Some(("nothing new: every row is already known".into(), muted)),
+        Stage::Parsed(_) if held => Some(("held for you: press Upload to send it, or Skip".into(), muted)),
         Stage::Parsed(_) => Some(("waiting to upload".into(), muted)),
         Stage::Uploading(_) => Some(("sending to the server…".into(), muted)),
         Stage::Unsupported(why) => Some((why.clone(), ui::tok("warning"))),
-        Stage::Unmatched(why) => Some((format!("{why}. Map them in Anser (the GPUI app): once saved, it reads like any other."), ui::tok("warning"))),
+        Stage::Unmatched(why) => Some((format!("{why}. Once mapped and saved, it reads like any other."), ui::tok("warning"))),
         Stage::Error(e) => Some((e.clone(), ui::money_out())),
         Stage::Done(_, Sent::Saved(name)) if *name == finance_core::upload::upload_name(&row.name) => {
             Some(("saved on the server; the sync brings its rows here".into(), ui::money_in()))
@@ -467,13 +580,15 @@ fn lines(row: &FileRow) -> (String, Option<(String, AdaptiveColor)>) {
 fn file_row(row: &FileRow, up: Up, hooks: Hooks, last: bool) -> View {
     let id = row.id;
     let retry = !store::demo() && matches!(row.stage, Stage::Error(_) | Stage::Done(_, Sent::Failed(_)));
+    let held = up.is_held(id);
     let removable = !row.stage.busy();
+    let unmatched = matches!(row.stage, Stage::Unmatched(_));
     let mark = match row.stage.preview() {
         Some(p) => logo::tile(logo::for_source(&p.source), 30.0),
         None => view().w(px(30.0)).h(px(30.0)).flex_shrink_0().rounded(ui::r(8.0)).bg(theme().muted).items_center().justify_center()
             .child(crate::icon::icon("scroll-text", 16.0).text_color(theme().muted_foreground)),
     };
-    let (what, result) = lines(row);
+    let (what, result) = lines(row, held);
     let counts = row.stage.preview().map(|p| {
         view().flex_row().items_center().gap(px(6.0))
             .when(p.rows == 0, |d| d.child(ui::tag("no rows")))
@@ -492,6 +607,8 @@ fn file_row(row: &FileRow, up: Up, hooks: Hooks, last: bool) -> View {
             .when_some(result, |d, (t, c)| d.child(text(t).text_size(px(ts::CAPTION)).text_color(c))))
         .child(view().flex_row().flex_shrink_0().items_center().gap(px(6.0))
             .children(counts)
+            .when(unmatched, |d| d.child(ui::button("Map columns…", None, Btn::Primary, move || up.open_map(id))))
+            .when(held, |d| d.child(ui::button("Skip", None, Btn::Ghost, move || up.rows.update(|r| r.0.remove(id)))))
             .when(retry, |d| d.child(ui::button("Try again", Some("rotate-cw"), Btn::Outline, move || up.retry(id, hooks.clone()))))
             .child(status(row, up))
             .when(removable, |d| d.child(
@@ -526,6 +643,9 @@ fn files_card(up: Up, hooks: Hooks) -> View {
                 .when(s.busy > 0, |d| d.child(ui::dot(theme().primary, 7.0)))
                 .child(ui::title("This session"))
                 .child(ui::caption(bits.join(" · ")).tabular_nums()))
+            .children(up.held_ready().into_iter().map(|(flow, n)| {
+                ui::button(&format!("Upload {}", plural(n, "file")), Some("arrow-up"), Btn::Primary, move || up.release(flow.clone()))
+            }))
             .when(s.busy < s.files, |d| d.child(ui::button("Clear finished", None, Btn::Ghost, move || up.rows.update(|r| r.0.clear_finished())))))
         .children(rows.iter().enumerate().map(|(i, r)| file_row(r, up, hooks.clone(), i + 1 == n)))
 }

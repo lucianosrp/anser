@@ -14,9 +14,8 @@
 //! "new" is exactly what ingest on the server would add. Nothing here writes
 //! to the replica.
 //!
-//! Where the GPUI app's model (desktop/app/src/upload.rs) differs: no held
-//! batches (they belong to the Downloads banner, which this app doesn't
-//! have), the replica and the server are picked in one place so the demo can
+//! Where the GPUI app's model (desktop/app/src/upload.rs) differs: no batch
+//! numbers (a drop's held state lives in the page's flow), the replica and the server are picked in one place so the demo can
 //! never reach a real one ([`replica`], [`server`]), and a dropped
 //! `file:` URL is decoded here ([`path_of_uri`]).
 
@@ -72,7 +71,7 @@ pub enum Stage {
     Parsed(Preview),
     Unsupported(String),
     /// a CSV or spreadsheet no source or format reads: the column mapper
-    /// (still the GPUI app's) can describe it
+    /// can describe it
     Unmatched(String),
     Error(String),
     Uploading(Preview),

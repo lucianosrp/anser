@@ -14,6 +14,8 @@
 pub mod category;
 pub mod charts;
 pub mod filterbar;
+#[path = "../../app/src/downloads.rs"]
+pub mod downloads;
 #[path = "../../app/src/formats.rs"]
 pub mod formats;
 pub mod fmt;
@@ -75,6 +77,7 @@ struct Ui {
     sync: Signal<Sync>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
+    dl: pages::downloads::Dl,
     /// bumps when the look changes in Settings (every page redraws)
     look: Signal<u32>,
 }
@@ -125,7 +128,14 @@ impl Ui {
 
     /// What the Upload page asks of the app.
     fn upload_hooks(self) -> pages::upload::Hooks {
-        pages::upload::Hooks { saved: std::rc::Rc::new(move || self.sync_now()) }
+        pages::upload::Hooks {
+            saved: std::rc::Rc::new(move || self.sync_now()),
+            // Which banks are supported?: Settings, on that tab
+            supported: std::rc::Rc::new(move || {
+                self.set.tab.set(pages::settings::Tab::Supported);
+                self.go(Page::Settings);
+            }),
+        }
     }
 
     fn toggle_private(self) {
@@ -223,10 +233,12 @@ pub fn App() -> impl IntoElement {
         sync: signal(Sync::Idle),
         doc: pages::doctor::Doc::new(),
         set: pages::settings::Set::new(),
+        dl: pages::downloads::Dl::new(),
         look: signal(0),
     };
     keys(ui);
     load(ui);
+    ui.dl.start();
     app_window()
         .id("main")
         .title("Anser")
@@ -246,6 +258,17 @@ pub fn App() -> impl IntoElement {
                     .child(sidebar(ui))
                     .child(main(ui))
                     .child(pages::upload::drag_overlay(ui.up.over))
+                    // last, so it paints over the page
+                    .child(ui.dl.banner(
+                        std::rc::Rc::new(move |paths| {
+                            ui.go(Page::Upload);
+                            ui.up.add(paths, ui.upload_hooks());
+                        }),
+                        std::rc::Rc::new(move |paths| {
+                            ui.go(Page::Upload);
+                            ui.up.add_held(paths, ui.upload_hooks());
+                        }),
+                    ))
                     // files dropped anywhere: the Upload page takes them
                     .on_file_drag_enter(move |_: &FileDragEvent| ui.up.over.set(true))
                     .on_file_drag_leave(move || ui.up.over.set(false))
@@ -535,6 +558,7 @@ fn main(ui: Ui) -> View {
                     doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
                     store: s.clone(),
+                    dl: ui.dl,
                     sync: ui.sync,
                 }, ui.dark.get_untracked(), s.bundle.generated_at(), finance_core::capabilities::Capabilities::of(&s.bundle)),
                 Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
