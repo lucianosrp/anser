@@ -23,6 +23,7 @@ pub mod spending_home;
 pub mod subscriptions;
 pub mod transactions;
 pub mod travel;
+pub mod supported;
 pub mod upload;
 
 use finance_core::capabilities::Capabilities;

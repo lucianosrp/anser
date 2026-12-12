@@ -40,6 +40,7 @@ const ICONS: &[(&str, &str)] = &[
     ("chevron-down", include_str!("../assets/icons/chevron-down.svg")),
     ("chevron-left", include_str!("../assets/icons/chevron-left.svg")),
     ("chevron-right", include_str!("../assets/icons/chevron-right.svg")),
+    ("external-link", include_str!("../assets/icons/external-link.svg")),
     ("chevrons-up-down", include_str!("../assets/icons/chevrons-up-down.svg")),
     ("circle-dashed", include_str!("../assets/icons/circle-dashed.svg")),
     ("clapperboard", include_str!("../assets/icons/clapperboard.svg")),

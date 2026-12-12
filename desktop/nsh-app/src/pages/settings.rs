@@ -2,7 +2,7 @@
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
 //! replica syncs from (saved, tested) and the local copy; Data sources is
-//! pages::sources. The other tabs are still the GPUI app's.
+//! pages::sources; Supported sources is pages::supported. The other tabs are still the GPUI app's.
 
 use std::rc::Rc;
 
@@ -67,6 +67,8 @@ pub struct Set {
     conn: Signal<Conn>,
     note: Signal<Option<String>>,
     src: super::sources::Src,
+    /// Supported sources' open cards
+    open: Signal<Vec<String>>,
 }
 
 impl Set {
@@ -79,6 +81,7 @@ impl Set {
             conn: signal(Conn::Idle),
             note: signal(None),
             src: super::sources::Src::new(),
+            open: signal(Vec::new()),
         }
     }
 
@@ -124,6 +127,7 @@ pub struct Hooks {
     pub zoom: Rc<dyn Fn(f32)>,
     pub sync_now: Rc<dyn Fn()>,
     pub doctor: Rc<dyn Fn()>,
+    pub upload: Rc<dyn Fn()>,
     pub(crate) sync: Signal<Sync>,
 }
 
@@ -187,7 +191,8 @@ fn swatch(color: &str, on: bool, press: impl Fn() + 'static) -> View {
         .cursor(Cursor::Pointer).on_press(move |_: &PressEvent| press())
 }
 
-pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, version: Option<String>) -> Vec<AnyElement> {
+pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: finance_core::capabilities::Capabilities) -> Vec<AnyElement> {
+    let version = caps.server_version().map(String::from);
     let hooks = Rc::new(hooks);
     let bar = dynamic(move || {
         let opts: Vec<(&str, Tab)> = Tab::ALL.iter().map(|t| (t.label(), *t)).collect();
@@ -196,6 +201,13 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, version: 
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
         Tab::Data => super::sources::render(set.src, hooks.sync_now.clone()),
+        Tab::Supported => super::supported::render(set.src, set.open, &caps, super::supported::Go {
+            set_up: Rc::new(move |k| {
+                set.tab.set(Tab::Data);
+                set.src.set_up(&k);
+            }),
+            upload: hooks.upload.clone(),
+        }),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
         t => ui::card().gap(px(4.0)).child(ui::title(format!("{} isn't in this app yet", t.label())))
             .child(ui::caption_wrap("It's still in the GPUI app's Settings.")),

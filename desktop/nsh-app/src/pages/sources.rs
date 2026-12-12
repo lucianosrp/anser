@@ -73,6 +73,25 @@ impl Src {
         });
     }
 
+    /// The catalog, loading it on first use (Supported sources shares it).
+    pub fn catalog(self) -> Option<Value> {
+        if !self.loaded.get_untracked() {
+            self.refresh();
+        }
+        self.catalog.with(|c| c.0.clone())
+    }
+
+    pub fn load_error(self) -> Option<String> {
+        self.load_error.get()
+    }
+
+    /// Open `key`'s form (Supported sources' Set up).
+    pub fn set_up(self, key: &str) {
+        if let Some(e) = self.entries().into_iter().find(|e| e["key"] == json!(key)) {
+            self.edit(&e);
+        }
+    }
+
     fn entries(self) -> Vec<Value> {
         self.catalog.with(|c| c.0.as_ref().and_then(|c| c.get("api")).and_then(Value::as_array).cloned().unwrap_or_default())
     }

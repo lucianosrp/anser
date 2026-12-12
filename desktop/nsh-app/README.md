@@ -161,9 +161,11 @@ Build under the shared lock like every build here:
   logos; applied live and saved to theme.toml) and the keys; Sync & storage
   (the server URL, saved and tested, and the local copy, with Sync now);
   Data sources (each API key's state, an Add/Edit form with the steps,
-  Test, Save and Remove, and each bank or card account's country). The
-  Downloads card is left out. Account, Supported sources, Home and
-  Assistants are still the GPUI app's.
+  Test, Save and Remove, and each bank or card account's country; the
+  Downloads card is left out); Supported sources (each source's steps, a
+  tick for what you have, Set up opening its Data sources form; the same
+  catalog fetch as Data sources). Account, Home and Assistants are still
+  the GPUI app's.
 
 Every page of the GPUI app is here; only the Settings tabs above remain.
 

@@ -522,9 +522,9 @@ fn main(ui: Ui) -> View {
                     zoom: std::rc::Rc::new(move |z| ui.set_zoom(z)),
                     sync_now: std::rc::Rc::new(move || ui.sync_now()),
                     doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
+                    upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
                     sync: ui.sync,
-                }, ui.dark.get_untracked(), s.bundle.generated_at(),
-                    finance_core::capabilities::Capabilities::of(&s.bundle).server_version().map(String::from)),
+                }, ui.dark.get_untracked(), s.bundle.generated_at(), finance_core::capabilities::Capabilities::of(&s.bundle)),
                 Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
                     sync: std::rc::Rc::new(move || ui.sync_now()),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
