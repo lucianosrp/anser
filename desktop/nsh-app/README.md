@@ -6,14 +6,16 @@ AppKit on macOS, Win32 on Windows, real HTML on the web) one page at a time.
 The GPUI app keeps shipping until this one has every page; then the `anser`
 binary switches over.
 
-It reads the same data as the GPUI app: the local replica that app syncs
+It reads the same data as the GPUI app: the local replica
 (`finance_core::cache`), with the same `finance-core` logic, and the same
-`theme.toml`, `budgets.toml` and `calendar.toml`.
+`theme.toml`, `budgets.toml` and `calendar.toml`. It syncs that replica
+itself (Ctrl+R or the status pill; on start when the copy is over an hour
+old).
 
 ```sh
 cd desktop/nsh-app
 cargo build --release                 # its own workspace: NSH stays out of desktop/'s lockfile
-../target/release/anser-nsh           # your local copy (sync it in the GPUI app)
+../target/release/anser-nsh           # your local copy
 ../target/release/anser-nsh --demo    # the demo household, made-up data
 cargo test --release
 ```
@@ -124,12 +126,19 @@ Build under the shared lock like every build here:
   or an exchange is called out (its transfers count twice until the
   statement is uploaded). A press opens a source's span, gaps and lag under
   its row (the GPUI page kept them in a tooltip).
+- **Doctor:** the server (reachable, version, pairing), the tailnet, the
+  replica, the sources, phone access with its QR code, the web app, the
+  theme, the logos and the config files, each filling in as it lands, with
+  the same one-press fixes (sync, server setup, a local server, pairing,
+  installing the web app) and system commands to copy. The launcher and GPU
+  rows are left out: the launcher belongs to the real app, and the GPU row
+  is about GPUI's renderer.
 
 Every other page says it isn't here yet.
 
 ## Not yet
 
-Sync (this app reads the copy the GPUI app keeps current), the search
+The search
 palette, the unlock screen for a passphrase-encrypted copy (set
 `FINANCE_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
 collapsed sidebar, the accounts menu, "Saved" filters and glass's

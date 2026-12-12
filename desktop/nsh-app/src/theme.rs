@@ -77,15 +77,7 @@ type Painted = Vec<(&'static str, String)>;
 /// The desktop theme's roles (the GPUI app's `desktop`): Omarchy's, else
 /// matugen's, as `desktop_theme` says.
 fn desktop(cfg: &Config, dark: bool) -> Option<Painted> {
-    let omarchy = || -> Option<PathBuf> {
-        if cfg.omarchy_file.trim().is_empty() {
-            let home = dirs::home_dir().unwrap_or_default();
-            [home.join(".local/state/omarchy/current/theme/colors.toml"), home.join(".config/omarchy/current/theme/colors.toml")]
-                .into_iter().find(|p| p.is_file())
-        } else {
-            Some(expand(&cfg.omarchy_file)).filter(|p| p.is_file())
-        }
-    };
+    let omarchy = || omarchy_file(cfg);
     let matugen_file = || Some(expand(&cfg.matugen_file)).filter(|p| p.is_file());
     match cfg.desktop_theme.as_str() {
         "matugen" => matugen(cfg, dark),
@@ -95,6 +87,39 @@ fn desktop(cfg: &Config, dark: bool) -> Option<Painted> {
             None => matugen_file().and_then(|_| matugen(cfg, dark)),
         },
     }
+}
+
+/// Omarchy's colors.toml: the one set, or the first of its usual places.
+fn omarchy_file(cfg: &Config) -> Option<PathBuf> {
+    if cfg.omarchy_file.trim().is_empty() {
+        let home = dirs::home_dir().unwrap_or_default();
+        [home.join(".local/state/omarchy/current/theme/colors.toml"), home.join(".config/omarchy/current/theme/colors.toml")]
+            .into_iter().find(|p| p.is_file())
+    } else {
+        Some(expand(&cfg.omarchy_file)).filter(|p| p.is_file())
+    }
+}
+
+/// Doctor's Theme row: when the accent follows the desktop, where its
+/// colors come from (source, file) and whether they read.
+pub fn desktop_report(cfg: &Config) -> Option<(&'static str, PathBuf, Result<(), String>)> {
+    if !cfg.accent.starts_with("matugen") {
+        return None;
+    }
+    let matugen = expand(&cfg.matugen_file);
+    let (source, path) = match cfg.desktop_theme.as_str() {
+        "matugen" => ("matugen", matugen),
+        "omarchy" => ("Omarchy", omarchy_file(cfg).unwrap_or_else(|| expand(&cfg.omarchy_file))),
+        _ => omarchy_file(cfg).map(|f| ("Omarchy", f)).unwrap_or(("Omarchy or matugen", matugen)),
+    };
+    let read = if !path.is_file() {
+        Err("not found".to_string())
+    } else if desktop(cfg, true).is_some() {
+        Ok(())
+    } else {
+        Err("doesn't have a background, foreground and accent".to_string())
+    };
+    Some((source, path, read))
 }
 
 /// An sRGB color, 0..1 per channel.

@@ -39,6 +39,14 @@ fn native(registry: &mut Registry) {
     registry.register::<App>();
 }
 
+/// Pulling a fresh copy from the server.
+#[derive(Clone, PartialEq)]
+enum Sync {
+    Idle,
+    Running,
+    Failed(String),
+}
+
 /// The app's state: what a key, a click or a load changes.
 #[derive(Clone, Copy)]
 struct Ui {
@@ -58,6 +66,8 @@ struct Ui {
     trav: pages::travel::Trav,
     rev: pages::review::Rev,
     cov: pages::coverage::Cov,
+    sync: Signal<Sync>,
+    doc: pages::doctor::Doc,
 }
 
 impl Ui {
@@ -76,6 +86,28 @@ impl Ui {
             p => p,
         };
         self.page.set(p);
+    }
+
+    /// Pull a fresh copy from the server, then show it (Ctrl+R, the status
+    /// pill, Doctor). Never in the demo, nor while the copy is locked.
+    fn sync_now(self) {
+        if store::demo() || self.sync.get_untracked() == Sync::Running || finance_core::replica::locked() {
+            return;
+        }
+        finance_core::signin::user_action();
+        self.sync.set(Sync::Running);
+        spawn(async move {
+            let r = blocking(|| finance_core::sync::pull().map_err(|e| format!("{e:#}"))).await;
+            match r {
+                Ok(Ok(_)) => {
+                    self.sync.set(Sync::Idle);
+                    load(self);
+                }
+                Ok(Err(e)) => self.sync.set(Sync::Failed(e)),
+                Err(e) => self.sync.set(Sync::Failed(format!("{e:?}"))),
+            }
+            self.doc.synced();
+        });
     }
 
     fn toggle_private(self) {
@@ -142,6 +174,8 @@ pub fn App() -> impl IntoElement {
         trav: pages::travel::Trav::new(),
         rev: pages::review::Rev::new(),
         cov: pages::coverage::Cov::new(),
+        sync: signal(Sync::Idle),
+        doc: pages::doctor::Doc::new(),
     };
     keys(ui);
     load(ui);
@@ -189,15 +223,27 @@ fn load(ui: Ui) {
             ui.bud.budgets.set(st.budgets.clone());
             ui.cf.load(st.calendar.clone());
         }
+        // a copy over an hour old (or none): pull a fresh one, once
+        let stale = match &s {
+            Ok(st) => st.bundle.generated_at().is_none_or(|ms| chrono::Utc::now().timestamp_millis() - ms > 3_600_000),
+            Err(_) => true,
+        };
         ui.store.set(Some(s));
+        if stale && !STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            ui.sync_now();
+        }
     });
 }
+
+/// The start-up sync ran (a failed sync's reload must not start another).
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn keys(ui: Ui) {
     for (i, p) in Page::NUMBERED.iter().copied().enumerate() {
         on_key(&format!("ctrl+{}", i + 1), move |_| ui.go(p));
     }
     on_key("ctrl+y", move |_| ui.go(Page::Review));
+    on_key("ctrl+r", move |_| ui.sync_now());
     on_key("ctrl+u", move |_| ui.go(Page::Upload));
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
     on_key("ctrl+h", move |_| ui.toggle_private());
@@ -323,32 +369,39 @@ fn header(ui: Ui, p: Page) -> View {
         Page::Investments => format!("Measured against the {}", finance_core::base::get().benchmark_label()),
         p => p.subtitle().to_owned(),
     };
-    let status = ui.store.with_untracked(|s| match s {
-        _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
-            "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
-        Some(Ok(s)) => match s.bundle.generated_at() {
-            Some(ms) => {
-                let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
-                let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
-                (c, format!("Copy from {}", ago(ms)), "This app reads the copy the GPUI app syncs: sync there (Ctrl+R) for newer data.".to_owned())
-            }
-            None => (current_theme().muted_foreground, "Never synced".into(), "Sync in the GPUI app first.".into()),
-        },
-        _ => (current_theme().muted_foreground, "No local copy".into(), "Sync in the GPUI app first.".into()),
+    let pill = dynamic(move || {
+        let status = match ui.sync.get() {
+            _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
+                "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
+            Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
+            Sync::Failed(e) => (ui::money_out(), "Sync failed".to_owned(), format!("{e}. Press to try again, or open Doctor.")),
+            Sync::Idle => ui.store.with_untracked(|s| match s {
+                Some(Ok(s)) => match s.bundle.generated_at() {
+                    Some(ms) => {
+                        let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
+                        let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
+                        (c, format!("Copy from {}", ago(ms)), "Press to sync (Ctrl+R).".to_owned())
+                    }
+                    None => (current_theme().muted_foreground, "Never synced".into(), "Press to sync (Ctrl+R).".into()),
+                },
+                _ => (current_theme().muted_foreground, "No local copy".into(), "Press to sync (Ctrl+R).".into()),
+            }),
+        };
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(32.0))
+            .px(px(10.0))
+            .rounded(crate::ui::r(8.0))
+            .border_1()
+            .border_color(current_theme().border)
+            .when(!store::demo(), |d| d.cursor(Cursor::Pointer).hover(|s| s.bg(current_theme().accent)).on_press(move |_: &PressEvent| ui.sync_now()))
+            .child(ui::dot(status.0, 7.0))
+            .child(ui::caption(status.1).text_color(current_theme().foreground))
+            .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(crate::ui::r(8.0)).bg(current_theme().popover)
+                .border_1().border_color(current_theme().border).child(text(status.2).text_size(px(ts::CAPTION))))
     });
-    let pill = view()
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .h(px(32.0))
-        .px(px(10.0))
-        .rounded(crate::ui::r(8.0))
-        .border_1()
-        .border_color(current_theme().border)
-        .child(ui::dot(status.0, 7.0))
-        .child(ui::caption(status.1).text_color(current_theme().foreground))
-        .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(crate::ui::r(8.0)).bg(current_theme().popover)
-            .border_1().border_color(current_theme().border).child(text(status.2).text_size(px(ts::CAPTION))));
     let button = |name: &'static str, tip: &'static str, press: Rc<dyn Fn()>| {
         view()
             .w(px(32.0))
@@ -411,6 +464,10 @@ fn main(ui: Ui) -> View {
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
+                Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
+                    sync: std::rc::Rc::new(move || ui.sync_now()),
+                    upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
+                }),
                 Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
                     ui.trav.year.set(Some(y));

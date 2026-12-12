@@ -11,7 +11,7 @@ use finance_core::{Entry, Kind};
 use nsh_base::theme;
 use nsh_core::{element::ImageSrc, prelude::*};
 
-const LOGOS: &[(&str, &str)] = &[
+pub const LOGOS: &[(&str, &str)] = &[
     ("airbnb", include_str!("../../app/assets/logos/airbnb.svg")),
     ("airfrance", include_str!("../../app/assets/logos/airfrance.svg")),
     ("algorand", include_str!("../../app/assets/logos/algorand.svg")),
