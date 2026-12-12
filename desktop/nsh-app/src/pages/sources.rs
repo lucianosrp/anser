@@ -22,7 +22,7 @@ use crate::zoom::px;
 
 /// JSON that is never equal: every load or reply redraws.
 #[derive(Clone, Default)]
-struct Json(Option<Value>);
+pub(super) struct Json(pub(super) Option<Value>);
 
 impl PartialEq for Json {
     fn eq(&self, _: &Self) -> bool {
@@ -189,7 +189,7 @@ impl Default for Src {
 }
 
 /// The JSON of a 2xx reply, else its error in words.
-fn json_of(r: client::Reply) -> Result<Value, String> {
+pub(super) fn json_of(r: client::Reply) -> Result<Value, String> {
     match r {
         Ok(resp) if resp.ok() => Ok(resp.json()),
         Ok(resp) if resp.status == 401 => Err("this device isn't signed in to the server: pair it in Doctor".into()),

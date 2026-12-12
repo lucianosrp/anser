@@ -164,8 +164,13 @@ Build under the shared lock like every build here:
   Test, Save and Remove, and each bank or card account's country; the
   Downloads card is left out); Supported sources (each source's steps, a
   tick for what you have, Set up opening its Data sources form; the same
-  catalog fetch as Data sources). Account, Home and Assistants are still
-  the GPUI app's.
+  catalog fetch as Data sources); Account (the picture: a file, a
+  Gravatar or initials on a colour; name, base currency and home; this
+  device's pairing with a one-time code, "Pair another device", Sign out
+  with the code to jump back in, your other devices with Sign out each,
+  Delete my account; confirmations are panels in the card, not dialogs; the
+  demo has nobody to sign out). Home and Assistants are still the GPUI
+  app's.
 
 Every page of the GPUI app is here; only the Settings tabs above remain.
 

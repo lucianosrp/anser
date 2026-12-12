@@ -2,7 +2,9 @@
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
 //! replica syncs from (saved, tested) and the local copy; Data sources is
-//! pages::sources; Supported sources is pages::supported. The other tabs are still the GPUI app's.
+//! pages::sources; Supported sources is pages::supported; Account (profile and
+//! picture, this device's pairing and sign-out, your other devices, deleting
+//! your account) is pages::account. The other tabs are still the GPUI app's.
 
 use std::rc::Rc;
 
@@ -67,6 +69,7 @@ pub struct Set {
     conn: Signal<Conn>,
     note: Signal<Option<String>>,
     src: super::sources::Src,
+    acct: super::account::Acct,
     /// Supported sources' open cards
     open: Signal<Vec<String>>,
 }
@@ -81,6 +84,7 @@ impl Set {
             conn: signal(Conn::Idle),
             note: signal(None),
             src: super::sources::Src::new(),
+            acct: super::account::Acct::new(),
             open: signal(Vec::new()),
         }
     }
@@ -165,13 +169,13 @@ fn dir_size(p: &std::path::Path) -> u64 {
 }
 
 /// A labelled row of a settings card.
-fn row(label: &str, value: impl IntoElement) -> View {
+pub(super) fn row(label: &str, value: impl IntoElement) -> View {
     view().flex_row().flex_wrap().items_start().gap(px(12.0)).py(px(4.0))
         .child(ui::caption(label.to_owned()).w(px(150.0)).flex_shrink_0().pt(px(6.0)))
         .child(view().flex_1().min_w(px(220.0)).child(value))
 }
 
-fn field(sig: Signal<String>, placeholder: &str, submit: impl Fn() + 'static) -> View {
+pub(super) fn field(sig: Signal<String>, placeholder: &str, submit: impl Fn() + 'static) -> View {
     view().h(px(30.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
         .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned())
             .value(move || sig.get())
@@ -200,6 +204,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
     });
     let body = dynamic(move || match set.tab.get() {
         Tab::General => general(set, &hooks, dark),
+        Tab::Account => super::account::render(set.acct, hooks.sync_now.clone()),
         Tab::Data => super::sources::render(set.src, hooks.sync_now.clone()),
         Tab::Supported => super::supported::render(set.src, set.open, &caps, super::supported::Go {
             set_up: Rc::new(move |k| {
