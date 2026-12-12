@@ -1,0 +1,224 @@
+//! What the Investments page shows, computed once per data load (off the
+//! UI thread, with the rest of the store): the portfolio
+//! (`finance_core::portfolio`), the simulations' inputs, the asset mix. And
+//! `invest.toml`, the page's assumptions.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use finance_core::exposure::class::{Classification, Mix};
+use finance_core::invest::{self, Extra, MonthSplit, Split};
+use finance_core::jkb as sim;
+use finance_core::portfolio::{Account, DipCase, Holding, Pause, Portfolio};
+use finance_core::{Bundle, Ledger};
+use serde::{Deserialize, Serialize};
+
+use crate::pages::projection::{self, Pace};
+
+/// `~/.config/finance-desktop/invest.toml` (`FINANCE_DESKTOP_INVEST`
+/// overrides), as the GPUI app keeps it:
+///
+/// ```toml
+/// return_pct = 6        # the expected annual return (milestones, crossover)
+/// buffer_months = 6     # bank cash kept aside, in months of spending
+/// include_bank_cash = false   # the asset mix counts bank cash as cash
+/// [plan]                # HKD a month per account; missing = the median of the last 3 months
+/// flexinvest = 10000
+/// [mix]                 # optional target asset mix, normalized to 100%
+/// equity = 80
+/// bond = 20
+/// ```
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub return_pct: Option<f64>,
+    pub buffer_months: Option<f64>,
+    pub include_bank_cash: Option<bool>,
+    pub plan: BTreeMap<String, f64>,
+    pub mix: BTreeMap<String, f64>,
+}
+
+pub const DEFAULT_RETURN_PCT: f64 = 6.;
+pub const DEFAULT_BUFFER_MONTHS: f64 = 6.;
+
+const HEADER: &str = "# anser: the Investments page's assumptions (edited by the app; hand edits are fine).\n\
+# return_pct: expected annual return. buffer_months: bank cash kept aside. [plan]: HKD a month per account (flexinvest, ibkr, crypto).\n\
+# include_bank_cash: the asset mix counts bank cash. [mix]: target asset mix (equity, bond, cash, crypto, commodity), normalized to 100%.\n\n";
+
+pub fn config_path() -> PathBuf {
+    std::env::var_os("FINANCE_DESKTOP_INVEST").map(PathBuf::from)
+        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("finance-desktop").join("invest.toml"))
+}
+
+impl Config {
+    pub fn load() -> Config {
+        // sealed (.enc) while the local copy is encrypted
+        finance_core::replica::read_text(&config_path()).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    /// Kept in the file; the demo writes only the file its env var names.
+    pub fn save(&self) -> String {
+        let Some(p) = crate::store::setting_file("FINANCE_DESKTOP_INVEST", config_path()) else {
+            return "this session (the demo saves nothing)".into();
+        };
+        match toml::to_string(self) {
+            Ok(s) => match finance_core::replica::write_text(&p, &format!("{HEADER}{s}")) {
+                Ok(()) => p.display().to_string(),
+                Err(e) => format!("nowhere: {e:#}"),
+            },
+            Err(e) => format!("nowhere: {e:#}"),
+        }
+    }
+
+    pub fn plan_key(a: Account) -> &'static str {
+        match a {
+            Account::FlexInvest => "flexinvest",
+            Account::Ibkr => "ibkr",
+            Account::Crypto => "crypto",
+            Account::Revolut => "revolut",
+        }
+    }
+}
+
+/// Everything the page shows, computed once per data load.
+pub struct Model {
+    pub p: Portfolio,
+    pub extra: Extra,
+    pub pace: Pace,
+    /// the broker's value per day split into money in, market, currency, fees
+    pub broker_split: Vec<Split>,
+    /// every month: value split into money in and market (broker NAV fixed)
+    pub split: Vec<MonthSplit>,
+    pub dips: Vec<DipCase>,
+    pub pause: Option<Pause>,
+    /// the broker's best 5 days and BTC's best 5 weeks
+    pub broker_best: sim::BestShare,
+    pub btc_best: sim::BestShare,
+    /// a year of commissions at the last 91 days' pattern
+    pub fees_yr: finance_core::fees::Projection,
+    /// every broker trade priced on both IBKR plans
+    pub repriced: Vec<finance_core::fees::Repriced>,
+    /// HKD a month per account: (amount, from the config file)
+    pub plan: [(f64, bool); 4],
+    /// IBKR cash in the account, HKD
+    pub broker_cash: f64,
+    /// what each holding is, in `p.holdings` order
+    pub classes: Vec<Classification>,
+    /// the asset mix: the holdings plus IBKR's cash (bank cash not included)
+    pub mix: Mix,
+    /// bank balances, HKD (the mix's optional extra cash)
+    pub bank_cash: f64,
+}
+
+impl Model {
+    pub fn build(ledger: &Ledger, b: &Bundle, db: &Path, today: &str) -> Model {
+        let extra = Extra::load(db).unwrap_or_default().with_ledger(ledger, b);
+        let p = Portfolio::build(b, ledger, &extra, today);
+        let broker_split = invest::broker_split(ledger, &extra.fx, &invest::nav_days(b));
+        let split = invest::all_split(b, &broker_split);
+        let dips = p.dip_cases(ledger);
+        let pause = p.btc_pause(ledger);
+        let broker_best = sim::best_share(&p.broker_daily_pnl().iter().map(|d| d.1).collect::<Vec<_>>(), 5);
+        let btc_best = sim::best_share(&p.btc_weekly_pnl().iter().map(|d| d.1).collect::<Vec<_>>(), 5);
+        let repriced = finance_core::fees::reprice(&ledger.trades);
+        let fees_yr = finance_core::fees::projection(&repriced, today, 91);
+        let cfg = Config::load();
+        let done: Vec<_> = p.months_in.iter().filter(|m| m.month.as_str() < &today[..7]).collect();
+        let plan = Account::ALL.map(|a| match cfg.plan.get(Config::plan_key(a)) {
+            Some(v) => (*v, true),
+            None => (sim::median(&done.iter().rev().take(3).map(|m| m.by[a.index()]).collect::<Vec<_>>()), false),
+        });
+        let classes: Vec<Classification> = p.holdings.iter().map(|h| h.classification()).collect();
+        let broker_cash = b.f64(&["ibkr", "snapshot", "cash_base"]).unwrap_or(0.);
+        let mut mix = Mix::of(&classes.iter().zip(&p.holdings).map(|(c, h)| (*c, h.value_hkd)).collect::<Vec<_>>());
+        if broker_cash > 0. {
+            mix.add(&Classification::CASH, broker_cash);
+        }
+        Model {
+            classes,
+            mix,
+            bank_cash: b.f64(&["net_worth", "banks_hkd"]).unwrap_or(0.).max(0.),
+            pace: projection::pace(b),
+            broker_cash,
+            p, extra, broker_split, split, dips, pause, broker_best, btc_best, fees_yr, repriced, plan,
+        }
+    }
+
+    /// Does the user have this account (its source has data)?
+    pub fn has(&self, a: Account) -> bool {
+        self.p.accounts.iter().any(|x| x.account == a && (x.value > 0. || x.invested > 0.))
+    }
+
+    /// The accounts the user has, in the usual order.
+    pub fn accounts(&self) -> Vec<Account> {
+        Account::ALL.into_iter().filter(|a| self.has(*a)).collect()
+    }
+
+    /// The phrases of `of` for the accounts the user has, so a help text
+    /// names only their own.
+    pub fn mine<'a>(&self, of: &[(Account, &'a str)]) -> Vec<&'a str> {
+        of.iter().filter(|(a, _)| self.has(*a)).map(|(_, s)| *s).collect()
+    }
+
+    /// "bank to FlexInvest and IBKR, plus crypto": where the monthly
+    /// investing goes.
+    pub fn pace_sources(&self) -> String {
+        let banked = words(&self.mine(&[(Account::FlexInvest, "FlexInvest"), (Account::Ibkr, "IBKR")]), "and");
+        match (banked.is_empty(), self.has(Account::Crypto)) {
+            (false, true) => format!("bank to {banked}, plus crypto"),
+            (false, false) => format!("bank to {banked}"),
+            (true, true) => "crypto".into(),
+            (true, false) => "your investing".into(),
+        }
+    }
+
+    pub fn plan_total(&self) -> f64 {
+        self.plan.iter().map(|p| p.0).sum()
+    }
+
+    /// What a holding of `p.holdings` is.
+    pub fn class_of(&self, h: &Holding) -> Classification {
+        self.p.holdings.iter().position(|x| std::ptr::eq(x, h))
+            .and_then(|i| self.classes.get(i).copied())
+            .unwrap_or_else(|| h.classification())
+    }
+
+    /// The regular-buying analysis behind a holding: a broker holding's
+    /// plan on its daily bars, or BTC's on its weekly candles.
+    pub fn dca_of(&self, h: &Holding) -> Option<(&finance_core::dca::Dca, String)> {
+        match h.account {
+            Some(Account::Ibkr) => self.p.plans.iter().find(|x| x.symbol == h.symbol).map(|x| (&x.dca, x.currency.clone())),
+            Some(Account::Crypto) if h.symbol == "BTC" => self.p.btc.as_ref().map(|d| (d, "USD".to_string())),
+            _ => None,
+        }
+    }
+}
+
+/// "a, b and c" (`conj` "and" or "or"); empty for none.
+pub fn words(v: &[&str], conj: &str) -> String {
+    match v {
+        [] => String::new(),
+        [one] => one.to_string(),
+        [init @ .., last] => format!("{} {conj} {last}", init.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn config_file() {
+        let c: Config = toml::from_str("return_pct = 5\ninclude_bank_cash = true\n[plan]\nflexinvest = 10000\n[mix]\nequity = 80\n").unwrap();
+        assert_eq!((c.return_pct, c.buffer_months, c.include_bank_cash), (Some(5.), None, Some(true)));
+        assert_eq!((c.plan.get("flexinvest"), c.mix.get("equity")), (Some(&10000.), Some(&80.)));
+        assert_eq!(toml::from_str::<Config>(&toml::to_string(&c).unwrap()).unwrap(), c);
+    }
+
+    #[test]
+    fn word_lists() {
+        assert_eq!(words(&[], "and"), "");
+        assert_eq!(words(&["a"], "and"), "a");
+        assert_eq!(words(&["a", "b", "c"], "or"), "a, b or c");
+    }
+}

@@ -288,7 +288,16 @@ impl Portfolio {
     pub fn build(b: &Bundle, ledger: &Ledger, x: &Extra, today: &str) -> Portfolio {
         let usd = b.f64(&["fx", "USD"]).filter(|r| *r > 0.).unwrap_or(7.8);
         let classes = b.arr(&["investments", "classes"]);
-        let class = |a: Account| classes.iter().find(|c| c.get("key").and_then(Value::as_str) == Some(a.class_key().as_str()));
+        // the broker's class: the one the server marks `valued_by: ibkr` (the
+        // account may have any name), else the one called "IBKR"
+        let key_of = |a: Account| -> String {
+            match a {
+                Account::Ibkr => classes.iter().find(|c| c.get("valued_by").and_then(Value::as_str) == Some("ibkr"))
+                    .and_then(|c| c.get("key")?.as_str()).map(str::to_string).unwrap_or_else(|| a.class_key()),
+                _ => a.class_key(),
+            }
+        };
+        let class = |a: Account| classes.iter().find(|c| c.get("key").and_then(Value::as_str) == Some(key_of(a).as_str()));
         let class_num = |a: Account, k: &str| class(a).and_then(|c| f(c, k)).unwrap_or(0.);
         let rows: Vec<&Value> = b.arr(&["investments", "rows"]).iter().collect();
         let year = today.get(..4).unwrap_or("").to_string();
@@ -414,7 +423,7 @@ impl Portfolio {
         // ---- accounts
         let series = |a: Account| -> Vec<f64> {
             rows.iter().rev().take(24).rev()
-                .map(|r| r.get("classes").and_then(|c| f(c, &a.class_key())).unwrap_or(0.)).collect()
+                .map(|r| r.get("classes").and_then(|c| f(c, &key_of(a))).unwrap_or(0.)).collect()
         };
         let nav = crate::invest::nav_days(b);
         // only accounts the server has a source for (absent capabilities: all)
@@ -661,6 +670,21 @@ pub fn rewards(b: &Bundle, ledger: &Ledger, year: &str) -> Vec<Reward> {
 mod tests {
     use super::*;
     use crate::ledger::CoinEvent;
+
+    #[test]
+    fn broker_class_by_how_it_is_valued() {
+        // the broker account may have any name: the server marks its class
+        let b = Bundle(serde_json::json!({"investments": {"classes": [
+            {"key": "Interactive Brokers", "valued_by": "ibkr", "value": 120.0, "invested": 100.0},
+            {"key": "Crypto", "valued_by": "", "value": 50.0, "invested": 40.0},
+        ]}}));
+        let p = Portfolio::build(&b, &Ledger::default(), &Extra::default(), "2026-10-03");
+        let broker = p.accounts.iter().find(|a| a.account == Account::Ibkr).expect("the broker");
+        assert_eq!((broker.value, broker.invested), (120.0, 100.0));
+        // an older bundle: the class called "IBKR"
+        let old = Bundle(serde_json::json!({"investments": {"classes": [{"key": "IBKR", "value": 7.0, "invested": 5.0}]}}));
+        assert!(Portfolio::build(&old, &Ledger::default(), &Extra::default(), "2026-10-03").accounts.iter().any(|a| a.account == Account::Ibkr));
+    }
 
     fn bar(date: &str, close: f64) -> Bar {
         Bar { date: date.into(), open: close, high: close, low: close, close }

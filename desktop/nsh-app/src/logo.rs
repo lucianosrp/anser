@@ -153,7 +153,8 @@ pub fn for_security(symbol: &str, description: &str) -> Mark {
     class_icon(&c).map(Mark::Icon).unwrap_or_else(|| monogram_of(symbol))
 }
 
-fn for_class(symbol: &str, c: &Classification) -> Mark {
+/// A holding by what it is: its own logo, its issuer's, its class glyph.
+pub fn for_class(symbol: &str, c: &Classification) -> Mark {
     if let Some(slug) = asset_slug(symbol).or(c.issuer.and_then(issuer_slug)) {
         return Mark::Logo(slug);
     }

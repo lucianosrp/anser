@@ -37,6 +37,8 @@ pub struct Store {
     /// spending per month and category (`finance_core::budget`), for Budgets
     pub by_month: finance_core::budget::ByMonth,
     pub calendar: Calendar,
+    /// the Investments page's portfolio and simulations
+    pub invest: crate::pages::invest::Model,
     /// what `trip:` can name (the trips travel finds)
     pub trips: Trips,
     /// the Transactions search (its matcher keeps buffers between keystrokes)
@@ -86,7 +88,8 @@ fn read(dir: PathBuf) -> Result<Store> {
     let mut searcher = Searcher::default();
     searcher.set_trips(trips.clone());
     let by_month = finance_core::budget::by_month(&ledger);
-    Ok(Store { budgets: budgets(), by_month, calendar: Calendar::load(), bundle, ledger, series, trips, searcher: RefCell::new(searcher) })
+    let invest = crate::pages::invest::Model::build(&ledger, &bundle, &dir.join("finance.db"), &today().format("%Y-%m-%d").to_string());
+    Ok(Store { budgets: budgets(), by_month, calendar: Calendar::load(), invest, bundle, ledger, series, trips, searcher: RefCell::new(searcher) })
 }
 
 /// Today, for the running month. `FINANCE_DESKTOP_TODAY=2026-09-18` pins it

@@ -53,12 +53,24 @@ struct Ui {
     bud: pages::budgets::Bud,
     subs: pages::subscriptions::Subs,
     cf: pages::cashflow::Cf,
-    crypto: pages::crypto::Crypto,
+    inv: pages::invest::Inv,
 }
 
 impl Ui {
     fn go(self, p: Page) {
         self.txn.close();
+        // the old Broker page: Investments with the broker picked
+        let p = match p {
+            Page::Broker => {
+                self.inv.show(Some(finance_core::portfolio::Account::Ibkr));
+                Page::Investments
+            }
+            Page::Investments if self.page.get_untracked() != Page::Investments => {
+                self.inv.holding.set(None);
+                p
+            }
+            p => p,
+        };
         self.page.set(p);
     }
 
@@ -122,7 +134,7 @@ pub fn App() -> impl IntoElement {
         bud: pages::budgets::Bud::new(),
         subs: pages::subscriptions::Subs::new(),
         cf: pages::cashflow::Cf::new(),
-        crypto: pages::crypto::Crypto::new(),
+        inv: pages::invest::Inv::new(),
     };
     keys(ui);
     load(ui);
@@ -391,7 +403,12 @@ fn main(ui: Ui) -> View {
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
-                Page::Crypto => pages::crypto::render(s, ui.crypto),
+                Page::Crypto => pages::crypto::render(s, std::rc::Rc::new(move || {
+                    ui.go(Page::Investments);
+                    ui.inv.show(None);
+                    ui.inv.open("Crypto:BTC");
+                })),
+                Page::Investments | Page::Broker => pages::invest::render(s, ui.inv, std::rc::Rc::new(move |p| ui.go(p))),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;

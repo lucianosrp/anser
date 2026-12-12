@@ -7,6 +7,8 @@ pub mod banks;
 pub mod budgets;
 pub mod cashflow;
 pub mod crypto;
+pub mod dca_view;
+pub mod invest;
 pub mod overview;
 pub mod owed;
 pub mod projection;
@@ -42,7 +44,8 @@ pub enum Page {
 /// The sidebar's groups, in order.
 pub const GROUPS: [(&str, &[Page]); 3] = [
     ("Money", &[Page::Overview, Page::Spending, Page::Budgets, Page::Travel, Page::Transactions, Page::Review, Page::Subscriptions, Page::CashFlow]),
-    ("Wealth", &[Page::Investments, Page::Banks, Page::Crypto, Page::Broker]),
+    // Broker is the Investments page with the broker picked (its key, 9, opens that)
+    ("Wealth", &[Page::Investments, Page::Banks, Page::Crypto]),
     ("App", &[Page::Upload, Page::Categories, Page::Coverage, Page::Settings, Page::Doctor]),
 ];
 
@@ -78,7 +81,7 @@ impl Page {
 
     /// Drawn by this app yet (else a pointer back to the GPUI app).
     pub fn ported(self) -> bool {
-        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions | Page::Subscriptions | Page::CashFlow | Page::Banks | Page::Crypto)
+        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Transactions | Page::Subscriptions | Page::CashFlow | Page::Banks | Page::Crypto | Page::Investments | Page::Broker)
     }
 
     pub fn label(self) -> &'static str {

@@ -43,14 +43,16 @@ fn simulate(cash: f64, pool: f64, save: f64, invest: f64, annual_pct: f64) -> (V
     (projected, flat)
 }
 
-struct Pace {
-    cash: f64,
-    pool: f64,
-    save: f64,
-    invest: f64,
+/// Today's cash and invested pool, and the last 6 completed months'
+/// average saving and investing.
+pub struct Pace {
+    pub cash: f64,
+    pub pool: f64,
+    pub save: f64,
+    pub invest: f64,
 }
 
-fn pace(b: &Bundle) -> Pace {
+pub fn pace(b: &Bundle) -> Pace {
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let (cash, pool) = (nw("banks_hkd") + nw("receivables_hkd"), nw("investments_hkd") + nw("crypto_hkd"));
     let done = super::overview::completed_trend(b);

@@ -1,13 +1,12 @@
 //! Crypto, as desktop/app/src/pages/crypto.rs and dca.rs. Overview: what
 //! the coins are worth, what they cost and earned (recurring buys alone,
 //! and all coins incl. ones deposited from elsewhere), how fresh the prices
-//! are, where the coins sit, and the latest real moves. BTC DCA: is the
-//! dollar-cost averaging working (`finance_core::dca`, USD throughout)?
+//! are, where the coins sit, and the latest real moves. Whether the
+//! regular buying works is the BTC holding's view on Investments.
 
 use std::rc::Rc;
 
 use chrono::Duration;
-use finance_core::dca::{self, Dca, Scope};
 use finance_core::{Bundle, Kind, Ledger};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -22,37 +21,6 @@ use crate::{fmt, logo};
 const RECENT: usize = 12;
 const COINS: [&str; 3] = ["BTC", "ETH", "BNB"];
 const STABLE: [&str; 7] = ["USDC", "USDT", "FDUSD", "BUSD", "USD", "EUR", "HKD"];
-
-pub const EXPLAIN_EDGE: &str = "A fixed amount on a schedule buys more coins when the price is low and fewer when it is high, so a steady plan should pay less than the average price over the same weeks. This compares the average price you paid with the average weekly close from your first to your last buy. Positive = the averaging worked.";
-pub const EXPLAIN_LUMP: &str = "The same total, all invested at the first buy's week, valued today. In a market that mostly rose a lump sum usually wins: DCA trades some of that upside for not having to time the entry. Compare it with the worst drawdown: that is what averaging spared you.";
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Tab {
-    #[default]
-    Overview,
-    Dca,
-}
-
-/// The page's state, kept across page switches.
-#[derive(Clone, Copy)]
-pub struct Crypto {
-    tab: Signal<Tab>,
-    scope: Signal<Scope>,
-}
-
-impl Crypto {
-    pub fn new() -> Self {
-        // dev/screenshot aid: FINANCE_DESKTOP_CRYPTO_TAB=dca
-        let tab = if std::env::var("FINANCE_DESKTOP_CRYPTO_TAB").is_ok_and(|v| v == "dca") { Tab::Dca } else { Tab::Overview };
-        Crypto { tab: signal(tab), scope: signal(Scope::default()) }
-    }
-}
-
-impl Default for Crypto {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// Ledger categories worth showing, and the verb for each. Everything else
 /// is the exchange's bookkeeping: Earn rewards of a few satoshi, reconcile
@@ -98,27 +66,18 @@ fn qty(v: f64) -> String {
     if v < 0. { format!("−{s}") } else { s }
 }
 
-fn btc(v: f64) -> String {
-    if fmt::private() { format!("{} BTC", fmt::MASK) } else { format!("{v:.5} BTC") }
-}
-
-/// "2022-08-15" -> "Aug 22"
-fn mon(date: &str) -> String {
-    fmt::month_label(&date[..date.len().min(7)])
-}
-
-pub fn render(s: &Rc<Store>, cr: Crypto) -> Vec<AnyElement> {
-    let st = s.clone();
-    vec![dynamic(move || {
-        let tab = cr.tab.get();
-        let body: Vec<AnyElement> = match tab {
-            Tab::Overview => overview(&st.bundle, &st.ledger),
-            Tab::Dca => dca_tab(&st.bundle, &st.ledger, cr.scope.get(), cr),
-        };
-        view().gap(px(sp::SECTION))
-            .child(view().flex_row().child(ui::segmented(&[("Overview", Tab::Overview), ("BTC DCA", Tab::Dca)], tab, move |t| cr.tab.set(t))))
-            .children(body)
-    }).into_element()]
+/// The page; `open_btc` opens the BTC plan (Investments › Holdings › BTC).
+pub fn render(s: &Store, open_btc: Rc<dyn Fn()>) -> Vec<AnyElement> {
+    let mut out = overview(&s.bundle, &s.ledger);
+    if s.invest.p.btc.is_some() {
+        out.insert(out.len().min(2), ui::card_interactive(move || open_btc()).flex_row().items_center().gap(px(12.0))
+            .child(logo::tile(logo::for_coin("BTC"), 28.0))
+            .child(view().flex_1().gap(px(2.0))
+                .child(ui::title("The BTC plan"))
+                .child(ui::caption("Is the regular buying working? Price and what you paid, against a lump sum, every buy: on Investments › Holdings › BTC.")))
+            .child(ui::caption("→")).into_element());
+    }
+    out
 }
 
 // ---------------------------------------------------------------- overview
@@ -301,198 +260,4 @@ fn recent(ledger: &Ledger) -> View {
                 .child(text(e.hkd.filter(|h| h.abs() >= 0.01).map(|h| fmt::money(h.abs())).unwrap_or_else(|| "—".into()))
                     .w(px(84.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums())
         })))
-}
-
-// ---------------------------------------------------------------- BTC DCA
-
-fn dca_tab(b: &Bundle, ledger: &Ledger, scope: Scope, cr: Crypto) -> Vec<AnyElement> {
-    let live = b.f64(&["crypto", "assets", "BTC", "price"]).or_else(|| b.f64(&["crypto", "price", "BTC"]));
-    let Some(d) = dca::analyze(ledger, live, scope) else {
-        return vec![ui::card().gap(px(4.0)).child(ui::title("No BTC buys found"))
-            .child(ui::caption_wrap("The DCA view needs BTC buys in the crypto ledger and BTC's weekly prices: sync first.")).into_element()];
-    };
-    let first = d.buys[0].date.clone();
-    let edge = d.edge_pct();
-    let (active, span) = d.months_active();
-    let median_month = {
-        let mut m: Vec<f64> = d.months.iter().map(|m| m.cost).collect();
-        m.sort_by(f64::total_cmp);
-        m.get(m.len() / 2).copied().unwrap_or(0.)
-    };
-    let mut out: Vec<AnyElement> = Vec::new();
-    out.push(view().flex_row().flex_wrap().items_center().gap(px(12.0))
-        .child(ui::segmented(&[(Scope::Plan.label(), Scope::Plan), (Scope::All.label(), Scope::All)], scope, move |s| cr.scope.set(s)))
-        .child(ui::caption(format!("{} buys since {} · priced in USD · BTC at {}", d.buys.len(), mon(&first), usd(d.price))))
-        .into_element());
-    out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
-        .child(Tile::explained("DCA edge", EXPLAIN_EDGE, pct(edge))
-            .sub(format!("paid {} on average vs {} average close", usd(d.avg_cost()), usd(d.mean_close))).tone(ui::signed_color(edge)).min_w(220.).render())
-        .child(Tile::new("Position", usd(d.value()))
-            .sub(format!("{} · {} on {} in", pct(d.gain_pct()), usd(d.gain()), usd(d.bought))).tone(ui::signed_color(d.gain())).min_w(220.).render())
-        .child(Tile::explained("vs lump sum", EXPLAIN_LUMP, pct(d.vs_lump_pct()))
-            .sub(format!("all-in at {} would be {} · worst dip {:.0}%", mon(&first), usd(d.lump_value()), d.worst_drawdown_pct()))
-            .tone(ui::signed_color(d.vs_lump_pct())).min_w(220.).render())
-        .child(Tile::new("Consistency", format!("{active} of {span} months"))
-            .sub(format!("median {} a month · {} of {} buys in profit", usd(median_month), d.buys_in_profit(), d.buys.len())).min_w(220.).render())
-        .into_element());
-    out.push(price_chart(&d).into_element());
-    out.push(value_chart(&d).into_element());
-    out.push(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-        .child(view().flex_1().min_w(px(380.0)).child(monthly_chart(&d)))
-        .child(view().flex_1().min_w(px(380.0)).child(each_buy_chart(&d)))
-        .into_element());
-    out.push(venues(&d).into_element());
-    out
-}
-
-/// The weekly charts' ticks: the first week, the first of each year, the
-/// last, dropping any that would crowd its neighbour.
-fn year_ticks(dates: &[String]) -> Vec<usize> {
-    let n = dates.len();
-    let gap = (n / 8).max(1);
-    let mut out: Vec<usize> = vec![0];
-    for i in 1..n {
-        if dates[i][..4] != dates[i - 1][..4] && i - out[out.len() - 1] >= gap {
-            out.push(i);
-        }
-    }
-    if n > 1 {
-        if n - 1 - out[out.len() - 1] < gap && out.len() > 1 {
-            out.pop();
-        }
-        out.push(n - 1);
-    }
-    out
-}
-
-fn month_labels(dates: &[String]) -> Vec<String> {
-    dates.iter().map(|d| mon(d)).collect()
-}
-
-/// Weekly close (log) with the running average paid and every buy as a
-/// dot sized by its amount.
-fn price_chart(d: &Dca) -> View {
-    let dates: Vec<String> = d.points.iter().map(|w| w.date.clone()).collect();
-    let n = dates.len();
-    let max_usd = d.buys.iter().map(|b| b.cost).fold(1., f64::max);
-    let (mut dv, mut dr) = (vec![f64::NAN; n], vec![f64::NAN; n]);
-    let mut paid = vec![0.; n];
-    for b in &d.buys {
-        // the week the buy falls in
-        let Some(i) = dates.partition_point(|w| w.as_str() <= b.date.as_str()).checked_sub(1) else { continue };
-        paid[i] += b.cost;
-        dv[i] = b.price();
-    }
-    for i in 0..n {
-        if paid[i] > 0. {
-            dr[i] = 2. + 4. * (paid[i] / max_usd).sqrt();
-        }
-    }
-    let closes: Vec<f64> = d.points.iter().map(|w| w.close).collect();
-    let avg: Vec<f64> = d.points.iter().map(|w| if w.avg_cost > 0. { w.avg_cost } else { f64::NAN }).collect();
-    let pts: Vec<(String, f64, f64)> = d.points.iter().map(|w| (w.date.clone(), w.close, w.avg_cost)).collect();
-    let chart = charts::lines(month_labels(&dates), vec![Line::new(closes, theme().foreground.opacity(0.55)).width(1.4), Line::new(avg, theme().primary).width(1.8)],
-        Some((dv, dr, ui::money_in())), 300., Axis { log: true, zero: false, format: usd_compact, ticks: year_ticks(&dates) },
-        "BTC weekly close, your average price and every buy", move |i| {
-            pts.get(i).map(|(dt, c, a)| format!("week of {} · close {} · your average {}", crate::store::date_label(dt), usd(*c), usd(*a))).unwrap_or_default()
-        });
-    view().gap(px(8.0))
-        .child(view().flex_row().flex_wrap().items_center().gap(px(16.0))
-            .child(ui::section("Price and what you paid", "log scale · hover for a week"))
-            .child(ui::legend(theme().foreground.opacity(0.55), &format!("BTC weekly close {}", usd(d.price))))
-            .child(ui::legend(theme().primary, &format!("your average {}", usd(d.avg_cost()))))
-            .child(ui::legend(ui::money_in(), &format!("{} buys (size = amount)", d.buys.len()))))
-        .child(ui::card().child(chart))
-}
-
-/// What the plan is worth each week against the money put in.
-fn value_chart(d: &Dca) -> View {
-    let dates: Vec<String> = d.points.iter().map(|w| w.date.clone()).collect();
-    let value: Vec<f64> = d.points.iter().map(|w| w.value()).collect();
-    let inv: Vec<f64> = d.points.iter().map(|w| w.invested).collect();
-    let pts: Vec<(String, f64, f64)> = d.points.iter().map(|w| (w.date.clone(), w.value(), w.invested)).collect();
-    let chart = charts::lines(month_labels(&dates), vec![Line::new(value, ui::money_in()).width(1.8).fill(), Line::new(inv, theme().muted_foreground).width(1.5)],
-        None, 240., Axis { format: usd_compact, ticks: year_ticks(&dates), ..Axis::default() }, "The plan's value against money in", move |i| {
-            pts.get(i).map(|(dt, v, m)| format!("week of {} · value {} · money in {}", crate::store::date_label(dt), usd(*v), usd(*m))).unwrap_or_default()
-        });
-    view().gap(px(8.0))
-        .child(view().flex_row().flex_wrap().items_center().gap(px(16.0))
-            .child(ui::section("Value vs money in", "the plan's coins at each week's close"))
-            .child(ui::legend(ui::money_in(), &format!("value {}", usd(d.value()))))
-            .child(ui::legend(theme().muted_foreground, &format!("money in {}", usd(d.bought - d.sold))))
-            .child(ui::caption(format!("in profit {:.0}% of weeks", d.points_in_profit_pct()))))
-        .child(ui::card().child(chart))
-}
-
-/// USD bought per month, every month of the span (gaps show pauses).
-fn monthly_chart(d: &Dca) -> View {
-    let (Some(a), Some(z)) = (d.months.first(), d.months.last()) else { return view() };
-    let (mut y, mut m) = (a.month[..4].parse::<i32>().unwrap_or(2000), a.month[5..7].parse::<u32>().unwrap_or(1));
-    let (mut labels, mut vals) = (Vec::new(), Vec::new());
-    loop {
-        let key = format!("{y:04}-{m:02}");
-        vals.push(d.months.iter().find(|x| x.month == key).map_or(0., |x| x.cost));
-        labels.push(fmt::month_label(&key));
-        if key >= z.month {
-            break;
-        }
-        (y, m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
-    }
-    let (names, v2) = (labels.clone(), vals.clone());
-    let last = vals.len().saturating_sub(1);
-    let chart = charts::stacked_bars(labels, vec![("v", vals, theme().primary)], 220., "USD bought per month", move |i| {
-        let i = i.unwrap_or(last);
-        format!("{} · {}", names.get(i).cloned().unwrap_or_default(), usd(v2.get(i).copied().unwrap_or(0.)))
-    });
-    view().gap(px(8.0)).child(ui::section("Bought per month", "USD · empty months are pauses")).child(ui::card().child(chart))
-}
-
-/// Every buy's result at today's price, oldest first.
-fn each_buy_chart(d: &Dca) -> View {
-    let ret: Vec<f64> = d.buys.iter().map(|b| (d.price / b.price() - 1.) * 100.).collect();
-    let labels: Vec<String> = d.buys.iter().map(|b| mon(&b.date)).collect();
-    let dates: Vec<String> = d.buys.iter().map(|b| b.date.clone()).collect();
-    let up: Vec<f64> = ret.iter().map(|v| v.max(0.)).collect();
-    let down: Vec<f64> = ret.iter().map(|v| v.min(0.)).collect();
-    let last = ret.len().saturating_sub(1);
-    let chart = charts::stacked_bars(labels, vec![("up", up, ui::money_in()), ("down", down, ui::money_out())], 220., "Each buy's return today", move |i| {
-        let i = i.unwrap_or(last);
-        format!("{} · {}", dates.get(i).map(|d| crate::store::date_label(d)).unwrap_or_default(), pct(ret.get(i).copied().unwrap_or(0.)))
-    });
-    view().gap(px(8.0)).child(ui::section("Every buy today", "return of each buy at today's price")).child(ui::card().child(chart))
-}
-
-/// Where the buys happened: count, money, coins, average price.
-fn venues(d: &Dca) -> View {
-    let mut rows: Vec<(String, usize, f64, f64)> = Vec::new();
-    for b in &d.buys {
-        let key = format!("{} · {}", b.venue, b.kind);
-        match rows.iter_mut().find(|r| r.0 == key) {
-            Some(r) => {
-                r.1 += 1;
-                r.2 += b.cost;
-                r.3 += b.qty;
-            }
-            None => rows.push((key, 1, b.cost, b.qty)),
-        }
-    }
-    rows.sort_by(|a, b| b.2.total_cmp(&a.2));
-    let cell = |s: String, w: f32| text(s).w(px(w)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32);
-    let head = view().flex_row().gap(px(12.0)).pb(px(4.0))
-        .child(ui::caption("Where").flex_1())
-        .child(ui::caption("Buys").w(px(60.0)).text_right())
-        .child(ui::caption("Paid").w(px(100.0)).text_right())
-        .child(ui::caption("Coins").w(px(120.0)).text_right())
-        .child(ui::caption("Avg price").w(px(100.0)).text_right());
-    view().gap(px(8.0))
-        .child(ui::section("Where you bought", "recurring and one-off buys"))
-        .child(ui::card().gap(px(0.0)).child(head)
-            .children(rows.into_iter().map(|(k, n, u, c)| view().flex_row().items_center().gap(px(12.0)).py(px(6.0)).border_t_1().border_color(theme().border)
-                .child(text(k).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
-                .child(cell(n.to_string(), 60.))
-                .child(cell(usd(u), 100.))
-                .child(cell(btc(c), 120.))
-                .child(cell(usd(u / c), 100.))))
-            .when(d.rewards_qty > 0. || d.sold_qty > 0., |v| v.child(ui::caption_wrap(format!(
-                "Rewards added {} for free; sells took out {} for {}.", btc(d.rewards_qty), btc(d.sold_qty), usd(d.sold))).pt(px(8.0)))))
 }
