@@ -76,16 +76,6 @@ fn per_payment(s: &Series) -> String {
     format!("{}{} {}{unit}", if s.varies { "≈ " } else { "" }, fmt::symbol_of(&s.currency), fmt::dec2(s.typical))
 }
 
-/// "2026-08-25" -> "25 Aug"
-fn short_day(d: &str) -> String {
-    recurring::day(d).map(|d| d.format("%-d %b").to_string()).unwrap_or_default()
-}
-
-/// "2026-08-25" -> "25 Aug 2026"
-fn long_day(d: &str) -> String {
-    recurring::day(d).map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_default()
-}
-
 pub fn render(s: &Rc<Store>, subs: Subs, txn: Txn) -> Vec<AnyElement> {
     let st = s.clone();
     let newest = s.ledger.entries.first().map(|e| e.date.clone()).unwrap_or_default();
@@ -190,12 +180,12 @@ fn page(s: &Rc<Store>, flags: &[Vec<Flag>], newest: &str, sort: Sort, status: St
                     if let Some(c) = &x.change {
                         let sym = fmt::symbol_of(&x.currency);
                         notes.push((*i, ui::money_out(), format!("{} went up {:+.0}%", x.name, c.pct()),
-                            format!("{sym} {} → {sym} {} from {} · +{}/yr", fmt::dec2(c.from), fmt::dec2(c.to), long_day(&c.date),
+                            format!("{sym} {} → {sym} {} from {} · +{}/yr", fmt::dec2(c.from), fmt::dec2(c.to), crate::store::date_label(&c.date),
                                 fmt::money((c.to_hkd - c.from_hkd) * 365.25 / x.period_days))));
                     }
                 }
                 Flag::MaybeForgotten(why) => notes.push((*i, ui::tok("warning"), format!("{}: still charging", x.name),
-                    format!("{why} · {}/yr · last {}", fmt::money(x.yearly_hkd), short_day(&x.last)))),
+                    format!("{why} · {}/yr · last {}", fmt::money(x.yearly_hkd), crate::store::day_label(&x.last)))),
                 Flag::Duplicate(g) => notes.push((*i, ui::tok("chart-3"), format!("{}: another {g} service", x.name),
                     "two active charges doing the same job".into())),
                 Flag::Ended => {}
@@ -203,7 +193,7 @@ fn page(s: &Rc<Store>, flags: &[Vec<Flag>], newest: &str, sort: Sort, status: St
         }
     }
     for (i, x) in ended.iter().filter(|(_, x)| recurring::day(&x.last).zip(recurring::day(newest)).is_some_and(|(l, n)| (n - l).num_days() <= 365)) {
-        notes.push((*i, theme().muted_foreground, format!("{} stopped", x.name), format!("last charged {} · was {}/yr", long_day(&x.last), fmt::money(x.yearly_hkd))));
+        notes.push((*i, theme().muted_foreground, format!("{} stopped", x.name), format!("last charged {} · was {}/yr", crate::store::date_label(&x.last), fmt::money(x.yearly_hkd))));
     }
     let look = if notes.is_empty() {
         ui::card().child(ui::caption_wrap("Nothing stands out: no price rises, nothing easy to forget, no duplicates."))
@@ -307,7 +297,7 @@ fn row(x: &Series, flags: &[Flag], today: chrono::NaiveDate, txn: Txn) -> View {
         chips.push(ui::tag("ended"));
     }
     let next = if x.active { x.next_from(today).map(|d| format!(" · next {}", d.format("%-d %b"))).unwrap_or_default() } else { String::new() };
-    let meta = format!("{} · {} · {} · last {}{next}", x.category, x.cadence.label(), x.account_label(), short_day(&x.last));
+    let meta = format!("{} · {} · {} · last {}{next}", x.category, x.cadence.label(), x.account_label(), crate::store::day_label(&x.last));
     let first = x.rows.first().copied();
     view()
         .flex_row()

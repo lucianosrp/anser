@@ -76,6 +76,18 @@ Build under the shared lock like every build here:
   days and your own entries: add, remove, set the threshold. Kept with the
   server's settings, else calendar.toml; the demo writes only a file
   `FINANCE_DESKTOP_CALENDAR` names (budgets likewise), never your own.
+- **Banks:** the tiles, a banner when an export is stale, each bank's
+  accounts and pockets, the currency mix, cash over time, net cashflow per
+  month (in up, out down), and what you're owed (deposits, the partner,
+  reimbursements; the same card Overview's tile opens).
+- **Crypto:** two tabs. Overview: holdings, the gain (one tile, or recurring
+  buys and all coins apart when coins came in from elsewhere), BTC's average
+  cost, the prices and their age, value against money in, the wallets and
+  the last 30 days' moves. BTC DCA (the current plan or every BTC buy): the
+  edge over the average price, the position, against a lump sum, the
+  months kept up, the weekly close on a log scale with your average and
+  every buy as a dot sized by its amount, value against money in, bought per
+  month, every buy's return today, and where you bought.
 
 Every other page says it isn't here yet.
 
@@ -100,7 +112,9 @@ of the crates' version (0.8.1).
   length follows it; rem lengths follow the theme's `font-size` token.
 - `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
   sparklines, the pace bar).
-- `src/charts.rs`: the bar charts the pages share.
+- `src/charts.rs`: the charts the pages share: stacked bars (negative parts
+  go down), and lines over time (fills, sized dots, a log axis drawn as ln v
+  since NSH has no log scale).
 - `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by
   Transactions and Spending.
 - `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's

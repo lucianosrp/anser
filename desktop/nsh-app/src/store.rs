@@ -193,3 +193,17 @@ pub fn next30(s: &Store, cal: &Calendar) -> recurring::Outlook {
 }
 
 pub type Shared = Arc<Store>;
+
+/// "2026-12-10" -> "10 Dec"; anything else comes back as given.
+pub fn day_label(d: &str) -> String {
+    NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d")
+        .map(|d| d.format("%-d %b").to_string())
+        .unwrap_or_else(|_| d.to_string())
+}
+
+/// "2026-12-07" -> "7 Dec 2026"; anything else comes back as given.
+pub fn date_label(d: &str) -> String {
+    NaiveDate::parse_from_str(d.get(..10).unwrap_or(d), "%Y-%m-%d")
+        .map(|d| d.format("%-d %b %Y").to_string())
+        .unwrap_or_else(|_| d.to_string())
+}

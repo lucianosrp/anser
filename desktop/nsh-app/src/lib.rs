@@ -53,6 +53,7 @@ struct Ui {
     bud: pages::budgets::Bud,
     subs: pages::subscriptions::Subs,
     cf: pages::cashflow::Cf,
+    crypto: pages::crypto::Crypto,
 }
 
 impl Ui {
@@ -121,6 +122,7 @@ pub fn App() -> impl IntoElement {
         bud: pages::budgets::Bud::new(),
         subs: pages::subscriptions::Subs::new(),
         cf: pages::cashflow::Cf::new(),
+        crypto: pages::crypto::Crypto::new(),
     };
     keys(ui);
     load(ui);
@@ -389,6 +391,7 @@ fn main(ui: Ui) -> View {
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
+                Page::Crypto => pages::crypto::render(s, ui.crypto),
                 Page::Transactions => {
                     // the table scrolls itself and fills the window
                     fills = true;

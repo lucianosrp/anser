@@ -99,10 +99,6 @@ fn setup_card() -> View {
         .child(ui::caption_wrap("Add your rent or mortgage to see them here: the lease and the deposit with a reminder before the lease ends, or the balance, the payoff and your equity. Set it up in Anser, Settings › Home (Settings isn't in this app yet)."))
 }
 
-fn long_day(d: &str) -> String {
-    NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|d| d.format("%-d %b %Y").to_string()).unwrap_or_else(|_| d.to_string())
-}
-
 fn days(n: i64) -> String {
     format!("{n} day{}", if n == 1 { "" } else { "s" })
 }
@@ -143,12 +139,12 @@ fn lease_card(h: &HomeSetup, ccy: &str, costs: &LivingCosts, today: &str) -> Vie
     let (fig, sub, chip) = match lease.state(today) {
         Some(LeaseState::Active { days_left, renew }) => (
             days(days_left),
-            format!("left, ends {}", long_day(lease.end.as_deref().unwrap_or(""))),
+            format!("left, ends {}", crate::store::date_label(lease.end.as_deref().unwrap_or(""))),
             renew.then(|| ui::chip("renewal due", ui::tok("warning"))),
         ),
         Some(LeaseState::Ended { days_ago }) => (
             "Ended".to_string(),
-            format!("{} ago, on {}", days(days_ago), long_day(lease.end.as_deref().unwrap_or(""))),
+            format!("{} ago, on {}", days(days_ago), crate::store::date_label(lease.end.as_deref().unwrap_or(""))),
             Some(ui::chip("ended", ui::money_out())),
         ),
         None => ("No end date".to_string(), "add the lease's dates in Settings › Home".to_string(), None),
@@ -192,7 +188,7 @@ fn deposit_card(d: &home::OneOff, ccy: &str, status: &DepositStatus) -> View {
     let (chip, note) = match status {
         DepositStatus::Held => (ui::chip("held", ui::tok("warning")), "Still held by the landlord".to_string()),
         DepositStatus::Returned { on: Some(on), by_setting } => (
-            ui::chip(format!("returned {}", long_day(on)), ui::money_in()),
+            ui::chip(format!("returned {}", crate::store::date_label(on)), ui::money_in()),
             if *by_setting { "Returned on the date in your setup".to_string() } else { "The bank rows show the refund".to_string() },
         ),
         DepositStatus::Returned { on: None, .. } => (ui::chip("returned", ui::money_in()), "The bank rows show it refunded".to_string()),
@@ -201,7 +197,7 @@ fn deposit_card(d: &home::OneOff, ccy: &str, status: &DepositStatus) -> View {
         .child(view().h(px(18.0)).child(ui::eyebrow_info("Deposit", explain)))
         .child(view().flex_row().flex_wrap().items_center().gap(px(8.0)).child(figure(fmt::amount_in(ccy, d.amount))).child(chip))
         .child(ui::caption(match d.date.as_deref().filter(|x| !x.trim().is_empty()) {
-            Some(x) => format!("paid {}", long_day(x)),
+            Some(x) => format!("paid {}", crate::store::date_label(x)),
             None => "no paid date in your setup".to_string(),
         }))
         .child(ui::caption_wrap(note))
@@ -307,15 +303,11 @@ fn chart(c: &LivingCosts) -> View {
         .child(ui::card().child(chart))
 }
 
-fn day_label(d: &str) -> String {
-    NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|d| d.format("%b %-d").to_string()).unwrap_or_else(|_| d.to_string())
-}
-
 fn bills_section(bills: &[Bill], rent_set: bool) -> View {
     let explain = "What comes back: each home category with at least two months of payments. Typical is the usual amount before the last one; \
         missing means the next payment is a week overdue; high means the last one was over 1.5 times the typical.";
     let rows = bills.iter().map(|b| {
-        let due = if b.missing { format!("was due {}", day_label(&b.next)) } else { format!("next {}", day_label(&b.next)) };
+        let due = if b.missing { format!("was due {}", crate::store::day_label(&b.next)) } else { format!("next {}", crate::store::day_label(&b.next)) };
         view().flex_row().items_center().gap(px(12.0)).py(px(6.0)).px(px(4.0))
             .child(category::tile(&b.category, 26.0))
             .child(view().flex_1().min_w(px(0.0))
@@ -329,7 +321,7 @@ fn bills_section(bills: &[Bill], rent_set: bool) -> View {
             .when(b.high, |d| d.child(ui::chip("high", ui::tok("warning"))))
             .child(view().items_end().flex_shrink_0()
                 .child(text(fmt::money(b.last_amount)).text_size(px(ts::BODY)).tabular_nums())
-                .child(ui::caption(format!("last {} · {due}", day_label(&b.last_date)))))
+                .child(ui::caption(format!("last {} · {due}", crate::store::day_label(&b.last_date)))))
     });
     view().gap(px(8.0))
         .child(ui::section_info("Bills", "rent first, then what repeats", explain))
