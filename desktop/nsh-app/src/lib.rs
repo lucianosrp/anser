@@ -1,17 +1,12 @@
 //! Anser on NSH (nsh.dev): the desktop app's pages, ported from the GPUI app
-//! (desktop/app) one at a time, on the same data and logic (finance-core).
+//! (desktop/app), on the same data and logic (finance-core).
 //!
-//! The shell: the sidebar (every page, grouped as in the GPUI app; the ones
-//! not ported yet say so), the header (title, the local copy's state,
-//! privacy and dark / light), the keyboard (Ctrl+1…9, Ctrl+Y, Ctrl+U,
-//! Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark / light), and the theme
-//! from the GPUI app's theme.toml.
-//!
-//! The search palette (Ctrl+K) is palette.rs.
-//!
-//! Not here yet: sync (this app reads the copy the GPUI app keeps current),
-//! the unlock screen for a passphrase copy, the compact
-//! (phone) layout and the collapsed sidebar.
+//! The shell: the sidebar (every page, grouped as in the GPUI app), the
+//! header (title, the local copy's state as a pill that syncs, privacy and
+//! dark / light), the keyboard (Ctrl+1…9, Ctrl+Y, Ctrl+U, Ctrl+, for pages;
+//! Ctrl+R sync; Ctrl+K the search palette, palette.rs; Ctrl+H privacy;
+//! Ctrl+T dark / light), the theme from theme.toml, the unlock screen for a
+//! passphrase copy (unlock.rs), and the sync of the local copy.
 
 pub mod category;
 pub mod charts;
