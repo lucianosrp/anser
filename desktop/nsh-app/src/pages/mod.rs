@@ -15,6 +15,7 @@ pub mod overview;
 pub mod owed;
 pub mod projection;
 pub mod review;
+pub mod settings;
 pub mod spending;
 pub mod spending_home;
 pub mod subscriptions;
@@ -85,7 +86,7 @@ impl Page {
 
     /// Drawn by this app yet (else a pointer back to the GPUI app).
     pub fn ported(self) -> bool {
-        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Travel | Page::Review | Page::Coverage | Page::Doctor | Page::Transactions | Page::Subscriptions | Page::CashFlow | Page::Banks | Page::Crypto | Page::Investments | Page::Broker)
+        matches!(self, Page::Overview | Page::Spending | Page::Budgets | Page::Travel | Page::Review | Page::Coverage | Page::Doctor | Page::Settings | Page::Transactions | Page::Subscriptions | Page::CashFlow | Page::Banks | Page::Crypto | Page::Investments | Page::Broker)
     }
 
     pub fn label(self) -> &'static str {

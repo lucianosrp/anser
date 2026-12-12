@@ -41,7 +41,7 @@ fn native(registry: &mut Registry) {
 
 /// Pulling a fresh copy from the server.
 #[derive(Clone, PartialEq)]
-enum Sync {
+pub(crate) enum Sync {
     Idle,
     Running,
     Failed(String),
@@ -68,6 +68,9 @@ struct Ui {
     cov: pages::coverage::Cov,
     sync: Signal<Sync>,
     doc: pages::doctor::Doc,
+    set: pages::settings::Set,
+    /// bumps when the look changes in Settings (every page redraws)
+    look: Signal<u32>,
 }
 
 impl Ui {
@@ -125,6 +128,30 @@ impl Ui {
         self.zoom.set(z);
     }
 
+    /// Settings changed the look: save the key, apply it, draw again.
+    fn set_look(self, key: &str, value: toml::Value) {
+        theme::save_key(key, value);
+        let cfg = theme::Config::load();
+        match key {
+            "mode" => {
+                set_color_scheme(theme::appearance(&cfg.mode));
+                self.dark.set(cfg.mode != "light");
+            }
+            "palette" => {
+                theme::set_terminal(cfg.palette == "terminal");
+                if theme::terminal() {
+                    for face in theme::TERMINAL_FONTS {
+                        let _ = nsh_core::element::register_font(face);
+                    }
+                }
+            }
+            "logos" => logo::set_on(cfg.logos),
+            _ => {}
+        }
+        apply_tokens(&cfg);
+        self.look.update(|n| *n += 1);
+    }
+
     fn toggle_dark(self) {
         let dark = !self.dark.get_untracked();
         self.dark.set(dark);
@@ -156,6 +183,7 @@ pub fn App() -> impl IntoElement {
     apply_tokens(&cfg);
     set_color_scheme(theme::appearance(&cfg.mode));
     fmt::set_private(cfg.privacy);
+    logo::set_on(cfg.logos);
     let page = signal(Page::Overview);
     let ui = Ui {
         page,
@@ -176,6 +204,8 @@ pub fn App() -> impl IntoElement {
         cov: pages::coverage::Cov::new(),
         sync: signal(Sync::Idle),
         doc: pages::doctor::Doc::new(),
+        set: pages::settings::Set::new(),
+        look: signal(0),
     };
     keys(ui);
     load(ui);
@@ -435,7 +465,7 @@ fn header(ui: Ui, p: Page) -> View {
 }
 
 /// "3 min ago"
-fn ago(ms: i64) -> String {
+pub(crate) fn ago(ms: i64) -> String {
     let secs = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 1000;
     match secs {
         0..=59 => "just now".into(),
@@ -450,6 +480,7 @@ fn main(ui: Ui) -> View {
         // tracked: the page, the copy, privacy (every amount is drawn again)
         let p = ui.page.get();
         let _ = ui.private.get();
+        let _ = ui.look.get();
         ui::set_dark(ui.dark.get());
         let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
@@ -464,6 +495,14 @@ fn main(ui: Ui) -> View {
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
+                Page::Settings => pages::settings::render(ui.set, pages::settings::Hooks {
+                    look: std::rc::Rc::new(move |k, v| ui.set_look(k, v)),
+                    zoom: std::rc::Rc::new(move |z| ui.set_zoom(z)),
+                    sync_now: std::rc::Rc::new(move || ui.sync_now()),
+                    doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
+                    sync: ui.sync,
+                }, ui.dark.get_untracked(), s.bundle.generated_at(),
+                    finance_core::capabilities::Capabilities::of(&s.bundle).server_version().map(String::from)),
                 Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
                     sync: std::rc::Rc::new(move || ui.sync_now()),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),

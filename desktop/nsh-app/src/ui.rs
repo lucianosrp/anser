@@ -458,3 +458,11 @@ pub fn is_dark() -> bool {
 pub fn hsla(c: AdaptiveColor) -> nsh_core::color::Hsla {
     if is_dark() { c.dark } else { c.light }
 }
+
+/// `#rrggbb` (or `#rgb`) as a color, the same in both modes (a swatch).
+pub fn hex_color(hex: &str) -> AdaptiveColor {
+    let h = hex.trim().trim_start_matches('#');
+    let full: String = if h.len() == 3 { h.chars().flat_map(|c| [c, c]).collect() } else { h.chars().take(6).collect() };
+    let v = u32::from_str_radix(&full, 16).unwrap_or(0x808080);
+    AdaptiveColor::rgb(v, v)
+}

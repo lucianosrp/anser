@@ -223,7 +223,18 @@ pub fn for_entry(e: &Entry) -> Mark {
 }
 
 /// A `size`-px rounded tile with the mark, in the theme's colors.
+static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Logos on (theme.toml `logos`); off, a logo's place shows initials.
+pub fn set_on(on: bool) {
+    ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn tile(mark: Mark, size: f32) -> View {
+    let mark = match mark {
+        Mark::Logo(slug) if !ON.load(std::sync::atomic::Ordering::Relaxed) => Mark::Monogram(slug.chars().take(2).collect::<String>().to_uppercase()),
+        m => m,
+    };
     let base = view()
         .w(px(size))
         .h(px(size))

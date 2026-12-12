@@ -133,6 +133,12 @@ Build under the shared lock like every build here:
   installing the web app) and system commands to copy. The launcher and GPU
   rows are left out: the launcher belongs to the real app, and the GPU row
   is about GPUI's renderer.
+- **Settings:** General (mode, palette with a preview per palette, accent:
+  the theme's, the desktop's or a hex, zoom, the desktop theme it follows,
+  logos; applied live and saved to theme.toml) and the keys; Sync & storage
+  (the server URL, saved and tested, and the local copy, with Sync now).
+  Account, Data sources, Supported sources, Home and Assistants are still
+  the GPUI app's.
 
 Every other page says it isn't here yet.
 

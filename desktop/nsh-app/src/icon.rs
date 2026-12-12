@@ -51,6 +51,7 @@ const ICONS: &[(&str, &str)] = &[
     ("gamepad-2", include_str!("../assets/icons/gamepad-2.svg")),
     ("gem", include_str!("../assets/icons/gem.svg")),
     ("gift", include_str!("../assets/icons/gift.svg")),
+    ("check", include_str!("../assets/icons/check.svg")),
     ("globe", include_str!("../assets/icons/globe.svg")),
     ("graduation-cap", include_str!("../assets/icons/graduation-cap.svg")),
     ("hand-coins", include_str!("../assets/icons/hand-coins.svg")),

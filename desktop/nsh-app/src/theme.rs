@@ -254,6 +254,10 @@ impl Config {
 pub fn save_key(key: &str, value: toml::Value) {
     let p = path();
     let mut table: toml::Table = std::fs::read_to_string(&p).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
+    // a file without `mode` reads as the old dark default: a new one keeps "system"
+    if !table.contains_key("mode") && key != "mode" {
+        table.insert("mode".into(), Config::load().mode.into());
+    }
     table.insert(key.into(), value);
     if let Some(dir) = p.parent() {
         let _ = std::fs::create_dir_all(dir);
@@ -334,6 +338,49 @@ fn named(id: &str, dark: bool) -> Option<Roles> {
             "#3f6f93", "#a5584c", "#6a5fa3", "#3d7c75"],
         _ => return None,
     })
+}
+
+/// The palettes Settings offers: (id, label).
+pub const PALETTES: [(&str, &str); 8] = [
+    ("warm", "Warm"), ("nord", "Nord"), ("catppuccin", "Catppuccin"), ("gruvbox", "Gruvbox"),
+    ("tokyo-night", "Tokyo Night"), ("rose-pine", "Rosé Pine"), ("glass", "Glass"), ("terminal", "Terminal"),
+];
+
+/// A palette's swatch in Settings: background, card, accent, a chart color.
+pub fn preview(id: &str, dark: bool) -> [String; 4] {
+    let cfg = Config { palette: id.into(), accent: "warm".into(), ..Config::default() };
+    let r = roles(&cfg, dark);
+    let get = |role: &str| r.iter().find(|(k, _)| *k == role).map(|(_, v)| v[..7.min(v.len())].to_string()).unwrap_or_default();
+    [get("background"), get("card"), get("primary"), get("chart_2")]
+}
+
+/// A hex accent Settings can apply.
+pub fn hex_ok(s: &str) -> bool {
+    hex_accent(s.trim()).is_some()
+}
+
+/// The desktop theme's accent (Omarchy's or matugen's primary), if one is found.
+pub fn desktop_accent(cfg: &Config, dark: bool) -> Option<String> {
+    desktop(cfg, dark)?.into_iter().find(|(r, _)| *r == "primary").map(|(_, c)| c[..7.min(c.len())].to_string())
+}
+
+/// Settings' "Desktop theme source" line: (found, what it reads).
+pub fn desktop_source(cfg: &Config) -> (bool, String) {
+    let matugen = expand(&cfg.matugen_file);
+    let found = |name: &str, p: &std::path::Path| (true, format!("{name}: {}", p.display()));
+    match cfg.desktop_theme.as_str() {
+        "matugen" if matugen.is_file() => found("matugen", &matugen),
+        "omarchy" => match omarchy_file(cfg) {
+            Some(f) => found("Omarchy", &f),
+            None => (false, "Omarchy: no colors.toml found".into()),
+        },
+        "matugen" => (false, format!("matugen: {} not found", matugen.display())),
+        _ => match omarchy_file(cfg) {
+            Some(f) => found("Omarchy", &f),
+            None if matugen.is_file() => found("matugen", &matugen),
+            None => (false, "none found (Omarchy's colors.toml or matugen's colors.json)".into()),
+        },
+    }
 }
 
 /// `#rrggbb` (or `#rgb`): a hex accent from theme.toml.
