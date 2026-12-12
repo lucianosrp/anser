@@ -14,6 +14,8 @@
 pub mod category;
 pub mod charts;
 pub mod filterbar;
+#[path = "../../app/src/formats.rs"]
+pub mod formats;
 pub mod fmt;
 pub mod icon;
 pub mod logo;
@@ -66,6 +68,7 @@ struct Ui {
     trav: pages::travel::Trav,
     rev: pages::review::Rev,
     cov: pages::coverage::Cov,
+    up: pages::upload::Up,
     sync: Signal<Sync>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
@@ -111,6 +114,11 @@ impl Ui {
             }
             self.doc.synced();
         });
+    }
+
+    /// What the Upload page asks of the app.
+    fn upload_hooks(self) -> pages::upload::Hooks {
+        pages::upload::Hooks { saved: std::rc::Rc::new(move || self.sync_now()) }
     }
 
     fn toggle_private(self) {
@@ -202,6 +210,7 @@ pub fn App() -> impl IntoElement {
         trav: pages::travel::Trav::new(),
         rev: pages::review::Rev::new(),
         cov: pages::coverage::Cov::new(),
+        up: pages::upload::Up::new(),
         sync: signal(Sync::Idle),
         doc: pages::doctor::Doc::new(),
         set: pages::settings::Set::new(),
@@ -227,6 +236,18 @@ pub fn App() -> impl IntoElement {
                     .text_color(t.foreground)
                     .child(sidebar(ui))
                     .child(main(ui))
+                    .child(pages::upload::drag_overlay(ui.up.over))
+                    // files dropped anywhere: the Upload page takes them
+                    .on_file_drag_enter(move |_: &FileDragEvent| ui.up.over.set(true))
+                    .on_file_drag_leave(move || ui.up.over.set(false))
+                    .on_file_drop(move |e: &FileDropEvent| {
+                        ui.up.over.set(false);
+                        let paths: Vec<_> = e.uris.iter().filter_map(|u| pages::upload::model::path_of_uri(u)).collect();
+                        if !paths.is_empty() {
+                            ui.go(Page::Upload);
+                            ui.up.add(paths, ui.upload_hooks());
+                        }
+                    })
                     .into_element()]
             })
         })
@@ -507,6 +528,7 @@ fn main(ui: Ui) -> View {
                     sync: std::rc::Rc::new(move || ui.sync_now()),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
                 }),
+                Page::Upload => pages::upload::render(s, ui.up, ui.upload_hooks()),
                 Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
                     ui.trav.year.set(Some(y));
