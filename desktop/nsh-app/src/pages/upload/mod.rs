@@ -155,7 +155,7 @@ impl Up {
         });
         for _ in 0..model::parallel().min(ids.len()) {
             let flow = flow.clone();
-            spawn(async move { self.worker(flow).await });
+            ui::task(async move { self.worker(flow).await });
         }
         self.start_tick();
     }
@@ -195,7 +195,7 @@ impl Up {
         if flow.sending.replace(true) {
             return;
         }
-        spawn(async move {
+        ui::task(async move {
             let (server, replica) = (model::server(flow.demo), model::replica(flow.demo));
             if flow.known.borrow().is_none() {
                 let (s, r) = (server.clone(), replica.clone());
@@ -254,7 +254,7 @@ impl Up {
             return;
         }
         self.ticking.set(true);
-        spawn(async move {
+        ui::task(async move {
             while self.rows.with_untracked(|r| r.0.summary().busy > 0) {
                 timer(Duration::from_millis(90)).await;
                 self.spin.update(|n| *n = (*n + 1) % SPINNER.len());
@@ -265,7 +265,7 @@ impl Up {
 
     /// Pick files with the system's dialog.
     fn choose(self, hooks: Hooks) {
-        spawn(async move {
+        ui::task(async move {
             match pick_paths(OpenDialog::files().multiple(true).title("Upload exports").button_label("Upload")).await {
                 Ok(Some(paths)) => self.add(paths, hooks),
                 Ok(None) => {}
