@@ -372,6 +372,8 @@ pub enum Btn {
     Outline,
     /// text only
     Ghost,
+    /// what can't be undone: money-out red, outlined
+    Danger,
 }
 
 /// A small button: an optional icon and a label.
@@ -380,6 +382,7 @@ pub fn button(label: &str, icon: Option<&str>, kind: Btn, press: impl Fn() + 'st
         Btn::Primary => (theme().primary_foreground, theme().primary, theme().primary),
         Btn::Outline => (theme().foreground, theme().background.opacity(0.0), theme().border),
         Btn::Ghost => (theme().muted_foreground, theme().background.opacity(0.0), theme().background.opacity(0.0)),
+        Btn::Danger => (money_out(), money_out().opacity(0.08), money_out().opacity(0.5)),
     };
     let mut b = view()
         .flex_row()

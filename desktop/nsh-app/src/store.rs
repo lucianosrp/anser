@@ -74,13 +74,17 @@ pub fn load() -> Result<Store, Missing> {
         finance_engine::demo::write(&dir, today()).map_err(|e| Missing::NoCopy(format!("the demo couldn't be built: {e:#}")))?;
         dir
     } else {
-        // a keyring-kept key unlocks at once; a passphrase copy needs
-        // FINANCE_DESKTOP_PASSPHRASE until this app has its unlock screen
+        // a keyring-kept key (or FINANCE_DESKTOP_PASSPHRASE) unlocks at
+        // once; else the unlock screen asks (crate::unlock)
         if finance_core::replica::unlock_for_tools().is_err() && finance_core::replica::locked() {
             return Err(Missing::Locked);
         }
         cache::dir()
     };
+    // never synced: nothing to explain
+    if !dir.join("finance.db").exists() {
+        return Err(Missing::NoCopy(String::new()));
+    }
     read(dir).map_err(|e| Missing::NoCopy(format!("{e:#}")))
 }
 

@@ -10,7 +10,8 @@ It reads the same data as the GPUI app: the local replica
 (`finance_core::cache`), with the same `finance-core` logic, and the same
 `theme.toml`, `budgets.toml` and `calendar.toml`. It syncs that replica
 itself (Ctrl+R or the status pill; on start when the copy is over an hour
-old).
+old). A passphrase-encrypted copy opens behind an unlock screen
+(`FINANCE_DESKTOP_PASSPHRASE` still skips it), with Start over for a lost key.
 
 ```sh
 cd desktop/nsh-app
@@ -172,8 +173,7 @@ Every page of the GPUI app is here; only the Settings tabs above remain.
 ## Not yet
 
 The search
-palette, the unlock screen for a passphrase-encrypted copy (set
-`FINANCE_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
+palette, the compact phone layout, the
 collapsed sidebar, the accounts menu, "Saved" filters and glass's
 transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
 of the crates' version (0.9.0).

@@ -29,7 +29,7 @@ use finance_core::portfolio::{Account, Holding};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
-pub use model::{Config, Model, words};
+pub use model::{Config, Model, config_path, words};
 pub use overview::Go;
 
 use crate::store::Store;

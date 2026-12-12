@@ -24,6 +24,7 @@ pub mod pages;
 pub mod store;
 pub mod theme;
 pub mod ui;
+pub mod unlock;
 pub mod zoom;
 
 use crate::zoom::px;
@@ -67,6 +68,7 @@ struct Ui {
     inv: pages::invest::Inv,
     trav: pages::travel::Trav,
     rev: pages::review::Rev,
+    lock: unlock::Lock,
     cov: pages::coverage::Cov,
     up: pages::upload::Up,
     cats: pages::categories::Cats,
@@ -210,6 +212,7 @@ pub fn App() -> impl IntoElement {
         inv: pages::invest::Inv::new(),
         trav: pages::travel::Trav::new(),
         rev: pages::review::Rev::new(),
+        lock: unlock::Lock::new(),
         cov: pages::coverage::Cov::new(),
         up: pages::upload::Up::new(),
         cats: pages::categories::Cats::new(),
@@ -366,6 +369,7 @@ fn sidebar(ui: Ui) -> View {
         .child(dynamic(move || {
             let line = ui.store.with(|s| match s {
                 Some(Ok(s)) => format!("{} entries on this machine", fmt::count(s.ledger.entries.len() as f64)),
+                Some(Err(Missing::Locked)) => "the local copy is locked".into(),
                 Some(Err(_)) => "no local copy yet".into(),
                 None => "loading the local copy…".into(),
             });
@@ -437,6 +441,7 @@ fn header(ui: Ui, p: Page) -> View {
                     }
                     None => (current_theme().muted_foreground, "Never synced".into(), "Press to sync (Ctrl+R).".into()),
                 },
+                Some(Err(Missing::Locked)) => (current_theme().muted_foreground, "Locked".into(), "Unlock the local copy first.".into()),
                 _ => (current_theme().muted_foreground, "No local copy".into(), "Press to sync (Ctrl+R).".into()),
             }),
         };
@@ -508,6 +513,8 @@ fn main(ui: Ui) -> View {
         let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
             None => vec![ui::caption("Loading the local copy…").into_element()],
+            // a passphrase copy: its unlock screen in place of every page
+            Some(Err(Missing::Locked)) => vec![unlock::render(ui.lock, Rc::new(move || load(ui)), Rc::new(move || { load(ui); ui.sync_now() })).into_element()],
             Some(Err(m)) => vec![missing(m).into_element()],
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), ui.growth),
@@ -562,10 +569,11 @@ fn main(ui: Ui) -> View {
 
 fn missing(m: &Missing) -> View {
     let (title, body) = match m {
-        Missing::Locked => ("The local copy is locked".to_owned(),
-            "It is encrypted with a passphrase. Unlock it in Anser, or start this app with FINANCE_DESKTOP_PASSPHRASE set.".to_owned()),
-        Missing::NoCopy(why) => ("No local copy yet".to_owned(),
-            format!("Sign in and sync in Anser first, or try the demo household: anser-nsh --demo. ({why})")),
+        Missing::Locked => ("The local copy is locked".to_owned(), String::new()),
+        Missing::NoCopy(why) if why.is_empty() => ("No local copy yet".to_owned(),
+            "Sync it from your server (Ctrl+R, or the pill above), or try the demo household: anser-nsh --demo.".to_owned()),
+        Missing::NoCopy(why) => ("The local copy couldn't be read".to_owned(),
+            format!("Sync again to replace it (Ctrl+R), or open Doctor. ({why})")),
     };
     ui::card().p(px(28.0)).gap(px(8.0)).child(ui::title(title)).child(ui::caption_wrap(body))
 }
