@@ -118,7 +118,7 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
         .children(accts.iter().enumerate().map(|(i, a)| row(i, *a)))
         .when(m.pause.is_some() && accts.contains(&Account::Crypto), |v| {
             let p = m.pause.as_ref().unwrap();
-            let usd = |v: f64| fmt::amount_in("USD", v);
+            let usd = |v: f64| fmt::money(v * m.p.usd);
             v.child(note(format!("BTC buying paused {} months ({} to {}). Buying the usual {} a month through it would have put in {}, worth {} today: the pause {} {}.",
                 p.months, fmt::month_label(&p.from), fmt::month_label(&p.to), usd(p.monthly_usd), usd(p.money_usd), usd(p.value_usd),
                 if p.cost_usd() >= 0. { "cost" } else { "saved" }, usd(p.cost_usd().abs()))))

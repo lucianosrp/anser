@@ -270,8 +270,8 @@ fn page(s: &Store, cal: &Calendar, month: i32, form_open: bool, note: Option<Str
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
         .child(Tile::explained("Expected out",
             "Recurring charges paid from a bank account, the card bill, and your own entries, from today to the end of the month. Card charges ride on the card bill, so they're listed but not counted twice.",
-            fmt::money(exp_out)).sub(if month == 0 { format!("{} · from today", start.format("%b")) } else { format!("all of {}", start.format("%B")) }).tone(ui::money_out()).min_w(200.).render())
-        .child(Tile::new("Expected in", fmt::money(exp_in)).sub("pay and repayments").tone(ui::money_in()).min_w(200.).render())
+            fmt::outflow(exp_out)).sub(if month == 0 { format!("{} · from today", start.format("%b")) } else { format!("all of {}", start.format("%B")) }).tone(ui::money_out()).min_w(200.).render())
+        .child(Tile::new("Expected in", fmt::inflow(exp_in)).sub("pay and repayments").tone(ui::money_in()).min_w(200.).render())
         .child(low_tile.min_w(200.).render())
         .child(Tile::new("Cash today", fmt::money(cash))
             .sub(if cal.accounts.is_empty() { "all bank accounts".into() } else { cal.accounts.join(", ") }).min_w(200.).render())

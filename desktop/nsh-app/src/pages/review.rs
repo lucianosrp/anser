@@ -192,8 +192,8 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
         .child(card_head("calendar-range", theme().primary, &format!("{year} in review")))
         .child(text(sentence).text_size(px(18.0)).line_height(px(26.0)).max_w(px(760.0)))
         .child(view().flex_row().flex_wrap().gap(px(sp::XL)).items_start()
-            .child(big("Earned", fmt::money(r.income), String::new(), ui::money_in(), change_chip(r.income, r.prev_income, true, year)))
-            .child(big("Spent", fmt::money(r.spending), format!("{} a month on average", fmt::money(r.avg_month_spend())), ui::money_out(),
+            .child(big("Earned", fmt::inflow(r.income), String::new(), ui::money_in(), change_chip(r.income, r.prev_income, true, year)))
+            .child(big("Spent", fmt::outflow(r.spending), format!("{} a month on average", fmt::money(r.avg_month_spend())), ui::money_out(),
                 change_chip(r.spending, r.prev_spending, false, year)))
             .child(big("Saved", fmt::signed_money(r.saved()), format!("{rate:.0}% savings rate"), ui::signed_color(r.saved()), None)));
 
@@ -289,7 +289,7 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
             .child(view().flex_1().min_w(px(0.0))
                 .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
                 .child(ui::caption(e.category.clone()).number_of_lines(1u32)))
-            .child(text(fmt::money(v)).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
+            .child(text(fmt::outflow(v)).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
     }));
 
     // ---- away, invested, BTC ----

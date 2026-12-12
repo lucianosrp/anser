@@ -303,8 +303,8 @@ fn month_view(s: &Rc<Store>, f: &Figures, query: &str, selected: Option<String>,
     // ---- the four numbers ----
     let vs_prev = prev_spend.filter(|p| *p > 0.).map(|p| format!(" · {}{:.0}% vs prev", if spend >= p { "+" } else { "−" }, ((spend - p) / p * 100.).abs())).unwrap_or_default();
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
-        .child(Tile::new("Income", fmt::money(income)).sub(label.clone()).tone(ui::money_in()).min_w(200.).render())
-        .child(Tile::new("Spending", fmt::money(spend)).sub(format!("fixed {} · variable {}{vs_prev}", fmt::compact(fixed), fmt::compact(variable)))
+        .child(Tile::new("Income", fmt::inflow(income)).sub(label.clone()).tone(ui::money_in()).min_w(200.).render())
+        .child(Tile::new("Spending", fmt::outflow(spend)).sub(format!("fixed {} · variable {}{vs_prev}", fmt::compact(fixed), fmt::compact(variable)))
             .tone(ui::money_out()).min_w(200.).render())
         .child(Tile::new("Saved", fmt::signed_money(net)).sub(if income > 0. { format!("{:.0}% of income", net / income * 100.) } else { String::new() })
             .tone(ui::signed_color(net)).min_w(200.).render())

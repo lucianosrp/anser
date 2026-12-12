@@ -183,7 +183,7 @@ fn costs(b: &Bundle, m: &Model, scope: Option<Account>) -> View {
             .child(view().flex_1().min_w(px(0.0))
                 .child(text(label.to_string()).text_size(px(ts::BODY)).font_weight(w))
                 .when(!sub.is_empty(), |v| v.child(ui::caption_wrap(sub))))
-            .child(text(format!("{} /yr", fmt::money(v))).text_size(px(ts::BODY)).font_weight(w).tabular_nums().number_of_lines(1u32)
+            .child(text(format!("{} /yr", if v < 0. { fmt::outflow(v) } else { fmt::money(v) })).text_size(px(ts::BODY)).font_weight(w).tabular_nums().number_of_lines(1u32)
                 .text_color(c.unwrap_or(theme().foreground)))
     };
     let hr = || view().h(px(1.0)).bg(theme().border);
@@ -198,7 +198,7 @@ fn costs(b: &Bundle, m: &Model, scope: Option<Account>) -> View {
         .child(row("Fund and platform fees", fees_sub, running, false, None))
         .when(show_broker, |v| v.child(hr()).child(row("Commissions", format!("{} buys in the last {} days, scaled to a year", m.fees_yr.trades_in_window, m.fees_yr.window_days), commissions, false, None)))
         .child(hr())
-        .child(row("Fees, total", "what leaves your money".into(), fees_yr, true, Some(ui::money_out())))
+        .child(row("Fees, total", "what leaves your money".into(), -fees_yr, true, Some(ui::money_out())))
         .when(drag > 0., |v| v.child(view().h(px(sp::M)))
             .when(bank_drag > 0., |v| v.child(row("Bank cash at the T-bill rate", format!("{} in the banks at {rate:.2}%", fmt::compact(cost(&["cash_drag", "cash_hkd"]).unwrap_or(0.))), bank_drag, false, None)).child(hr()))
             .when(broker_drag > 0., |v| v.child(row("Broker cash at the T-bill rate", format!("{} waiting in the broker account", fmt::compact(m.broker_cash)), broker_drag, false, None)).child(hr()))
@@ -302,7 +302,7 @@ fn commissions(m: &Model) -> View {
             .sub(format!("{:.2}% of {} a year bought", proj.actual_pct(), fmt::money(proj.money_yr_hkd))).min_w(180.).render())
         .child(Tile::explained("On Tiered (approx.)", "The same orders priced with IBKR's Tiered components: a lower minimum plus exchange and clearing fees. Approximate: check IBKR's current schedule.",
             format!("{}/yr", fmt::money(proj.tiered_yr_hkd)))
-            .sub(format!("history {} instead of {}", fmt::money(all.tiered_hkd), fmt::money(all.fixed_hkd))).tone(ui::money_in()).min_w(180.).render());
+            .sub(format!("history {} instead of {}", fmt::money(all.tiered_hkd), fmt::money(all.fixed_hkd))).min_w(180.).render());
 
     // the order size for a fee under 0.25%, per venue
     let mut venues: BTreeMap<(String, String), Vec<&fees::Repriced>> = BTreeMap::new();

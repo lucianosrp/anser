@@ -129,7 +129,7 @@ fn page(s: &Store, tr: Trav, txn: Txn, year: Option<i32>, open: Option<usize>) -
     let biggest = trips.iter().enumerate().filter(|(i, _)| keep(*i)).map(|(_, t)| t).max_by(|a, b| a.total_hkd().total_cmp(&b.total_hkd()));
     let tiles = view().flex_row().flex_wrap().gap(px(sp::GRID))
         .child(Tile::new("Trips", recent.len().to_string()).sub(format!("{} away · {period}", plural(days as usize, "day"))).min_w(200.).render())
-        .child(Tile::new("Spent travelling", fmt::money(away + booked)).tone(ui::money_out())
+        .child(Tile::new("Spent travelling", fmt::outflow(away + booked)).tone(ui::money_out())
             .sub(format!("on the ground {} · booked {}", fmt::compact(away), fmt::compact(booked))).min_w(200.).render())
         .child(Tile::new("Per day away", if days > 0 { fmt::money(away / days as f64) } else { "—".into() }).sub("on the ground, bookings excluded").min_w(200.).render())
         .child(Tile::new("Biggest trip", biggest.map(|b| fmt::money(b.total_hkd())).unwrap_or_default())
@@ -293,7 +293,7 @@ fn card(s: &Store, tr: Trav, txn: Txn, i: usize, t: &Trip, expanded: bool) -> Vi
             .child(text(t.label()).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
             .child(ui::caption(format!("{} · {} · {}", span(t), plural(t.days() as usize, "day"), plural(t.away_rows.len(), "purchase")))))
         .child(view().items_end().gap(px(2.0)).flex_shrink_0()
-            .child(text(fmt::money(t.total_hkd())).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(ui::money_out()))
+            .child(text(fmt::outflow(t.total_hkd())).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(ui::money_out()))
             .child(ui::caption(format!("{}/day · booked {}", fmt::compact(t.per_day_hkd()), fmt::compact(t.booked_hkd)))));
     let mut c = ui::card_interactive(move || tr.open.set(if expanded { None } else { Some(i) }))
         .gap(px(12.0)).child(head).child(bar).child(legend);
@@ -317,7 +317,7 @@ fn row(date: String, mark: View, title: String, sub: String, amount: f64, txn: T
         .child(view().flex_1().min_w(px(0.0))
             .child(text(title).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(ui::caption(sub).number_of_lines(1u32)))
-        .child(text(fmt::money(amount)).w(px(104.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out()))
+        .child(text(fmt::outflow(amount)).w(px(104.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out()))
 }
 
 /// Inside an open trip: the route, and the transport and stays by mode.

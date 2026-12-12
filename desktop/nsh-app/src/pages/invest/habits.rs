@@ -32,10 +32,6 @@ pub fn render(s: &Rc<Store>, m: &Model, scope: Option<Account>, inv: Inv) -> Vec
     out
 }
 
-fn amount(v: f64, ccy: &str) -> String {
-    if fmt::private() { fmt::MASK.into() } else { format!("{ccy} {}", fmt::int(v)) }
-}
-
 /// A label, a proportional bar, a figure.
 fn bar(label: String, figure: String, v: f64, max: f64, c: AdaptiveColor) -> View {
     let frac = if max > 0. { (v.abs() / max).clamp(0.004, 1.) as f32 } else { 0.004 };
@@ -130,22 +126,24 @@ fn dips(m: &Model, scope: Option<Account>) -> View {
     let cases: Vec<_> = m.dips.iter().filter(|c| mine.contains(&c.symbol.as_str())).collect();
     let ahead = cases.iter().filter(|c| c.r.dca_value() >= c.r.dip_value()).count();
     let btc = cases.iter().find(|c| c.symbol == "BTC");
+    // base currency first, the asset's own currency as the caption
+    let both = |v: f64, c: &finance_core::portfolio::DipCase| if c.currency == fmt::base_ccy() { fmt::money(v) } else { format!("{} ({})", fmt::money(v * c.fx), fmt::amount_in(&c.currency, v)) };
     let line = if cases.is_empty() {
         "Not enough price history to run the test yet.".to_string()
     } else {
         format!("On your own buys, steady buying ended level with or ahead of a perfect dip buyer in {ahead} of {} cases{}.", cases.len(),
             btc.map(|c| format!(". BTC: DCA {} against {} for the dip buyer, who still holds {} in cash waiting for a dip below the last all-time high",
-                amount(c.r.dca_value(), "USD"), amount(c.r.dip_value(), "USD"), amount(c.r.dip_cash, "USD"))).unwrap_or_default())
+                both(c.r.dca_value(), c), both(c.r.dip_value(), c), both(c.r.dip_cash, c))).unwrap_or_default())
     };
     let rows: Vec<Vec<Cell>> = cases.iter().map(|c| {
         let ahead = c.r.dca_ahead_pct();
         vec![
             cell(format!("{} · {} from {}", c.symbol, c.period, fmt::month_label(&c.first[..7]))),
             cell(fmt::count(c.buys as f64)),
-            cell(amount(c.r.money_in, &c.currency)),
-            cell(amount(c.r.dca_value(), &c.currency)),
-            cell(amount(c.r.dip_value(), &c.currency)),
-            cell(amount(c.r.dip_cash, &c.currency)),
+            cell(fmt::money(c.r.money_in * c.fx)),
+            cell(fmt::money(c.r.dca_value() * c.fx)),
+            cell(fmt::money(c.r.dip_value() * c.fx)),
+            cell(fmt::money(c.r.dip_cash * c.fx)),
             toned(pct(ahead), ui::signed_color(ahead)),
         ]
     }).collect();
@@ -155,7 +153,7 @@ fn dips(m: &Model, scope: Option<Account>) -> View {
             line))
         .when(!rows.is_empty(), |v| v.child(ui::card().gap(px(8.0))
             .child(table(&[("Asset", 0.), ("Buys", 48.), ("Money in", 100.), ("DCA", 100.), ("Dip buyer", 100.), ("Of it cash", 96.), ("DCA ahead", 76.)], rows))
-            .child(note("A dip buyer can only buy after a new all-time high confirms the bottom. A holding that keeps making new highs (or never got back to its old one) leaves the dip buyer in cash."))))
+            .child(note(format!("Amounts in {} at today's exchange rates. A dip buyer can only buy after a new all-time high confirms the bottom. A holding that keeps making new highs (or never got back to its old one) leaves the dip buyer in cash.", fmt::base_ccy())))))
 }
 
 // ------------------------------------------------------------ cash and lump
