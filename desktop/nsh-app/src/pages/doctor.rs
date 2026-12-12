@@ -576,6 +576,11 @@ fn row(doc: Doc, id: CheckId, links: &Rc<Links>) -> View {
 }
 
 pub fn render(doc: Doc, links: Links) -> Vec<AnyElement> {
+    // the demo has no server: its checks would probe the real one
+    if crate::store::demo() {
+        return vec![ui::card().gap(px(4.0)).child(ui::title("The demo has no server to check"))
+            .child(ui::caption_wrap("Doctor checks your own setup: the server, its pairing, this computer's copy. Run without --demo to see it.")).into_element()];
+    }
     // the first visit runs every check; later visits show the last run
     if doc.generation.get_untracked() == 0 {
         doc.run();

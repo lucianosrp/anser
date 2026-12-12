@@ -22,6 +22,9 @@ static DEMO: AtomicBool = AtomicBool::new(false);
 /// `--demo`: open the demo household instead of the active profile.
 pub fn set_demo(on: bool) {
     DEMO.store(on, Ordering::Relaxed);
+    // every request (client::send, sync, uploads) is the demo's: answered
+    // locally, never sent to the real server
+    finance_core::demo::force(on);
 }
 
 pub fn demo() -> bool {
