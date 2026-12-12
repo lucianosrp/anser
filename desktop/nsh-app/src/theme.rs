@@ -29,6 +29,8 @@ pub struct Config {
     pub privacy: bool,
     pub logos: bool,
     pub zoom: f32,
+    /// the sidebar is an icon rail (Ctrl+B)
+    pub sidebar_collapsed: bool,
     pub matugen_file: String,
     /// who "matugen" follows: "auto" (Omarchy when present, else matugen) | "omarchy" | "matugen"
     pub desktop_theme: String,
@@ -39,7 +41,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
-            mode: "system".into(), palette: "warm".into(), accent: "warm".into(), privacy: false, logos: true, zoom: 1.,
+            mode: "system".into(), palette: "warm".into(), accent: "warm".into(), privacy: false, logos: true, zoom: 1., sidebar_collapsed: false,
             matugen_file: "~/.local/state/quickshell/user/generated/colors.json".into(), desktop_theme: "auto".into(), omarchy_file: String::new(),
         }
     }

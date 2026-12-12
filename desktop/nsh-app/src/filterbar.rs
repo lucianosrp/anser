@@ -3,7 +3,9 @@
 //! add them (pickers with row counts, the date, amount and direction
 //! menus). It keeps no state of its own: it reads the query and hands the
 //! rewritten one to `on_query`. Transactions shows every button, Spending
-//! the accounts and categories that count.
+//! the accounts and categories that count. "Saved" names a query and brings
+//! it back (crate::saved; one popover, where the GPUI app has a menu and then
+//! a dialog).
 
 use crate::zoom::px;
 use std::rc::Rc;
@@ -119,7 +121,7 @@ pub fn bar(s: &Rc<Store>, q: &str, adds: &[Add], on_query: OnQuery) -> View {
     for &a in adds {
         bar = bar.child(add_button(s, a, &f, on_query.clone()));
     }
-    bar
+    bar.child(saved_button(&f, on_query))
 }
 
 fn chip(label: String, exclude: bool, flip: Option<impl Fn() + 'static>, remove: impl Fn() + 'static) -> View {
@@ -377,4 +379,143 @@ fn picker(s: &Rc<Store>, dim: Dim, negate: bool, f: &Filter, on_query: OnQuery) 
 
 pub fn menu_line() -> View {
     view().h(px(1.0)).my(px(4.0)).bg(theme().border)
+}
+
+/// "Saved": the saved filters (a press applies one, × deletes it), and when
+/// the bar has filters a name to save them under.
+fn saved_button(f: &Filter, on_query: OnQuery) -> AnyElement {
+    use crate::saved::SavedFilters;
+    let query = f.query();
+    let has = f.has_filters();
+    let opened = signal(false);
+    let name = signal(String::new());
+    let note: Signal<Option<String>> = signal(None);
+    // bumps when the list changes (the file is read again)
+    let rev = signal(0u32);
+    let save = {
+        let query = query.clone();
+        move || {
+            let n = name.get_untracked().trim().to_owned();
+            if n.is_empty() {
+                note.set(Some("Give it a name first.".into()));
+                return;
+            }
+            let mut list = SavedFilters::load();
+            list.put(&n, &query);
+            match list.save() {
+                Ok(()) => {
+                    note.set(Some(format!("Saved as \u{201c}{n}\u{201d}.")));
+                    name.set(String::new());
+                    rev.update(|r| *r += 1);
+                }
+                Err(e) => note.set(Some(format!("Could not save: {e}"))),
+            }
+        }
+    };
+    let list = {
+        let query = query.clone();
+        dynamic(move || {
+            if !opened.get() {
+                return vec![];
+            }
+            let _ = rev.get();
+            let saved = SavedFilters::load();
+            let mut out: Vec<AnyElement> = Vec::new();
+            if let Some(n) = note.get() {
+                out.push(ui::caption_wrap(n).px(px(8.0)).pb(px(4.0)).into_element());
+            }
+            out.push(ui::eyebrow("Saved").px(px(8.0)).pt(px(8.0)).pb(px(4.0)).into_element());
+            if saved.filters.is_empty() {
+                out.push(ui::caption_wrap("Nothing saved yet. Set some filters, then save them here.").px(px(8.0)).pb(px(6.0)).into_element());
+            }
+            for s in saved.filters {
+                let (on_query, apply, gone) = (on_query.clone(), s.query.clone(), s.name.clone());
+                let current = s.query == query;
+                out.push(
+                    view()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .px(px(8.0))
+                        .py(px(5.0))
+                        .rounded(crate::ui::r(6.0))
+                        .cursor(Cursor::Pointer)
+                        .hover(|s| s.bg(theme().accent))
+                        .on_press(move |_: &PressEvent| on_query(apply.clone()))
+                        .child(crate::icon::icon("bookmark", 13.0).text_color(if current { theme().primary } else { theme().muted_foreground }))
+                        .child(
+                            view()
+                                .flex_1()
+                                .min_w(px(0.0))
+                                .child(text(s.name).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).number_of_lines(1u32))
+                                .child(ui::caption(s.query).tabular_nums()),
+                        )
+                        .child(
+                            view()
+                                .w(px(22.0))
+                                .h(px(22.0))
+                                .rounded(crate::ui::r(5.0))
+                                .items_center()
+                                .justify_center()
+                                .hover(|s| s.bg(theme().foreground.opacity(0.08)))
+                                .on_press(move |_: &PressEvent| {
+                                    let mut l = SavedFilters::load();
+                                    l.remove(&gone);
+                                    match l.save() {
+                                        Ok(()) => note.set(None),
+                                        Err(e) => note.set(Some(format!("Could not delete: {e}"))),
+                                    }
+                                    rev.update(|r| *r += 1);
+                                })
+                                .child(crate::icon::icon("trash", 13.0).text_color(theme().muted_foreground)),
+                        )
+                        .into_element(),
+                );
+            }
+            out.push(ui::caption_wrap(format!("Stored in {}", crate::saved::path().display())).px(px(8.0)).pt(px(6.0)).into_element());
+            out
+        })
+    };
+    let save_form = has.then(|| {
+        let save2 = save.clone();
+        view()
+            .gap(px(6.0))
+            .px(px(8.0))
+            .pb(px(4.0))
+            .child(ui::eyebrow("Save the current filter").pt(px(8.0)))
+            .child(ui::caption_wrap(query.clone()).tabular_nums())
+            .child(
+                view()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(
+                        input()
+                            .flex_1()
+                            .h(px(32.0))
+                            .px(px(8.0))
+                            .rounded(crate::ui::r(6.0))
+                            .border_1()
+                            .border_color(theme().input)
+                            .text_size(px(ts::BODY))
+                            .placeholder("A name, e.g. HK dining")
+                            .value(move || name.get())
+                            .on_change(move |v: &str| name.set(v.to_owned()))
+                            .on_submit(move |_: &str| save2()),
+                    )
+                    .child(ui::button("Save", None, ui::Btn::Primary, save)),
+            )
+    });
+    popover()
+        .placement(nsh_core::overlay::Placement::Bottom)
+        .align(nsh_core::overlay::Align::Start)
+        .popup_class(POPUP)
+        .on_open(move || opened.set(true))
+        .on_close(move || {
+            opened.set(false);
+            note.set(None);
+        })
+        .trigger(ghost_button("Saved", Some("bookmark")))
+        .child(view().w(px(340.0)).children(save_form).child(scroll().max_h(px(320.0)).child(view().child(list))))
+        .into_element()
 }

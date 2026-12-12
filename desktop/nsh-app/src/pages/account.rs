@@ -543,12 +543,35 @@ fn leave() -> ! {
 /// Start this program again with the same arguments: the account in use
 /// changed, so every page and cache starts clean.
 fn relaunch() -> ! {
+    restart(&Restart::default())
+}
+
+/// How [`restart`] differs from the last start.
+#[derive(Default)]
+pub(crate) struct Restart<'a> {
+    /// the account *Add an account…* just made: this start keeps it though it
+    /// has not signed in yet (`FINANCE_DESKTOP_ADDING`, as the GPUI app's)
+    pub adding: Option<&'a str>,
+    /// `--demo` goes (leaving the demo) or comes (trying it)
+    pub demo: Option<bool>,
+}
+
+/// [`relaunch`], with changes (the accounts menu).
+pub(crate) fn restart(how: &Restart) -> ! {
     // exec doesn't run Drop: stop the local server this app owns first
     finance_core::local_server::stop_owned();
     // exe_path: after an update replaced the file, current_exe ends in " (deleted)"
     if let Ok(exe) = finance_core::selfupdate::exe_path() {
         let mut cmd = std::process::Command::new(&exe);
-        cmd.args(std::env::args_os().skip(1));
+        let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).filter(|a| !(how.demo.is_some() && a == "--demo")).collect();
+        if how.demo == Some(true) {
+            args.push("--demo".into());
+        }
+        cmd.args(args);
+        match how.adding {
+            Some(id) => cmd.env(crate::accounts_menu::ADDING_ENV, id),
+            None => cmd.env_remove(crate::accounts_menu::ADDING_ENV),
+        };
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;

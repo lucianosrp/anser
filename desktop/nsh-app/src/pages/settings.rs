@@ -72,7 +72,7 @@ pub struct Set {
     src: super::sources::Src,
     pub mcp: super::assistants::Mcp,
     home: super::home_setup::Home,
-    acct: super::account::Acct,
+    pub(crate) acct: super::account::Acct,
     /// Supported sources' open cards
     open: Signal<Vec<String>>,
 }
