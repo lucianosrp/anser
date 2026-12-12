@@ -2,7 +2,7 @@
 //! palette, accent, zoom, the desktop theme it follows, logos; applied live
 //! and saved to theme.toml) and the keys; Sync & storage is the server the
 //! replica syncs from (saved, tested) and the local copy; Data sources is
-//! pages::sources; Supported sources is pages::supported; Assistants is pages::assistants (MCP keys). Account and Home are still the GPUI app's.
+//! pages::sources; Supported sources is pages::supported; Home is pages::home_setup; Assistants is pages::assistants (MCP keys). Account is still the GPUI app's.
 
 use std::rc::Rc;
 
@@ -68,6 +68,7 @@ pub struct Set {
     note: Signal<Option<String>>,
     src: super::sources::Src,
     pub mcp: super::assistants::Mcp,
+    home: super::home_setup::Home,
     /// Supported sources' open cards
     open: Signal<Vec<String>>,
 }
@@ -83,6 +84,7 @@ impl Set {
             note: signal(None),
             src: super::sources::Src::new(),
             mcp: super::assistants::Mcp::new(),
+            home: super::home_setup::Home::new(),
             open: signal(Vec::new()),
         }
     }
@@ -130,6 +132,7 @@ pub struct Hooks {
     pub sync_now: Rc<dyn Fn()>,
     pub doctor: Rc<dyn Fn()>,
     pub upload: Rc<dyn Fn()>,
+    pub store: Rc<crate::store::Store>,
     pub(crate) sync: Signal<Sync>,
 }
 
@@ -167,13 +170,13 @@ fn dir_size(p: &std::path::Path) -> u64 {
 }
 
 /// A labelled row of a settings card.
-fn row(label: &str, value: impl IntoElement) -> View {
+pub(super) fn row(label: &str, value: impl IntoElement) -> View {
     view().flex_row().flex_wrap().items_start().gap(px(12.0)).py(px(4.0))
         .child(ui::caption(label.to_owned()).w(px(150.0)).flex_shrink_0().pt(px(6.0)))
         .child(view().flex_1().min_w(px(220.0)).child(value))
 }
 
-fn field(sig: Signal<String>, placeholder: &str, submit: impl Fn() + 'static) -> View {
+pub(super) fn field(sig: Signal<String>, placeholder: &str, submit: impl Fn() + 'static) -> View {
     view().h(px(30.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
         .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned())
             .value(move || sig.get())
@@ -182,7 +185,7 @@ fn field(sig: Signal<String>, placeholder: &str, submit: impl Fn() + 'static) ->
 }
 
 /// A choice button: checked when on.
-fn choice(label: &str, on: bool, press: impl Fn() + 'static) -> View {
+pub(super) fn choice(label: &str, on: bool, press: impl Fn() + 'static) -> View {
     ui::button(label, on.then_some("check"), if on { Btn::Outline } else { Btn::Ghost }, press)
 }
 
@@ -215,6 +218,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
             upload: hooks.upload.clone(),
         }),
         Tab::Assistants => super::assistants::render(set.mcp),
+        Tab::Home => super::home_setup::render(set.home, &hooks.store, hooks.sync_now.clone()),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
         t => ui::card().gap(px(4.0)).child(ui::title(format!("{} isn't in this app yet", t.label())))
             .child(ui::caption_wrap("It's still in the GPUI app's Settings.")),

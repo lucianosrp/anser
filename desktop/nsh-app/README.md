@@ -165,12 +165,15 @@ Build under the shared lock like every build here:
   Test, Save and Remove, and each bank or card account's country; the
   Downloads card is left out); Supported sources (each source's steps, a
   tick for what you have, Set up opening its Data sources form; the same
-  catalog fetch as Data sources); Assistants (the MCP switch, the key list
+  catalog fetch as Data sources); Home (rent, mortgage or none: lease,
+  loan, overpayments, rate changes, one-off costs, suggestions from the
+  ledger; Save writes the `home` setting and a landlord/lender rule);
+  Assistants (the MCP switch, the key list
   with Revoke, Create key, the one-time key panel with a setup per client,
   Copy buttons and Test, and local mode for `anser mcp`; the secret is
   dropped on Done or when the tab or Settings is left; `FINANCE_DESKTOP_MCP=stub`
-  fills it with made-up keys for looking at it in `--demo`). Account and
-  Home are still the GPUI app's.
+  fills it with made-up keys for looking at it in `--demo`). Account is
+  still the GPUI app's.
 
 Every page of the GPUI app is here; only the Settings tabs above remain.
 

@@ -534,6 +534,7 @@ fn main(ui: Ui) -> View {
                     sync_now: std::rc::Rc::new(move || ui.sync_now()),
                     doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
+                    store: s.clone(),
                     sync: ui.sync,
                 }, ui.dark.get_untracked(), s.bundle.generated_at(), finance_core::capabilities::Capabilities::of(&s.bundle)),
                 Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {

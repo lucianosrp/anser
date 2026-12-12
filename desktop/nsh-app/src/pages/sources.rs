@@ -189,7 +189,7 @@ impl Default for Src {
 }
 
 /// The JSON of a 2xx reply, else its error in words.
-fn json_of(r: client::Reply) -> Result<Value, String> {
+pub(crate) fn json_of(r: client::Reply) -> Result<Value, String> {
     match r {
         Ok(resp) if resp.ok() => Ok(resp.json()),
         Ok(resp) if resp.status == 401 => Err("this device isn't signed in to the server: pair it in Doctor".into()),
