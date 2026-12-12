@@ -20,7 +20,7 @@ const W_RANK: f32 = 28.0;
 const W_ORIGIN: f32 = 64.0;
 const W_ON: f32 = 34.0;
 const W_PRIO: f32 = 44.0;
-const W_CAT: f32 = 150.0;
+const W_CAT: f32 = 190.0;
 const W_DIR: f32 = 54.0;
 const W_SHARE: f32 = 56.0;
 const W_ROWS: f32 = 46.0;
@@ -193,10 +193,6 @@ fn test_card(c: Cats) -> View {
     let run = move || {
         let desc = c.t_desc.get_untracked();
         if desc.trim().is_empty() {
-            return;
-        }
-        if crate::store::demo() {
-            c.tested.set(Some(Err("The demo household has no server to test against.".into())));
             return;
         }
         let amount = c.t_amount.get_untracked().trim().replace(',', "").parse::<f64>().unwrap_or(-1.);

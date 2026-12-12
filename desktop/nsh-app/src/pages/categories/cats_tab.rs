@@ -8,7 +8,7 @@ use nsh_base::{menu, theme};
 use nsh_core::prelude::*;
 use serde_json::json;
 
-use super::{Cats, chooser, dropdown, error_line, field, icon_btn, picker_names, plural};
+use super::{Cats, chooser, dropdown, field, icon_btn, picker_names, plural};
 use crate::filterbar::{POPUP, check_item, menu_line};
 use crate::store::Store;
 use crate::ui::{self, Btn, ts};
@@ -229,9 +229,4 @@ fn icon_picker(c: Cats, name: &str, sync: &Rc<dyn Fn()>) -> View {
                 c.patch(&reset_name, json!({"icon": null}), &sync);
             }))
             .child(ui::button("Cancel", None, Btn::Ghost, move || c.icon_for.set(None))))
-}
-
-#[allow(unused)]
-fn _unused(e: String) -> View {
-    error_line(e)
 }

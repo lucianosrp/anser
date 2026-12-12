@@ -52,7 +52,7 @@ use serde_json::{Value, json};
 
 use crate::filterbar::POPUP;
 use crate::store::Store;
-use crate::ui::{self, Btn, sp, ts};
+use crate::ui::{self, Btn, ts};
 use crate::zoom::px;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -167,8 +167,7 @@ impl Cats {
 
     /// What a tab needs from the server when it opens.
     fn on_tab(self) {
-        // the demo household reads its rules from the copy and has no server to ask
-        if crate::store::demo() || finance_core::signin::needed() {
+        if finance_core::signin::needed() {
             return;
         }
         match self.tab.get_untracked() {
@@ -179,6 +178,7 @@ impl Cats {
     }
 
     fn load_rules(self) {
+        // the demo household's rules are the copy's: its server answers none
         if crate::store::demo() {
             return;
         }
@@ -197,10 +197,6 @@ impl Cats {
     }
 
     fn load_suggestions(self) {
-        if crate::store::demo() {
-            self.suggestions.set(Some(Err("The demo household has no server to cluster its uncategorized rows.".into())));
-            return;
-        }
         self.loading.set(true);
         spawn(async move {
             let r = reply_json(cats::suggestions().await).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()));
@@ -459,12 +455,13 @@ fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, o
     });
     popover()
         .placement(nsh_core::overlay::Placement::Bottom)
-        .align(nsh_core::overlay::Align::Start)
+        .align(nsh_core::overlay::Align::End)
         .popup_class(POPUP)
         .open(move || Some(open.get()))
-        .on_open_change(move |open: bool, _| {
-            open.set(open);
-            if !open {
+        .on_open_change(move |e: &nsh_base::PopoverEvent| {
+            let nsh_base::PopoverEvent::OpenChange(now, _) = e else { return };
+            open.set(*now);
+            if !*now {
                 needle.set(String::new());
             }
         })
@@ -528,9 +525,6 @@ fn starter_offer(c: Cats, enabled: usize, sync: Rc<dyn Fn()>, other: Option<Tab>
             .into_element()
     })
 }
-
-#[allow(unused)]
-const _: f32 = sp::GRID;
 
 #[cfg(test)]
 mod tests {
