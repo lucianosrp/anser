@@ -420,6 +420,10 @@ pub struct MonthSplit {
 /// The bundle's monthly investment rows, with the broker's month-end value
 /// and split from [`broker_split`] (the bundle holds past IBKR months at cost).
 pub fn all_split(b: &Bundle, broker: &[Split]) -> Vec<MonthSplit> {
+    // the broker's class: the one marked `valued_by: ibkr` (any name), else "IBKR"
+    let broker_key = b.arr(&["investments", "classes"]).iter()
+        .find(|c| c.get("valued_by").and_then(Value::as_str) == Some("ibkr"))
+        .and_then(|c| c.get("key")?.as_str()).unwrap_or("IBKR").to_string();
     b.arr(&["investments", "rows"]).iter().filter_map(|r| {
         let month = r.get("month")?.as_str()?.to_string();
         let mut value = r.get("value")?.as_f64()?;
@@ -428,7 +432,7 @@ pub fn all_split(b: &Bundle, broker: &[Split]) -> Vec<MonthSplit> {
         let end = broker.iter().rev().find(|s| s.date.get(..7) == Some(month.as_str()));
         let (mut fx, mut fees) = (0., 0.);
         if let Some(s) = end {
-            let ibkr = r.get("classes").and_then(|c| c.get("IBKR")).and_then(Value::as_f64).unwrap_or(0.);
+            let ibkr = r.get("classes").and_then(|c| c.get(broker_key.as_str())).and_then(Value::as_f64).unwrap_or(0.);
             value += s.value - ibkr;
             fx = s.fx;
             fees = s.fees;
@@ -516,6 +520,18 @@ pub fn flow_kinds(flows: &[CashFlow]) -> Vec<(String, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_split_swaps_the_broker_class_by_valued_by() {
+        let b = Bundle(serde_json::json!({"investments": {
+            "classes": [{"key": "Interactive Brokers", "valued_by": "ibkr"}],
+            "rows": [{"month": "2026-03", "value": 150.0, "invested": 140.0,
+                      "classes": {"Interactive Brokers": 50.0, "Crypto": 100.0}}]}}));
+        let broker = vec![Split { date: "2026-03-31".into(), value: 60.0, ..Default::default() }];
+        let m = all_split(&b, &broker);
+        // 100 other + 60 broker, not 150 + 60
+        assert_eq!(m[0].value, 160.0);
+    }
 
     fn bar(date: &str, close: f64) -> Bar {
         Bar { date: date.into(), open: close, high: close, low: close, close }
