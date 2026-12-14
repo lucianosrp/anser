@@ -919,7 +919,7 @@ fn is_backup_name(name: &str) -> bool {
 fn copy_db(src_path: &Path, dest: &Path) -> Result<()> {
     let src = Connection::open(src_path).with_context(|| format!("opening {}", src_path.display()))?;
     src.busy_timeout(Duration::from_secs(10))?;
-    src.backup(rusqlite::MAIN_DB, dest, None)?;
+    src.backup(rusqlite::MAIN_DB, dest, None::<fn(rusqlite::backup::Progress)>)?;
     Ok(())
 }
 

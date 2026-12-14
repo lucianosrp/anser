@@ -12,12 +12,12 @@ description = "The finance server's engine: store, file parsers + ingest, catego
 anyhow = "1"
 # the portable archive (archive.rs): age (scrypt passphrase or X25519
 # recipients) around a zstd tar
-age = "0.12"
+age = "0.13"
 base64 = "0.23"
 # the secrets store (secrets.rs): XChaCha20-Poly1305 + the OS CSPRNG
 chacha20poly1305 = "0.11"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
-calamine = { version = "0.37", features = ["dates"] }
+calamine = { version = "0.39", features = ["dates"] }
 # the SMS regex (core::paste), shared with the web build's pasted-text check
 finance-core = { path = "../core", default-features = false }
 hex = "0.4"
@@ -26,7 +26,7 @@ hmac = "0.13"
 md-5 = "0.11"
 quick-xml = "0.42"
 regex = "1"
-rusqlite = { version = "0.40", features = ["bundled", "backup", "serialize"] }
+rusqlite = { version = "0.41", features = ["bundled", "backup", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.11"
