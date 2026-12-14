@@ -534,7 +534,15 @@ fn money_body(wiz: Wiz, w: &Wizard) -> View {
                 }))),
             // the list is never asked for before signing in: say so
             None if finance_core::signin::needed() => view().child(ui::caption_wrap("Sign in first to see the list: go Back to the sign-in step.")),
-            None => view().child(ui::caption_wrap("Loading the list…")),
+            None => {
+                // nothing asked for it yet (signed in after the wizard's first
+                // load, say): ask now, once
+                if !wiz.catalog_asked.get_untracked() {
+                    wiz.catalog_asked.set(true);
+                    ui::task(async move { wiz.load_catalog().await });
+                }
+                view().child(ui::caption_wrap("Loading the list…"))
+            }
         };
     }
     // two to a row: the columns line up whatever the labels

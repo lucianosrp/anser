@@ -98,8 +98,9 @@ pub struct Wiz {
     w: Signal<Wizard>,
     /// opened from the app (Settings): the X leaves
     closable: Signal<bool>,
-    /// opened because the server turned us away: once signed in to a server
-    /// that is already set up, close instead of walking the setup
+    /// opened because the server turned us away, or signed in during this
+    /// setup (a pairing code, or a server that knows this device): once the
+    /// profile says the setup is done, close instead of walking it again
     close_when_set_up: Signal<bool>,
     /// an added account that hasn't signed in, with another to go back to
     cancel: Signal<bool>,
@@ -128,6 +129,8 @@ pub struct Wiz {
     files: Signal<Vec<Source>>,
     how_toggled: Signal<BTreeSet<String>>,
     catalog_note: Signal<Option<String>>,
+    /// the money step asked for the list itself (once per opening)
+    pub(crate) catalog_asked: Signal<bool>,
     /// the API keys' form (the same one Settings, Data sources has)
     src: Src,
     /// the picture editor and the profile it keeps
@@ -179,6 +182,7 @@ impl Wiz {
             files: signal(Vec::new()),
             how_toggled: signal(BTreeSet::new()),
             catalog_note: signal(None),
+            catalog_asked: signal(false),
             src: Src::new(),
             acct,
             more: signal(false),
@@ -259,6 +263,7 @@ impl Wiz {
         self.files.set(Vec::new());
         self.how_toggled.set(BTreeSet::new());
         self.catalog_note.set(None);
+        self.catalog_asked.set(false);
         for s in [self.more, self.why, self.qr, self.passphrase, self.protected, self.busy] {
             s.set(false);
         }
@@ -593,6 +598,9 @@ impl Wiz {
                     self.w.update(|w| w.server_answered(known));
                     self.who.set(Some(who));
                     if known {
+                        // this device is already signed in there: a set-up account
+                        // closes the wizard (load reads the profile)
+                        self.close_when_set_up.set(true);
                         signin::signed_in();
                         self.load();
                     }
@@ -657,7 +665,12 @@ impl Wiz {
             s.answered();
             self.submit.set(s);
             match r {
-                Ok(_) => self.signed_in(),
+                Ok(_) => {
+                    // a pairing code joins an account that exists: if its setup is
+                    // done, the data, not the setup again
+                    self.close_when_set_up.set(true);
+                    self.signed_in()
+                }
                 Err(e) => self.note.set(Some((false, e))),
             }
         });
