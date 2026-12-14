@@ -1,6 +1,6 @@
 //! Settings → Supported sources: how to get each source's data in, from the
 //! server's catalog (`GET /api/sources/catalog`, read by
-//! `finance_core::supported`). Banks, Investments, Crypto, one card per
+//! `anser_core::supported`). Banks, Investments, Crypto, one card per
 //! source: its logo, a format chip, a tick when the user already has it, and
 //! the steps behind a disclosure. An API source's *Set up* opens its key form
 //! (Settings → Data sources); a file source's *Upload* opens Upload.
@@ -12,9 +12,9 @@
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 
-use finance_core::capabilities::Capabilities;
-use finance_core::client::Request;
-use finance_core::supported::{self, Source};
+use anser_core::capabilities::Capabilities;
+use anser_core::client::Request;
+use anser_core::supported::{self, Source};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -47,7 +47,7 @@ pub struct Supported {
     loading: bool,
     caps: Capabilities,
     open: BTreeSet<String>,
-    /// dev/screenshot aid: FINANCE_DESKTOP_SOURCES_OPEN=all, or keys (n26,ibkr)
+    /// dev/screenshot aid: ANSER_DESKTOP_SOURCES_OPEN=all, or keys (n26,ibkr)
     open_all: bool,
 }
 
@@ -64,7 +64,7 @@ pub fn docs_button(id: SharedString, url: String) -> Button {
 
 impl Supported {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let aid = crate::app::dev_aid("FINANCE_DESKTOP_SOURCES_OPEN").unwrap_or_default();
+        let aid = crate::app::dev_aid("ANSER_DESKTOP_SOURCES_OPEN").unwrap_or_default();
         let open_all = aid == "all";
         let open = if open_all { BTreeSet::new() } else { aid.split(',').filter(|k| !k.is_empty()).map(String::from).collect() };
         let mut v = Supported { sources: None, error: None, loading: false, caps: Capabilities::default(), open, open_all };
@@ -81,7 +81,7 @@ impl Supported {
     }
 
     fn load(&mut self, cx: &mut Context<Self>) {
-        let demo = finance_core::demo::active();
+        let demo = anser_core::demo::active();
         if let Some((d, list)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             if d == demo {
                 self.sources = Some(list);
@@ -89,7 +89,7 @@ impl Supported {
             }
         }
         // turned away: this would only hear 401 (the first render after signing in asks again)
-        if self.loading || finance_core::signin::needed() {
+        if self.loading || anser_core::signin::needed() {
             return;
         }
         self.loading = true;
@@ -179,7 +179,7 @@ impl Supported {
                 .child(ui::caption_wrap(format!("Couldn't load the list of sources: {e}. An older server may not have it; update the server and try again."), cx).text_color(fmt::money_out()))
                 .child(h_flex().child(Button::new("sup-retry").small().ghost().label("Try again")
                     .on_click(cx.listener(|this, _, _, cx| { this.error = None; this.load(cx); cx.notify(); })))),
-            None if finance_core::signin::needed() => card.child(ui::caption_wrap("Sign in first (Settings, Account) to see the list.", cx)),
+            None if anser_core::signin::needed() => card.child(ui::caption_wrap("Sign in first (Settings, Account) to see the list.", cx)),
             None => card.child(ui::caption("Loading the list…", cx)),
         }
     }

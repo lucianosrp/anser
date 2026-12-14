@@ -13,7 +13,7 @@
 //!   rebalancing math for the next contribution.
 //! * **Dividends**: income and withholding, or what data is missing.
 //!
-//! The numbers come from finance_core (`invest`, `fees`, `exposure`,
+//! The numbers come from anser_core (`invest`, `fees`, `exposure`,
 //! `risk`, `rebalance`, `dca`); this module lays them out. Its own view: it
 //! keeps the picked section, holding and scope, and the targets editor.
 
@@ -29,9 +29,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::fees::Repriced;
-use finance_core::invest::{self, Extra, HoldingPlan, MonthSplit, Portfolio, Split};
-use finance_core::{Bundle, Ledger};
+use anser_core::fees::Repriced;
+use anser_core::invest::{self, Extra, HoldingPlan, MonthSplit, Portfolio, Split};
+use anser_core::{Bundle, Ledger};
 use gpui_kit::component::{ActiveTheme as _, h_flex, input::InputState, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -80,9 +80,9 @@ impl Section {
         }
     }
 
-    /// `FINANCE_DESKTOP_DEEP=fees` (dev and screenshots)
+    /// `ANSER_DESKTOP_DEEP=fees` (dev and screenshots)
     fn from_env() -> Option<Section> {
-        let v = std::env::var("FINANCE_DESKTOP_DEEP").ok()?;
+        let v = std::env::var("ANSER_DESKTOP_DEEP").ok()?;
         Section::ALL.into_iter().find(|s| s.label().eq_ignore_ascii_case(&v))
     }
 }
@@ -120,12 +120,12 @@ pub struct Data {
 
 impl Data {
     pub fn new(ledger: Arc<Ledger>, bundle: Arc<Bundle>) -> Self {
-        let extra = Extra::load(&finance_core::cache::db_path()).unwrap_or_default().with_ledger(&ledger, &bundle);
+        let extra = Extra::load(&anser_core::cache::db_path()).unwrap_or_default().with_ledger(&ledger, &bundle);
         let last_trade = ledger.trades.iter().map(|t| t.date.clone()).max().unwrap_or_default();
         let as_of = bundle.str(&["ibkr", "snapshot", "as_of"]).map(str::to_string).unwrap_or(last_trade);
         let plans = invest::holding_plans(&ledger, &extra.fx, &as_of, &HashMap::new());
         let portfolio = invest::portfolio(&plans, &ledger);
-        let repriced = finance_core::fees::reprice(&ledger.trades);
+        let repriced = anser_core::fees::reprice(&ledger.trades);
         let split = invest::broker_split(&ledger, &extra.fx, &invest::nav_days(&bundle));
         let all = invest::all_split(&bundle, &split);
         Data { ledger, bundle, extra, as_of, plans, portfolio, repriced, split, all }
@@ -161,8 +161,8 @@ impl DeepDive {
         DeepDive {
             data: None,
             section: Section::from_env().unwrap_or_default(),
-            symbol: std::env::var("FINANCE_DESKTOP_DEEP_SYMBOL").ok(),
-            scope: if std::env::var("FINANCE_DESKTOP_DEEP_SCOPE").is_ok_and(|v| v == "all") { Scope::All } else { Scope::Broker },
+            symbol: std::env::var("ANSER_DESKTOP_DEEP_SYMBOL").ok(),
+            scope: if std::env::var("ANSER_DESKTOP_DEEP_SCOPE").is_ok_and(|v| v == "all") { Scope::All } else { Scope::Broker },
             targets,
             targets_note,
             contribution: None,

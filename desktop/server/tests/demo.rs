@@ -7,22 +7,22 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use finance_core::{budget, dca, recurring, travel, Bundle, Ledger};
-use finance_server::{auth, server};
+use anser_core::{budget, dca, recurring, travel, Bundle, Ledger};
+use anser_server::{auth, server};
 
 #[test]
 fn the_demo_is_public_and_every_page_has_something() {
-    let home = std::env::temp_dir().join(format!("finance-demo-routes-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-demo-routes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::set_var("FINANCE_TODAY", "2026-09-20");
-    std::env::set_var("FINANCE_AUTH", "all");
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::set_var("ANSER_TODAY", "2026-09-20");
+    std::env::set_var("ANSER_AUTH", "all");
     auth::bootstrap().unwrap();
     let srv = server::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", srv.server_addr().to_ip().unwrap());
@@ -43,14 +43,14 @@ fn the_demo_is_public_and_every_page_has_something() {
     let (s, b) = get("/api/demo/export.json");
     assert_eq!(s, 200);
     let bundle: serde_json::Value = serde_json::from_slice(&b).unwrap();
-    assert_eq!((bundle["demo"].as_bool(), bundle["profile"]["name"].as_str()), (Some(true), Some(finance_engine::demo::NAME)));
+    assert_eq!((bundle["demo"].as_bool(), bundle["profile"]["name"].as_str()), (Some(true), Some(anser_engine::demo::NAME)));
     let (s, l) = get("/api/demo/ledger.json");
     assert_eq!(s, 200);
     // built once a day: the second visitor gets the same bytes
     assert_eq!(get("/api/demo/export.json").1, b);
     // nothing of it landed in the server's tree
-    assert!(!home.join("data/finance.db").exists() || {
-        let c = rusqlite::Connection::open(home.join("data/finance.db")).unwrap();
+    assert!(!home.join("data/anser.db").exists() || {
+        let c = rusqlite::Connection::open(home.join("data/anser.db")).unwrap();
         c.query_row("SELECT COUNT(*) FROM bank_transactions", [], |r| r.get::<_, i64>(0)).unwrap_or(0) == 0
     });
 

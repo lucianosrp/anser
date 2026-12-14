@@ -7,21 +7,21 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use finance_server::{auth, server};
+use anser_server::{auth, server};
 
 fn tree() -> std::path::PathBuf {
-    let home = std::env::temp_dir().join(format!("finance-eur-base-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-eur-base-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::set_var("FINANCE_TODAY", "2026-09-20");
-    std::env::remove_var("FINANCE_AUTH");
-    let c = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::set_var("ANSER_TODAY", "2026-09-20");
+    std::env::remove_var("ANSER_AUTH");
+    let c = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
     let mut rows = String::new();
     let mut eur = 0.0;
     let mut gbp = 500.0;
@@ -48,7 +48,7 @@ fn tree() -> std::path::PathBuf {
     c.execute_batch(&format!("INSERT INTO fx_rates(base, quote, month, rate, fetched_at) VALUES {fx};")).unwrap();
     // the owner's own rule: the savings plan is an investment
     c.execute("INSERT INTO category_rules(priority, pattern, category, is_transfer) VALUES (25, 'sparplan', 'Investments', 1)", []).unwrap();
-    finance_engine::categorize::categorize_all(&c).unwrap();
+    anser_engine::categorize::categorize_all(&c).unwrap();
     home
 }
 
@@ -58,11 +58,11 @@ fn a_eur_household_reads_in_euros() {
     auth::bootstrap().unwrap();
     auth::set_mode(auth::Mode::Writes).unwrap(); // the reads below carry no device
     {
-        let c = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
-        let p = finance_engine::profile::Profile { base_currency: "EUR".into(), home_country: Some("DE".into()), ..Default::default() };
-        finance_engine::profile::put(&c, &p).unwrap();
+        let c = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
+        let p = anser_engine::profile::Profile { base_currency: "EUR".into(), home_country: Some("DE".into()), ..Default::default() };
+        anser_engine::profile::put(&c, &p).unwrap();
         // the pairs: the data's GBP plus USD, quoted in EUR; never EUR itself
-        let pairs = finance_engine::views::fx::fx_pairs(&c);
+        let pairs = anser_engine::views::fx::fx_pairs(&c);
         assert_eq!(pairs, vec![("GBP".to_string(), "EUR".to_string()), ("USD".to_string(), "EUR".to_string())]);
     }
     let (code, _) = auth::new_pair_code(1).unwrap();

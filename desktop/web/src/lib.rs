@@ -1,4 +1,4 @@
-//! finance-web: the desktop app in a browser tab.
+//! anser-web: the desktop app in a browser tab.
 //!
 //! The pages are the desktop app's own source files (`desktop/app/src`),
 //! compiled a second time for wasm32 on gpui's web backend (WebGPU, falling
@@ -6,7 +6,7 @@
 //!
 //! * data: no SQLite in the browser. Before the app starts, this entry point
 //!   fetches `/api/ledger.json` and `/api/export.json` from the server that
-//!   served the page and parks them in `finance_core::preload`, where the
+//!   served the page and parks them in `anser_core::preload`, where the
 //!   app's ordinary `Ledger::load` / `Bundle::load` find them.
 //! * no filesystem: the theme (mode, palette, accent, zoom...) is kept in
 //!   localStorage, read before the first frame, so a reload keeps it; the
@@ -19,16 +19,16 @@
 //! * Upload picks files with the browser's dialog, previews them on the
 //!   server (POST /api/preview) and uploads them (net.rs); "Sync now"
 //!   reloads the page.
-//! * accounts: requests carry the session cookie and X-Finance-Request
+//! * accounts: requests carry the session cookie and X-Anser-Request
 //!   (net.rs); the resume key (a sign-out's code to jump back in works only
 //!   with it) is kept in localStorage. A 401 on the data never navigates and never reloads: the app
 //!   opens on its sign-in screen (the wizard's first step), and after
-//!   signing in fetches the data in the page (`finance_core::signin` keeps
+//!   signing in fetches the data in the page (`anser_core::signin` keeps
 //!   it to one try per user action).
 //! * the avatar: fetched after the data (`/api/profile/avatar`, 404 when
-//!   it's initials) and kept in `finance_core::preload`.
+//!   it's initials) and kept in `anser_core::preload`.
 //! * "Just try it" (`?demo=1`): the data is the server's made-up household
-//!   (`/api/demo/*`, no sign-in) and `finance_core::demo` answers every
+//!   (`/api/demo/*`, no sign-in) and `anser_core::demo` answers every
 //!   call the pages make; leaving it is a navigation back without the query.
 //!
 //! On the host target the crate is empty.
@@ -100,7 +100,7 @@ use gpui_kit::*;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
-use app::{FinanceApp, FocusSearch, GoReview, GoUpload, Go0, Go1, Go2, Go3, Go4, Go5, Go6, Go7, Go8, Go9, OpenPalette, RefreshLive, SyncNow, ToggleMode, TogglePrivacy, ZoomIn, ZoomOut, ZoomReset};
+use app::{AnserApp, FocusSearch, GoReview, GoUpload, Go0, Go1, Go2, Go3, Go4, Go5, Go6, Go7, Go8, Go9, OpenPalette, RefreshLive, SyncNow, ToggleMode, TogglePrivacy, ZoomIn, ZoomOut, ZoomReset};
 
 const FONTS: [&[u8]; 5] = [
     include_bytes!("../fonts/NotoSans-Regular.ttf"),
@@ -114,9 +114,9 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let window = web_sys::window().ok_or("no window")?;
     let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_str(url)).await.map_err(|e| format!("{url}: {e:?}"))?;
     let resp: web_sys::Response = resp.dyn_into().map_err(|_| format!("{url}: not a Response"))?;
-    // a 401 (FINANCE_AUTH=all, this browser not signed in) is remembered,
+    // a 401 (ANSER_AUTH=all, this browser not signed in) is remembered,
     // and the app shows its sign-in screen: no navigation, no reload
-    finance_core::signin::note_status(resp.status());
+    anser_core::signin::note_status(resp.status());
     if resp.status() == 401 {
         return Err(format!("{url}: this browser isn't signed in"));
     }
@@ -150,7 +150,7 @@ pub fn start() {
     pages::onboarding::set_dev_aid(query_value("onboarding"));
     // a new user's currency and country come from the browser's language
     if let Some(l) = web_sys::window().and_then(|w| w.navigator().language()) {
-        finance_core::locale::set_browser_tag(l);
+        anser_core::locale::set_browser_tag(l);
     }
     // ?page=settings, ?account_menu=1 (app::dev_aid)
     app::set_query(web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default());
@@ -160,35 +160,35 @@ pub fn start() {
     }
     wasm_bindgen_futures::spawn_local(async {
         let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
-        finance_core::cache::set_server_url(&origin);
+        anser_core::cache::set_server_url(&origin);
         net::install();
-        finance_core::signin::set_resume_hooks(resume_held, resume_ensure);
-        finance_core::sync::set_reload_hook(|| {
+        anser_core::signin::set_resume_hooks(resume_held, resume_ensure);
+        anser_core::sync::set_reload_hook(|| {
             if let Some(w) = web_sys::window() {
                 let _ = w.location().reload();
             }
         });
-        finance_core::demo::set_web_hooks(|| navigate(true), || navigate(false));
+        anser_core::demo::set_web_hooks(|| navigate(true), || navigate(false));
         let demo = query_value("demo") == "1";
-        finance_core::demo::set_active(demo);
+        anser_core::demo::set_active(demo);
         status(if demo { "Making up a household…" } else { "Fetching your data…" });
         let (lp, bp) = if demo { ("/api/demo/ledger.json", "/api/demo/export.json") } else { ("/api/ledger.json", "/api/export.json") };
         let (ledger, bundle) = futures_join(fetch_bytes(lp), fetch_bytes(bp)).await;
         match (ledger, bundle) {
             (Ok(l), Ok(b)) => {
-                if let Err(e) = finance_core::preload::set(&l, &b) {
-                    web_sys::console::error_1(&format!("finance-web: {e:#}").into());
+                if let Err(e) = anser_core::preload::set(&l, &b) {
+                    web_sys::console::error_1(&format!("anser-web: {e:#}").into());
                 }
                 // the avatar, best effort (404: initials; the demo has none)
                 if let Ok(png) = if demo { Err(String::new()) } else { fetch_bytes("/api/profile/avatar").await } {
                     if png.starts_with(b"\x89PNG") {
-                        finance_core::preload::set_avatar(Some(png));
+                        anser_core::preload::set_avatar(Some(png));
                     }
                 }
             }
             (l, b) => {
                 let e = l.err().or(b.err()).unwrap_or_default();
-                web_sys::console::error_1(&format!("finance-web: {e}").into());
+                web_sys::console::error_1(&format!("anser-web: {e}").into());
             }
         }
         status("Starting…");
@@ -251,9 +251,9 @@ fn storage() -> Option<web_sys::Storage> {
 }
 
 /// localStorage key: this browser's resume key for the server it was loaded
-/// from (finance_core::signin; the origin is the server, so one per server).
+/// from (anser_core::signin; the origin is the server, so one per server).
 /// Never the session cookie, which the server alone sets and ends.
-const RESUME_KEY: &str = "finance-resume-key";
+const RESUME_KEY: &str = "anser-resume-key";
 
 fn resume_held() -> Option<String> {
     storage()?.get_item(RESUME_KEY).ok().flatten().filter(|k| !k.is_empty())
@@ -273,10 +273,10 @@ fn resume_ensure() -> Option<String> {
 
 /// localStorage key: this browser's theme, theme.toml's content (the web
 /// has no file). Settings, Ctrl+T and the zoom keys write it.
-const THEME_KEY: &str = "finance-theme";
+const THEME_KEY: &str = "anser-theme";
 /// localStorage key: that theme's background ("#rrggbb"), which index.html
 /// paints before the wasm has loaded.
-const THEME_BG_KEY: &str = "finance-theme-bg";
+const THEME_BG_KEY: &str = "anser-theme-bg";
 
 fn theme_load() -> Option<String> {
     storage()?.get_item(THEME_KEY).ok().flatten()
@@ -301,7 +301,7 @@ fn theme_save(toml_text: &str) {
 
 /// localStorage key: when WebGPU last lost its device (ms since the epoch).
 /// For a week after, the page starts on WebGL2.
-const GL_FALLBACK_KEY: &str = "finance-gl-fallback";
+const GL_FALLBACK_KEY: &str = "anser-gl-fallback";
 const GL_FALLBACK_MS: f64 = 7. * 24. * 3600. * 1000.;
 
 /// The graphics backend. WebGPU when the browser has `navigator.gpu`
@@ -373,14 +373,14 @@ fn device_lost() {
     }
     let Some(w) = web_sys::window() else { return };
     let session = w.session_storage().ok().flatten();
-    let tries = session.as_ref().and_then(|s| s.get_item("finance-gl-reloads").ok().flatten())
+    let tries = session.as_ref().and_then(|s| s.get_item("anser-gl-reloads").ok().flatten())
         .and_then(|v| v.parse::<u32>().ok()).unwrap_or(0);
     if tries >= 3 {
         status("The graphics device was lost. Reload the page to try again.");
         return;
     }
     if let Some(s) = &session {
-        let _ = s.set_item("finance-gl-reloads", &(tries + 1).to_string());
+        let _ = s.set_item("anser-gl-reloads", &(tries + 1).to_string());
     }
     let was_webgpu = BACKEND.with(|b| b.get()) != Some(gpui_kit::web::WebBackendPreference::WebGl);
     if was_webgpu {
@@ -425,16 +425,16 @@ fn cap_pixel_ratio() {
             let _ = js_sys::Reflect::delete_property(proto.unchecked_ref::<js_sys::Object>(), &"devicePixelContentBoxSize".into());
         }
     }
-    web_sys::console::info_1(&format!("finance-web: rendering at {cap}x (screen {real}x)").into());
+    web_sys::console::info_1(&format!("anser-web: rendering at {cap}x (screen {real}x)").into());
 }
 
-/// `window.__financeReady = true` and a console line: the app has drawn
+/// `window.__anserReady = true` and a console line: the app has drawn
 /// its first frames (desktop/shots polls for it rather than sleeping).
 fn mark_ready() {
     if let Some(w) = web_sys::window() {
-        let _ = js_sys::Reflect::set(&w, &"__financeReady".into(), &true.into());
+        let _ = js_sys::Reflect::set(&w, &"__anserReady".into(), &true.into());
     }
-    web_sys::console::info_1(&"finance-web: ready".into());
+    web_sys::console::info_1(&"anser-web: ready".into());
 }
 
 fn application() -> Application {
@@ -450,32 +450,32 @@ fn run() {
         .with_assets(logo::AppAssets)
         .run(|cx| {
             if let Err(e) = cx.text_system().add_fonts(FONTS.iter().map(|b| Cow::Borrowed(*b)).collect()) {
-                web_sys::console::error_1(&format!("finance-web: fonts: {e:#}").into());
+                web_sys::console::error_1(&format!("anser-web: fonts: {e:#}").into());
             }
             gpui_kit::init(cx);
             theme::register_fonts(cx);
             cx.bind_keys([
                 KeyBinding::new("ctrl-k", OpenPalette, None),
-                KeyBinding::new("ctrl-r", SyncNow, Some("FinanceApp")),
-                KeyBinding::new("ctrl-shift-k", RefreshLive, Some("FinanceApp")),
-                KeyBinding::new("ctrl-t", ToggleMode, Some("FinanceApp")),
-                KeyBinding::new("ctrl-f", FocusSearch, Some("FinanceApp")),
-                KeyBinding::new("ctrl-1", Go1, Some("FinanceApp")),
-                KeyBinding::new("ctrl-2", Go2, Some("FinanceApp")),
-                KeyBinding::new("ctrl-3", Go3, Some("FinanceApp")),
-                KeyBinding::new("ctrl-4", Go4, Some("FinanceApp")),
-                KeyBinding::new("ctrl-5", Go5, Some("FinanceApp")),
-                KeyBinding::new("ctrl-6", Go6, Some("FinanceApp")),
-                KeyBinding::new("ctrl-7", Go7, Some("FinanceApp")),
-                KeyBinding::new("ctrl-8", Go8, Some("FinanceApp")),
-                KeyBinding::new("ctrl-9", Go9, Some("FinanceApp")),
-                KeyBinding::new("ctrl-,", Go0, Some("FinanceApp")),
-                KeyBinding::new("ctrl-y", GoReview, Some("FinanceApp")),
-                KeyBinding::new("ctrl-u", GoUpload, Some("FinanceApp")),
-                KeyBinding::new("ctrl-=", ZoomIn, Some("FinanceApp")),
-                KeyBinding::new("ctrl--", ZoomOut, Some("FinanceApp")),
-                KeyBinding::new("ctrl-0", ZoomReset, Some("FinanceApp")),
-                KeyBinding::new("ctrl-h", TogglePrivacy, Some("FinanceApp")),
+                KeyBinding::new("ctrl-r", SyncNow, Some("AnserApp")),
+                KeyBinding::new("ctrl-shift-k", RefreshLive, Some("AnserApp")),
+                KeyBinding::new("ctrl-t", ToggleMode, Some("AnserApp")),
+                KeyBinding::new("ctrl-f", FocusSearch, Some("AnserApp")),
+                KeyBinding::new("ctrl-1", Go1, Some("AnserApp")),
+                KeyBinding::new("ctrl-2", Go2, Some("AnserApp")),
+                KeyBinding::new("ctrl-3", Go3, Some("AnserApp")),
+                KeyBinding::new("ctrl-4", Go4, Some("AnserApp")),
+                KeyBinding::new("ctrl-5", Go5, Some("AnserApp")),
+                KeyBinding::new("ctrl-6", Go6, Some("AnserApp")),
+                KeyBinding::new("ctrl-7", Go7, Some("AnserApp")),
+                KeyBinding::new("ctrl-8", Go8, Some("AnserApp")),
+                KeyBinding::new("ctrl-9", Go9, Some("AnserApp")),
+                KeyBinding::new("ctrl-,", Go0, Some("AnserApp")),
+                KeyBinding::new("ctrl-y", GoReview, Some("AnserApp")),
+                KeyBinding::new("ctrl-u", GoUpload, Some("AnserApp")),
+                KeyBinding::new("ctrl-=", ZoomIn, Some("AnserApp")),
+                KeyBinding::new("ctrl--", ZoomOut, Some("AnserApp")),
+                KeyBinding::new("ctrl-0", ZoomReset, Some("AnserApp")),
+                KeyBinding::new("ctrl-h", TogglePrivacy, Some("AnserApp")),
             ]);
 
             // this browser's saved theme (localStorage, theme::set_store)
@@ -500,7 +500,7 @@ fn run() {
             gpui_kit::open_window(options, cx, |window, cx| {
                 zoom::set(theme.zoom);
                 zoom::apply(window, cx);
-                let view = cx.new(|cx| FinanceApp::new(theme, window, cx));
+                let view = cx.new(|cx| AnserApp::new(theme, window, cx));
                 window.focus(&view.focus_handle(cx), cx);
                 // screenshots (desktop/shots) wait for this: the first frame
                 // with the data drawn, a frame after the window's first one

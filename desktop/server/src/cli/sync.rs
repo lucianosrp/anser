@@ -4,7 +4,7 @@
 
 use anyhow::Result;
 
-use finance_engine::{config, fetch};
+use anser_engine::{config, fetch};
 use crate::syncer;
 
 use super::args::Args;
@@ -14,7 +14,7 @@ pub fn run(rest: &[String]) -> Result<()> {
     let ledger = syncer::run_foreground(&|l| println!("{l}"));
     // FX outside the lock: frankfurter is cheap and the current month is
     // refetched on every call anyway
-    let conn = finance_engine::db::open()?;
+    let conn = anser_engine::db::open()?;
     let today = config::utc_today();
     let rows = fetch::fx::get_monthly_rates(&conn, today, today)?;
     println!("FX current month: {:?}", rows.first().map(|r| &r.rates));

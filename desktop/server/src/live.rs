@@ -12,7 +12,7 @@
 //! sweep fails. A stale result is retried at most every RETRY_STALE, not
 //! pinned for the whole TTL. Never errors: the client always gets 200 JSON.
 //!
-//! Under FINANCE_OFFLINE=1 there is no network to wait on: the valuation is
+//! Under ANSER_OFFLINE=1 there is no network to wait on: the valuation is
 //! computed inline, exactly as before, and memoized on the db fingerprint.
 
 use std::collections::BTreeMap;
@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use finance_engine::views::{api, cache, crypto, networth, prices, Ctx, MarketFeed};
-use finance_engine::{config, db};
+use anser_engine::views::{api, cache, crypto, networth, prices, Ctx, MarketFeed};
+use anser_engine::{config, db};
 
 use crate::feed::{FEED, REQUEST_FEED};
 use crate::log::log;
@@ -42,7 +42,7 @@ struct State {
     refreshing: bool,
 }
 
-/// One valuation per tenant, keyed by its db path (finance_engine::tenant:
+/// One valuation per tenant, keyed by its db path (anser_engine::tenant:
 /// each user's balances, keys and holdings are their own).
 static STATE: Mutex<BTreeMap<PathBuf, State>> = Mutex::new(BTreeMap::new());
 
@@ -86,7 +86,7 @@ fn crypto_profit_live(feed: &dyn MarketFeed) -> Option<Value> {
     }
     let (px, stale, _) = prices::live_or_cached_prices(&ctx, &crypto::ASSETS);
     let totals = crypto::compute(&export, &px, &ctx.ym_now())?.totals;
-    let r = |k: &str, nd| totals.get(k).and_then(Value::as_f64).map(|v| finance_engine::views::round_n(v, nd));
+    let r = |k: &str, nd| totals.get(k).and_then(Value::as_f64).map(|v| anser_engine::views::round_n(v, nd));
     Some(json!({"usd": r("profit_allin", 2)?, "roi_pct": r("roi_allin", 1)?, "stale": stale}))
 }
 
@@ -143,7 +143,7 @@ pub fn refresh() {
         st.value = Some((Instant::now(), value));
         st.refreshing = false;
     });
-    let who = finance_engine::tenant::current().filter(|t| !t.legacy).map(|t| format!(" ({})", t.label())).unwrap_or_default();
+    let who = anser_engine::tenant::current().filter(|t| !t.legacy).map(|t| format!(" ({})", t.label())).unwrap_or_default();
     log(&format!("[live] valuation refreshed in {:.0}ms{}{who}", t.elapsed().as_secs_f64() * 1000.0, if stale { " (stale)" } else { "" }));
     // fresh tickers (and maybe a new balance snapshot): re-price the views
     // now rather than on the next request
@@ -157,7 +157,7 @@ pub fn refresh_async() {
         return;
     }
     // the tenant goes with it: the refresh values this user's tree
-    if finance_engine::tenant::spawn("live-refresh", refresh).is_err() {
+    if anser_engine::tenant::spawn("live-refresh", refresh).is_err() {
         with_state(|st| st.refreshing = false);
     }
 }

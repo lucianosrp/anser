@@ -2,7 +2,7 @@
 //! few numbers that drive decisions (runway, savings rate, cash drag), and the
 //! latest movements.
 
-use finance_core::{Bundle, Entry, Kind, Ledger};
+use anser_core::{Bundle, Entry, Kind, Ledger};
 use gpui_kit::component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, chart::AreaChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -18,7 +18,7 @@ fn change(a: f64, b: f64) -> Option<f64> {
 
 /// `next30`: what the Cash flow page expects over the next 30 days.
 pub fn render(b: &Bundle, ledger: &Ledger, growth: super::projection::Growth, on_growth: super::projection::OnGrowth,
-              next30: Option<finance_core::recurring::Outlook>, cx: &App) -> ui::Sections {
+              next30: Option<anser_core::recurring::Outlook>, cx: &App) -> ui::Sections {
     let t = cx.theme();
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let total = nw("total_hkd");
@@ -60,8 +60,8 @@ pub fn render(b: &Bundle, ledger: &Ledger, growth: super::projection::Growth, on
 
     // ---------- hero: net worth, change, allocation, 3-year trajectory ----------
     let (c_cash, c_inv, c_crypto, c_owed, c_home) = (t.chart_3, t.chart_2, t.chart_4, t.chart_5, t.chart_1);
-    // only what the server has sources for (finance_core::capabilities)
-    let caps = finance_core::capabilities::Capabilities::of(b);
+    // only what the server has sources for (anser_core::capabilities)
+    let caps = anser_core::capabilities::Capabilities::of(b);
     let (has_cash, has_inv, has_crypto, has_owed) =
         (caps.has("banks"), caps.has("broker") || caps.has("fund_proxy"), caps.has("crypto"), caps.has("receivables"));
     let buckets: Vec<_> = [("Cash", cash, c_cash, has_cash), ("Investments", inv, c_inv, has_inv), ("Crypto", crypto, c_crypto, has_crypto),

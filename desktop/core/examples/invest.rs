@@ -1,12 +1,12 @@
 //! The investing deep dive's numbers from the local replica (a check for
 //! invest.rs, fees.rs, exposure.rs, risk.rs):
-//!   cargo run -p finance-core --example invest
+//!   cargo run -p anser-core --example invest
 use std::collections::HashMap;
 
-use finance_core::{cache, exposure, fees, invest, risk, Bundle, Ledger};
+use anser_core::{cache, exposure, fees, invest, risk, Bundle, Ledger};
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let ledger = Ledger::load(&cache::db_path())?;
     let b = Bundle::load(&cache::bundle_path())?;
     let x = invest::Extra::load(&cache::db_path())?.with_ledger(&ledger, &b);
@@ -65,7 +65,7 @@ fn main() -> anyhow::Result<()> {
         Some(exposure::Position::broker(p.get("symbol")?.as_str()?, desc, p.get("currency")?.as_str()?, p.get("value_base")?.as_f64()?))
     }).collect();
     let cash = b.f64(&["ibkr", "snapshot", "cash_base"]).unwrap_or(0.);
-    ps.push(exposure::Position { symbol: "CASH".into(), label: "Cash".into(), description: String::new(), currency: finance_core::base::currency(), value_hkd: cash, kind: exposure::Kind::Cash, venue: exposure::Venue::Account });
+    ps.push(exposure::Position { symbol: "CASH".into(), label: "Cash".into(), description: String::new(), currency: anser_core::base::currency(), value_hkd: cash, kind: exposure::Kind::Cash, venue: exposure::Venue::Account });
     let e = exposure::exposure(&ps);
     println!("currency {:?}\nvenue {:?}\nkind {:?}", e.by_currency, e.by_venue, e.by_kind);
     println!("regions {:?}\nsectors {:?}", e.by_region.iter().map(|r| (r.0.clone(), format!("{:.1}", r.2))).collect::<Vec<_>>(), e.by_sector.iter().map(|r| (r.0.clone(), format!("{:.1}", r.2))).collect::<Vec<_>>());
@@ -78,7 +78,7 @@ fn main() -> anyhow::Result<()> {
                 r.symbol, r.bars, r.first_bar, r.vol_1y.map(|v| v.round()), r.vol_all.map(|v| v.round()), r.dd_all, r.dd_all_from, r.dd_all_to, r.dd_since_buy.map(|v| (v * 10.).round() / 10.), r.from_high);
         }
     }
-    let series: Vec<(String, &[finance_core::Bar])> = plans.iter().map(|h| (h.symbol.clone(), ledger.bars[&h.symbol].as_slice()))
+    let series: Vec<(String, &[anser_core::Bar])> = plans.iter().map(|h| (h.symbol.clone(), ledger.bars[&h.symbol].as_slice()))
         .chain(std::iter::once(("URTH".to_string(), x.proxy_bars.as_slice()))).collect();
     let m = risk::matrix(&series, 252);
     for (i, s) in m.symbols.iter().enumerate() {

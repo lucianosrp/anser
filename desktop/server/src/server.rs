@@ -18,7 +18,7 @@
 //! killing its worker.
 //!
 //! Default bind 127.0.0.1:8787 (the desktop app's default server too);
-//! --bind or FINANCE_BIND moves it.
+//! --bind or ANSER_BIND moves it.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -31,9 +31,9 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
-use finance_engine::tenant::{self, Tenant};
-use finance_engine::views::Ctx;
-use finance_engine::{config, db, export, ingest};
+use anser_engine::tenant::{self, Tenant};
+use anser_engine::views::Ctx;
+use anser_engine::{config, db, export, ingest};
 
 use crate::feed::REQUEST_FEED;
 use crate::log::log;
@@ -130,8 +130,14 @@ fn data_request() {
     syncer::maybe_autostart(syncer::last_fetch_ts_ms());
 }
 
+/// A request header by name. An `X-Anser-*` one also answers to its name
+/// from before the rename (`X-Finance-*`), which an older app still sends.
 pub(crate) fn header(req: &Request, name: &str) -> Option<String> {
-    req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name)).map(|h| h.value.as_str().to_string())
+    let find = |n: &str| req.headers().iter().find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(n)).map(|h| h.value.as_str().to_string());
+    find(name).or_else(|| {
+        let rest = name.strip_prefix("X-Anser-")?;
+        find(&format!("{}{rest}", anser_core::legacy::OLD_HEADER_PREFIX))
+    })
 }
 
 pub(crate) fn read_body(req: &mut Request, limit: usize) -> Result<Vec<u8>> {
@@ -148,7 +154,7 @@ fn get(req: &Request, path: &str, who: &Who) -> Result<Reply> {
         // what answers, cheaply: the desktop app's Doctor shows it
         "/api/version" => Reply::json(&json!({
             "kind": "anser-server",
-            "version": finance_core::VERSION,
+            "version": anser_core::VERSION,
             "bundle_version": export::BUNDLE_VERSION,
         })),
         "/favicon.ico" | "/favicon.png" => Reply { status: 204, content_type: None, location: None, body: vec![], headers: vec![], stream: None },
@@ -192,7 +198,7 @@ fn get(req: &Request, path: &str, who: &Who) -> Result<Reply> {
         // what the server has (sources, features): the bundle carries it too
         "/api/capabilities" => {
             let conn = db::open()?;
-            Reply::json(&finance_engine::views::capabilities::capabilities(&Ctx::new(&conn, &REQUEST_FEED)))
+            Reply::json(&anser_engine::views::capabilities::capabilities(&Ctx::new(&conn, &REQUEST_FEED)))
         }
         // the last 4 characters of a key only for a paired device
         "/api/sources" => Reply::json(&serde_json::to_value(crate::sources::sources(&db::open()?, who.device().is_some())?)?),
@@ -234,7 +240,7 @@ fn post(req: &mut Request, path: &str) -> Result<Reply> {
             // read it without following; there is no /upload page anymore).
             // The web app asks for JSON instead (fetch can't read a redirect).
             if header(req, "Accept").is_some_and(|a| a.contains("application/json")) {
-                let o = finance_core::upload::Outcome::from_location(&format!("/upload?{qs}"));
+                let o = anser_core::upload::Outcome::from_location(&format!("/upload?{qs}"));
                 Reply::json(&json!({"saved": o.saved, "skipped": o.skipped, "errors": o.errors}))
             } else {
                 Reply::redirect(format!("/upload?{qs}"))
@@ -296,7 +302,7 @@ fn handle_upload(req: &mut Request) -> Result<String> {
 
 /// POST /api/webapp: install a web app bundle (webapp.rs has the contract).
 fn handle_install(req: &mut Request) -> Result<Value> {
-    anyhow::ensure!(header(req, "X-Finance-Install").as_deref() == Some("1"), "missing X-Finance-Install: 1");
+    anyhow::ensure!(header(req, "X-Anser-Install").as_deref() == Some("1"), "missing X-Anser-Install: 1");
     let ctype = header(req, "Content-Type").unwrap_or_default();
     anyhow::ensure!(ctype.starts_with("multipart/form-data"), "not a multipart upload");
     let body = read_body(req, webapp::MAX_INSTALL_BYTES)?;
@@ -413,7 +419,7 @@ fn admit(req: &Request, method: &str, path: &str, who: &Who) -> Result<gate::Cla
         host: host.as_deref(),
         forwarded_host: fwd.as_deref(),
         origin: origin.as_deref(),
-        x_finance_request: header(req, "X-Finance-Request").is_some(),
+        x_anser_request: header(req, "X-Anser-Request").is_some(),
         peer_loopback,
         // tiny_http serves plain HTTP; TLS terminates in front (tailscale
         // serve, on loopback), so loopback is the trusted path
@@ -427,9 +433,9 @@ fn error_reply(msg: &str) -> Reply {
     Reply::text(500, &format!("Something went wrong: {msg}"))
 }
 
-/// The bind address: --bind, else FINANCE_BIND, else DEFAULT_BIND.
+/// The bind address: --bind, else ANSER_BIND, else DEFAULT_BIND.
 pub fn bind_addr(arg: Option<&str>) -> String {
-    arg.map(String::from).or_else(|| config::env("FINANCE_BIND")).unwrap_or_else(|| DEFAULT_BIND.into())
+    arg.map(String::from).or_else(|| config::env("ANSER_BIND")).unwrap_or_else(|| DEFAULT_BIND.into())
 }
 
 pub fn bind(addr: &str) -> Result<Arc<Server>> {
@@ -439,10 +445,10 @@ pub fn bind(addr: &str) -> Result<Arc<Server>> {
 /// Serve forever on `addr`. The caches warm in the background meanwhile.
 pub fn serve(addr: &str) -> Result<()> {
     let server = bind(addr)?;
-    log(&format!("Finance server (rust) at http://{addr}  (Ctrl-C to stop)"));
+    log(&format!("Anser server at http://{addr}  (Ctrl-C to stop)"));
     // from here on every tree path is resolved for a tenant (each request
     // runs as its user's): one resolved outside any is a bug, refused
-    finance_engine::tenant::set_strict(true);
+    anser_engine::tenant::set_strict(true);
     warm_all_async();
     crate::syncer::spawn_scheduler();
     run(server);

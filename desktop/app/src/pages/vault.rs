@@ -1,7 +1,7 @@
 //! "Encrypt this computer's copy" (Settings, Sync) and the unlock screen a
-//! passphrase-keyed replica asks for at start (finance_core::replica).
+//! passphrase-keyed replica asks for at start (anser_core::replica).
 //!
-//! * The switch: on seals finance.db, export.json and the personal config
+//! * The switch: on seals anser.db, export.json and the personal config
 //!   files ([`extra_files`]) with a key in the OS keyring; without a
 //!   keyring it asks for a passphrase first. Off decrypts them back.
 //! * Lost the key: the copy is a cache. "Start over" deletes it, and the
@@ -9,7 +9,7 @@
 
 use std::path::PathBuf;
 
-use finance_core::replica::{self, KeySource};
+use anser_core::replica::{self, KeySource};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -227,7 +227,7 @@ impl Vault {
             .child(div().text_size(px(ts::CAPTION)).text_color(if on { fmt::money_in() } else { t.muted_foreground }).child(state));
         if self.asking {
             let (a, b) = (self.pass1.read(cx).value().to_string(), self.pass2.read(cx).value().to_string());
-            let (_, hint) = finance_core::backups::strength(&a);
+            let (_, hint) = anser_core::backups::strength(&a);
             card = card
                 .child(div().text_size(px(ts::CAPTION)).text_color(t.warning).child(
                     "There's no OS keyring here, so the key comes from a passphrase you type at every start. Forget it and the copy is unreadable (it can always be synced again)."))
@@ -241,7 +241,7 @@ impl Vault {
         }
         card = card.children(self.note_el(cx))
             .child(div().text_size(px(ts::CAPTION)).text_color(t.muted_foreground).child(
-                "This computer's disk isn't encrypted, so this seals the local copy: finance.db, export.json, invest.toml, targets.toml and downloads.toml. \
+                "This computer's disk isn't encrypted, so this seals the local copy: anser.db, export.json, invest.toml, targets.toml and downloads.toml. \
                  Not covered: theme.toml, the formats folder, and the files you upload from your own folders. The key stays in the OS keyring (or comes from your passphrase), never next to the data."));
         if on {
             card = card.child(self.reset_row(cx));

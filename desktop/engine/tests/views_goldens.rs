@@ -1,11 +1,11 @@
 //! Every computed view against the view goldens frozen at the 2026-10-03
 //! production cutover: one JSON file per bundle section plus three
-//! month_details. Needs personal data, so it reads $FINANCE_PARITY_DIR
+//! month_details. Needs personal data, so it reads $ANSER_PARITY_DIR
 //! (prod.db + the goldens in GOLDENS/, e.g. <repo>/data/parity) and skips
 //! when that is unset or absent. Nothing from there is ever committed.
 //!
-//! Runs the views on a COPY of prod.db with FINANCE_TODAY=2026-10-03 and
-//! FINANCE_OFFLINE=1, then deep-compares section by section: keys and
+//! Runs the views on a COPY of prod.db with ANSER_TODAY=2026-10-03 and
+//! ANSER_OFFLINE=1, then deep-compares section by section: keys and
 //! strings exact, money (a golden already rounded to cents) within 0.01,
 //! every other number within 1e-9 relative. Wall-clock fields are ignored.
 //! bundle_identity.rs pins the bundle byte for byte; this one adds the
@@ -13,7 +13,7 @@
 //! per-field diffs.
 //!
 //! The goldens were frozen from the code at the production cutover.
-//! FINANCE_BLESS_GOLDENS=1 rewrites ONLY the golden files whose sections differ
+//! ANSER_BLESS_GOLDENS=1 rewrites ONLY the golden files whose sections differ
 //! (same layout as they are stored: indent 1, non-ASCII as \uXXXX, no trailing
 //! newline) and prints which; only ever bless from a commit whose output is
 //! known good, and the owner does it. The migrated pass is not blessed: it
@@ -28,7 +28,7 @@ use serde_json::Value;
 const GOLDENS: &str = "goldens";
 
 fn parity_dir() -> Option<PathBuf> {
-    std::env::var_os("FINANCE_PARITY_DIR").map(PathBuf::from)
+    std::env::var_os("ANSER_PARITY_DIR").map(PathBuf::from)
 }
 
 /// Pure wall-clock fields (now()), never comparable.
@@ -106,7 +106,7 @@ fn load(p: &Path) -> Value {
 #[test]
 fn views_match_the_frozen_goldens() {
     let Some(dir) = parity_dir() else {
-        eprintln!("skipping: FINANCE_PARITY_DIR unset");
+        eprintln!("skipping: ANSER_PARITY_DIR unset");
         return;
     };
     let (db, goldens) = (dir.join("prod.db"), dir.join(GOLDENS));
@@ -114,30 +114,30 @@ fn views_match_the_frozen_goldens() {
         eprintln!("skipping: no parity data at {}", dir.display());
         return;
     }
-    let tmp = std::env::temp_dir().join(format!("finance-parity-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("anser-parity-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
     let copy = tmp.join("parity.db");
     std::fs::copy(&db, &copy).unwrap();
     // one test fn, set before any view runs: env is process-global
-    std::env::set_var("FINANCE_DB", &copy);
-    std::env::set_var("FINANCE_TODAY", "2026-10-03");
-    std::env::set_var("FINANCE_OFFLINE", "1");
+    std::env::set_var("ANSER_DB", &copy);
+    std::env::set_var("ANSER_TODAY", "2026-10-03");
+    std::env::set_var("ANSER_OFFLINE", "1");
 
-    let conn = finance_engine::db::open().unwrap();
+    let conn = anser_engine::db::open().unwrap();
     // the owner's investment setup (kept with the parity data) is what the
     // goldens were frozen with; a tree without one reads empty
-    finance_engine::invest_setup::import_json(&conn, &std::fs::read_to_string(dir.join("invest_setup.json")).expect("invest_setup.json missing from the parity dir")).unwrap();
-    let bless = std::env::var_os("FINANCE_BLESS_GOLDENS").is_some();
+    anser_engine::invest_setup::import_json(&conn, &std::fs::read_to_string(dir.join("invest_setup.json")).expect("invest_setup.json missing from the parity dir")).unwrap();
+    let bless = std::env::var_os("ANSER_BLESS_GOLDENS").is_some();
     let mut failed = compare(&conn, &goldens, "as is", bless);
     // the same db after the Phase 3 migration (the categories table and its
     // flags in place of the hard-coded lists): the numbers must not move
     let migrated = tmp.join("migrated.db");
     std::fs::copy(&db, &migrated).unwrap();
-    let conn2 = finance_engine::db::connect(&migrated).unwrap();
-    finance_engine::invest_setup::import_json(&conn2, &std::fs::read_to_string(dir.join("invest_setup.json")).unwrap()).unwrap();
-    assert!(finance_engine::categories::ensure(&conn2).unwrap());
-    assert!(finance_engine::categorize::recategorize(&conn2).unwrap().is_empty());
-    assert!(finance_engine::categories::Flags::load(&conn2).has_table());
+    let conn2 = anser_engine::db::connect(&migrated).unwrap();
+    anser_engine::invest_setup::import_json(&conn2, &std::fs::read_to_string(dir.join("invest_setup.json")).unwrap()).unwrap();
+    assert!(anser_engine::categories::ensure(&conn2).unwrap());
+    assert!(anser_engine::categorize::recategorize(&conn2).unwrap().is_empty());
+    assert!(anser_engine::categories::Flags::load(&conn2).has_table());
     failed.extend(compare(&conn2, &goldens, "with the categories table", false).into_iter().map(|f| format!("{f} (migrated)")));
     let _ = std::fs::remove_dir_all(&tmp);
     assert!(failed.is_empty(), "sections differ from the goldens: {failed:?}");
@@ -150,20 +150,20 @@ fn compare(conn: &rusqlite::Connection, goldens: &Path, label: &str, bless: bool
     let mut times = Vec::new();
     let mut bundle = serde_json::Value::Null;
     for _ in 0..5 {
-        let ctx = finance_engine::views::Ctx::offline(conn);
+        let ctx = anser_engine::views::Ctx::offline(conn);
         let t = std::time::Instant::now();
-        bundle = finance_engine::export::bundle(&ctx, None);
+        bundle = anser_engine::export::bundle(&ctx, None);
         times.push(t.elapsed());
     }
     eprintln!("bundle: first {:?}, then {:?}", times[0], &times[1..]);
-    let ctx = finance_engine::views::Ctx::offline(conn);
+    let ctx = anser_engine::views::Ctx::offline(conn);
 
     let mut failed = Vec::new();
-    for k in finance_engine::export::ADDED_SECTIONS {
+    for k in anser_engine::export::ADDED_SECTIONS {
         assert!(bundle.get(k).is_some_and(|v| v.get("error").is_none()), "{k}: missing or failed");
     }
     for (k, v) in bundle.as_object().unwrap() {
-        if finance_engine::export::ADDED_SECTIONS.contains(&k.as_str()) {
+        if anser_engine::export::ADDED_SECTIONS.contains(&k.as_str()) {
             continue;
         }
         let golden = goldens.join(format!("{k}.json"));
@@ -193,7 +193,7 @@ fn compare(conn: &rusqlite::Connection, goldens: &Path, label: &str, bless: bool
         if !golden.exists() {
             continue;
         }
-        let got = finance_engine::views::api::get_month_detail(&ctx, m).unwrap();
+        let got = anser_engine::views::api::get_month_detail(&ctx, m).unwrap();
         let mut out = Vec::new();
         diff(&format!("$.month_detail-{m}"), &got, &load(&golden), &mut out);
         if out.is_empty() {

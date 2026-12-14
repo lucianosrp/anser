@@ -7,7 +7,7 @@
 //! The account is the active one unless `--account` names another (its
 //! label or id, any case). The copy opens read-only; an encrypted one is
 //! unlocked as the app does at startup (the keyring's key) or, for a
-//! passphrase copy, from `$FINANCE_DESKTOP_PASSPHRASE`. stdout is the
+//! passphrase copy, from `$ANSER_DESKTOP_PASSPHRASE`. stdout is the
 //! protocol, so every message to the human goes to stderr, and a copy that
 //! can't be opened ends the process with a non-zero status before anything
 //! is read from stdin.
@@ -15,9 +15,9 @@
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use finance_core::{cache, profiles, replica, Ledger};
-use finance_engine::mcp::{self, Source};
-use finance_engine::views::{MarketFeed, Offline};
+use anser_core::{cache, profiles, replica, Ledger};
+use anser_engine::mcp::{self, Source};
+use anser_engine::views::{MarketFeed, Offline};
 use rusqlite::Connection;
 
 /// The engine's tools over the copy: the offline feed, the ledger read once.

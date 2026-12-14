@@ -1,7 +1,7 @@
 //! The one HTTP client every fetcher goes through. Centralised so three
 //! rules hold everywhere:
 //!
-//! * FINANCE_OFFLINE=1 means no network at all -- checked here, before any
+//! * ANSER_OFFLINE=1 means no network at all -- checked here, before any
 //!   socket is opened, so no fetcher can forget it.
 //! * Only GET. Nothing in this app may place trades or move money, and the
 //!   exchange keys are read-only anyway; not having a POST helper makes that
@@ -35,7 +35,7 @@ impl Resp {
 /// Bail when the process must stay off the network.
 pub fn ensure_online() -> Result<()> {
     if config::offline() {
-        bail!("offline (FINANCE_OFFLINE=1)");
+        bail!("offline (ANSER_OFFLINE=1)");
     }
     Ok(())
 }
@@ -46,7 +46,7 @@ pub fn agent(timeout: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
         .http_status_as_error(false)
-        .user_agent("Mozilla/5.0 (finance-dashboard)")
+        .user_agent("Mozilla/5.0 (anser)")
         .build()
         .into()
 }

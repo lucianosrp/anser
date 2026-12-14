@@ -27,12 +27,12 @@ refresh() {
 if [[ "${1:-}" == "--uninstall" ]]; then
   rm -f "$bin" "$desktop" "$icon"
   refresh
-  echo "removed anser (your cache and settings in ~/.local/share/finance-desktop and ~/.config/finance-desktop are kept)"
+  echo "removed anser (your cache and settings in ~/.local/share/anser and ~/.config/anser are kept)"
   exit 0
 fi
 
 echo "==> building (release)"
-cargo build --release -p finance-desktop --manifest-path "$here/Cargo.toml"
+cargo build --release -p anser-desktop --manifest-path "$here/Cargo.toml"
 
 echo "==> linking $bin"
 mkdir -p "$(dirname "$bin")"

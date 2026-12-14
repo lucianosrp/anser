@@ -1,7 +1,7 @@
 //! Settings › Home: the home setup (the `home` user setting): rent or none,
 //! the monthly rent and its currency, the lease's dates, the landlord's text
 //! and the one-off costs (a deposit, an agency fee, stamp duty). Spending's
-//! Home tab reads it (finance_core::home::HomeSetup).
+//! Home tab reads it (anser_core::home::HomeSetup).
 //!
 //! The landlord text is not a second matcher: on save it becomes a rule
 //! (text -> Rent) through the categories API, unless a rule with that text
@@ -10,10 +10,10 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::categories::{self as cats, RuleDraft};
-use finance_core::home::{self, HomeSetup, OneOff, Suggested, Suggestion, ONEOFF_KINDS};
-use finance_core::mortgage::{self, Third};
-use finance_core::{user_settings, Ledger};
+use anser_core::categories::{self as cats, RuleDraft};
+use anser_core::home::{self, HomeSetup, OneOff, Suggested, Suggestion, ONEOFF_KINDS};
+use anser_core::mortgage::{self, Third};
+use anser_core::{user_settings, Ledger};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},

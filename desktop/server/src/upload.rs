@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use md5::{Digest, Md5};
 
 /// A bank CSV is ~100KB; 20MB is generous.
-pub const MAX_BYTES: usize = finance_core::upload::MAX_BYTES;
+pub const MAX_BYTES: usize = anser_core::upload::MAX_BYTES;
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Outcome {
@@ -36,12 +36,12 @@ impl Outcome {
         if p.is_empty() {
             p.push(("err", "no files received".into()));
         }
-        finance_engine::fetch::http::urlencode(&p)
+        anser_engine::fetch::http::urlencode(&p)
     }
 }
 
 pub fn err_query(msg: &str) -> String {
-    finance_engine::fetch::http::urlencode(&[("err", msg.to_string())])
+    anser_engine::fetch::http::urlencode(&[("err", msg.to_string())])
 }
 
 /// One file part of a multipart body.
@@ -176,7 +176,7 @@ pub fn parse_form(content_type: &str, body: &[u8]) -> Result<Vec<FormPart>> {
 }
 
 /// The server's file-name rule, shared with the upload client.
-pub use finance_core::upload::sanitize;
+pub use anser_core::upload::sanitize;
 
 fn split_ext(name: &str) -> (&str, &str) {
     // Path.stem / Path.suffix: the last dot, unless it leads the name
@@ -193,7 +193,7 @@ pub fn save(dir: &Path, parts: &[Part]) -> Result<Outcome> {
     for p in parts {
         let name = sanitize(&p.filename);
         let lower = name.to_lowercase();
-        if !finance_core::upload::EXTS.iter().any(|e| lower.ends_with(e)) {
+        if !anser_core::upload::EXTS.iter().any(|e| lower.ends_with(e)) {
             out.errors.push(format!("{name}: only .csv / .xml / .pdf / .xlsx / .xls accepted"));
             continue;
         }
@@ -225,14 +225,14 @@ pub fn save(dir: &Path, parts: &[Part]) -> Result<Outcome> {
 }
 
 /// The client side (push, the desktop app) builds bodies with this.
-pub use finance_core::upload::encode_multipart;
+pub use anser_core::upload::encode_multipart;
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn tmp(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("finance-upload-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("anser-upload-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

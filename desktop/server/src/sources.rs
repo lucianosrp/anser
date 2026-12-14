@@ -1,4 +1,4 @@
-//! `GET /api/sources` (finance_core::sources has the shape): per data
+//! `GET /api/sources` (anser_core::sources has the shape): per data
 //! source, whether its keys are configured, the last fetch and its error,
 //! and how fresh the data is; for IBKR also the Flex sections, the newest
 //! trade and positions snapshot, a Flex error in plain words, and the
@@ -11,9 +11,9 @@
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension};
 
-use finance_core::sources::{ApiSource, FieldState, FileSource, FlexError, Ibkr, Sections, Sources};
-use finance_engine::{config, secrets};
-use finance_engine::fetch::status::{self, SourceStatus};
+use anser_core::sources::{ApiSource, FieldState, FileSource, FlexError, Ibkr, Sections, Sources};
+use anser_engine::{config, secrets};
+use anser_engine::fetch::status::{self, SourceStatus};
 
 /// The API sources, their labels and the .env keys each reads.
 const API: [(&str, &str, &[&str]); 3] = [
@@ -48,12 +48,12 @@ fn count(conn: &Connection, sql: &str) -> i64 {
     conn.query_row(sql, [], |r| r.get(0)).unwrap_or(0)
 }
 
-/// The broker trades as the desktop ledger reads them (finance_core::ledger).
-fn trades(conn: &Connection) -> Result<Vec<finance_core::ledger::Trade>> {
+/// The broker trades as the desktop ledger reads them (anser_core::ledger).
+fn trades(conn: &Connection) -> Result<Vec<anser_core::ledger::Trade>> {
     let mut stmt = conn.prepare(
         "SELECT ts, symbol, currency, qty, COALESCE(price,0), COALESCE(amount,0), COALESCE(fx_to_base,1), COALESCE(commission,0)
          FROM ibkr_trades ORDER BY ts")?;
-    let rows = stmt.query_map([], |r| Ok(finance_core::ledger::Trade {
+    let rows = stmt.query_map([], |r| Ok(anser_core::ledger::Trade {
         date: day_of_ms(r.get(0)?).unwrap_or_default(),
         symbol: r.get(1)?,
         currency: r.get(2)?,
@@ -132,7 +132,7 @@ pub fn build(conn: &Connection, log: &std::collections::BTreeMap<String, SourceS
         code, kind: kind.into(), words: words.into(),
     });
     let today = day_of_ms(now_ms).unwrap_or_default();
-    let plan = trades(conn).ok().and_then(|t| finance_core::fees::infer_plan(&finance_core::fees::reprice(&t), &today));
+    let plan = trades(conn).ok().and_then(|t| anser_core::fees::infer_plan(&anser_core::fees::reprice(&t), &today));
     let has_ibkr = latest_trade.is_some() || positions_as_of.is_some() || api[0].configured || ib.last_attempt_ms.is_some();
     let ibkr = has_ibkr.then_some(Ibkr { latest_trade, positions_as_of, sections, flex_error, plan });
     Ok(Sources { generated_ms: now_ms, api, files, ibkr })
@@ -141,21 +141,21 @@ pub fn build(conn: &Connection, log: &std::collections::BTreeMap<String, SourceS
 #[cfg(test)]
 mod tests {
     use super::*;
-    use finance_engine::fetch::status::FlexSections;
+    use anser_engine::fetch::status::FlexSections;
     use std::collections::BTreeMap;
 
-    /// The pages place an account by finance_core::base::default_country;
+    /// The pages place an account by anser_core::base::default_country;
     /// Settings shows the catalog's: the same map.
     #[test]
     fn the_catalog_and_the_pages_agree_on_account_countries() {
-        for f in finance_engine::catalog::files() {
-            assert_eq!(f.country, finance_core::base::default_country(f.key), "{}", f.key);
+        for f in anser_engine::catalog::files() {
+            assert_eq!(f.country, anser_core::base::default_country(f.key), "{}", f.key);
         }
-        assert_eq!(finance_core::base::default_country("nonsense"), None);
+        assert_eq!(anser_core::base::default_country("nonsense"), None);
     }
 
     fn db() -> Connection {
-        let c = finance_engine::db::memory().unwrap();
+        let c = anser_engine::db::memory().unwrap();
         c.execute_batch(
             "INSERT INTO bank_transactions(source, account, txn_date, amount, currency, description, raw_hash, source_file, ingested_at)
                VALUES ('n26', 'main', '2026-09-01', -5, 'EUR', 'coffee', 'h1', 'n26.csv', 0);

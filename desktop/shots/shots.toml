@@ -1,4 +1,4 @@
-# The screenshots `cargo run -p finance-shots --release` takes, in order.
+# The screenshots `cargo run -p anser-shots --release` takes, in order.
 # Each is the web app on the demo household (?demo=1), framed.
 #
 #   name      the file: <out>/<name>.png

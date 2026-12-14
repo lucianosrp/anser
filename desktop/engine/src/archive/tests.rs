@@ -1,18 +1,18 @@
 //! Archive round trips, tampering, and the three import modes on throwaway
-//! trees. The parity-scale run (FINANCE_PARITY_DIR) is in
+//! trees. The parity-scale run (ANSER_PARITY_DIR) is in
 //! engine/tests/archive_parity.rs.
 
 use super::*;
 
 fn tmp(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("finance-archive-{tag}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("anser-archive-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
 }
 
 fn tree(root: &Path) -> Tree {
-    Tree { db: root.join("data/finance.db"), transactions: root.join("transactions"), formats: root.join("formats") }
+    Tree { db: root.join("data/anser.db"), transactions: root.join("transactions"), formats: root.join("formats") }
 }
 
 const CSV: &str = "a,b\n1,2\n";
@@ -151,7 +151,7 @@ fn secrets_only_when_asked_and_never_server_files() {
     let names: Vec<&String> = a.entries.keys().collect();
     for n in &names {
         assert!(
-            n.as_str() == "db/finance.sqlite" || n.starts_with("originals/") || n.starts_with("settings/"),
+            n.as_str() == "db/anser.sqlite" || n.starts_with("originals/") || n.starts_with("settings/"),
             "unexpected entry {n}"
         );
         for bad in ["server.db", "master.key", "webapp", "fetch_status", ".lock"] {
@@ -159,7 +159,7 @@ fn secrets_only_when_asked_and_never_server_files() {
         }
     }
     let raw = String::from_utf8_lossy(a.db_bytes()).to_string();
-    assert!(!raw.contains("server"), "the db is finance.db only");
+    assert!(!raw.contains("server"), "the db is anser.db only");
 
     let s: BTreeMap<String, String> = [("OKX_API_KEY".to_string(), "k".to_string())].into();
     let opts = ExportOpts { secrets: Some(&s), ..Default::default() };
@@ -298,7 +298,7 @@ fn nightly_keeps_the_newest() {
     let dir = root.join("archives");
     for i in 0..3 {
         // distinct names (the stamp is per second)
-        let p = dir.join(format!("finance-2026010{i}-000000.finance"));
+        let p = dir.join(format!("anser-2026010{i}-000000.anser"));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(&p, b"old").unwrap();
     }
@@ -319,7 +319,7 @@ fn nightly_keeps_the_newest() {
 // Archives written by the crypto crates that shipped before the sha2 / md-5 /
 // hmac / chacha20poly1305 / argon2 majors (synthetic data only): the current
 // code must open and verify them. Regenerate (new bytes) with
-// `cargo test -p finance-engine --lib compat_write_fixtures -- --ignored`.
+// `cargo test -p anser-engine --lib compat_write_fixtures -- --ignored`.
 
 const COMPAT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/compat");
 

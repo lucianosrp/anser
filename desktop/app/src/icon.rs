@@ -248,7 +248,7 @@ mod tests {
     }
 
     /// Redraw the web app's committed icons in the warm accent:
-    /// cargo test -p finance-desktop regen_web_icons -- --ignored
+    /// cargo test -p anser-desktop regen_web_icons -- --ignored
     /// then rasterize the PNGs (desktop/README.md, "Icons").
     #[test]
     #[ignore]

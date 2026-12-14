@@ -1,14 +1,14 @@
-//! anser: native, local-first view of the finance replica.
+//! anser: native, local-first view of the Anser replica.
 //!
-//!   cargo run -p finance-desktop --release
+//!   cargo run -p anser-desktop --release
 //!
 //!   anser mcp [--account NAME]   (no window: MCP on stdio, mcp_local.rs)
 //!   anser server <cmd> [args]    (no window: the server CLI, as anser-server)
 //!
-//! Server: $FINANCE_SERVER, else the active account's in
-//!         ~/.config/finance-desktop/profiles.json (the `server` file beside it
+//! Server: $ANSER_SERVER, else the active account's in
+//!         ~/.config/anser/profiles.json (the `server` file beside it
 //!         mirrors its URL).
-//! Theme:  ~/.config/finance-desktop/theme.toml (see theme.rs).
+//! Theme:  ~/.config/anser/theme.toml (see theme.rs).
 
 mod app;
 mod avatar;
@@ -42,11 +42,11 @@ mod ui;
 mod zoom;
 mod upload;
 
-use app::{FinanceApp, FocusSearch, GoReview, GoUpload, Go0, Go1, Go2, Go3, Go4, Go5, Go6, Go7, Go8, Go9, ZoomIn, ZoomOut, ZoomReset, TogglePrivacy, OpenPalette, RefreshLive, SyncNow, ToggleMode};
+use app::{AnserApp, FocusSearch, GoReview, GoUpload, Go0, Go1, Go2, Go3, Go4, Go5, Go6, Go7, Go8, Go9, ZoomIn, ZoomOut, ZoomReset, TogglePrivacy, OpenPalette, RefreshLive, SyncNow, ToggleMode};
 use gpui_kit::*;
 use crate::zoom::px;
 
-actions!(finance, [Quit]);
+actions!(anser, [Quit]);
 
 /// Hybrid laptops: GPU init enumerates every Vulkan driver, and probing the
 /// discrete NVIDIA one wakes it from power-off (~120 ms of startup, then
@@ -54,10 +54,10 @@ actions!(finance, [Quit]);
 /// an integrated GPU's Mesa driver is installed, show Vulkan only that one,
 /// and EGL only Mesa (glvnd; an explicit `__EGL_VENDOR_LIBRARY_*` wins).
 /// An explicit VK_DRIVER_FILES / VK_ICD_FILENAMES, or
-/// FINANCE_DESKTOP_GPU=any, keeps the default enumeration.
+/// ANSER_DESKTOP_GPU=any, keeps the default enumeration.
 fn prefer_integrated_gpu() {
     if ["VK_DRIVER_FILES", "VK_ICD_FILENAMES"].iter().any(|k| std::env::var_os(k).is_some())
-        || std::env::var("FINANCE_DESKTOP_GPU").is_ok_and(|v| v == "any")
+        || std::env::var("ANSER_DESKTOP_GPU").is_ok_and(|v| v == "any")
     {
         return;
     }
@@ -79,14 +79,18 @@ fn prefer_integrated_gpu() {
 fn main() {
     // `anser --version`: before anything touches the GPU or the disk
     if matches!(std::env::args().nth(1).as_deref(), Some("--version" | "-V")) {
-        println!("anser {}", finance_core::VERSION);
+        println!("anser {}", anser_core::VERSION);
         return;
     }
-    // `anser server <cmd>`: the server's whole CLI (finance_server::cli),
+    // the names from before the rename (FINANCE_* variables, the
+    // finance-desktop folders), before any thread starts or path is read
+    anser_core::legacy::adopt_env();
+    anser_core::legacy::migrate_desktop();
+    // `anser server <cmd>`: the server's whole CLI (anser_server::cli),
     // what local mode runs as its child; no GPU, profiles or keyring setup
     if std::env::args().nth(1).as_deref() == Some("server") {
         let rest: Vec<String> = std::env::args().skip(2).collect();
-        if let Err(e) = finance_server::cli::run_main("anser server", &rest) {
+        if let Err(e) = anser_server::cli::run_main("anser server", &rest) {
             // what anser-server's `main() -> Result` prints
             eprintln!("Error: {e:?}");
             std::process::exit(1);
@@ -123,15 +127,15 @@ fn main() {
     // accounts that never signed in go before anything reads the profiles
     // (the one "Add an account…" restarted on stays, for this start only)
     let adding = std::env::var(app::accounts_menu::ADDING_ENV).ok();
-    let pruned = finance_core::profiles::prune_unfinished(adding.as_deref());
+    let pruned = anser_core::profiles::prune_unfinished(adding.as_deref());
     if !pruned.is_empty() {
         eprintln!("anser: removed accounts that never finished signing in: {}", pruned.join(", "));
     }
     // a local install owns its server: started here when nothing answers,
     // stopped when the app quits (never one this app didn't start)
-    if let Some(url) = finance_core::cache::saved_server_url().filter(|u| finance_core::local_server::is_loopback(u)) {
-        let log = finance_core::cache::dir().join("anser-server.log");
-        if let Err(e) = finance_core::local_server::ensure(&url, &log) {
+    if let Some(url) = anser_core::cache::saved_server_url().filter(|u| anser_core::local_server::is_loopback(u)) {
+        let log = anser_core::cache::dir().join("anser-server.log");
+        if let Err(e) = anser_core::local_server::ensure(&url, &log) {
             eprintln!("anser: local server: {e}");
         }
     }
@@ -143,34 +147,34 @@ fn main() {
             timing::mark("kit init");
             cx.bind_keys([
                 KeyBinding::new("ctrl-k", OpenPalette, None),
-                KeyBinding::new("ctrl-r", SyncNow, Some("FinanceApp")),
-                KeyBinding::new("ctrl-shift-k", RefreshLive, Some("FinanceApp")),
-                KeyBinding::new("ctrl-t", ToggleMode, Some("FinanceApp")),
-                KeyBinding::new("ctrl-f", FocusSearch, Some("FinanceApp")),
-                KeyBinding::new("ctrl-1", Go1, Some("FinanceApp")),
-                KeyBinding::new("ctrl-2", Go2, Some("FinanceApp")),
-                KeyBinding::new("ctrl-3", Go3, Some("FinanceApp")),
-                KeyBinding::new("ctrl-4", Go4, Some("FinanceApp")),
-                KeyBinding::new("ctrl-5", Go5, Some("FinanceApp")),
-                KeyBinding::new("ctrl-6", Go6, Some("FinanceApp")),
-                KeyBinding::new("ctrl-7", Go7, Some("FinanceApp")),
-                KeyBinding::new("ctrl-8", Go8, Some("FinanceApp")),
-                KeyBinding::new("ctrl-9", Go9, Some("FinanceApp")),
-                KeyBinding::new("ctrl-,", Go0, Some("FinanceApp")),
-                KeyBinding::new("ctrl-y", GoReview, Some("FinanceApp")),
-                KeyBinding::new("ctrl-u", GoUpload, Some("FinanceApp")),
-                KeyBinding::new("ctrl-=", ZoomIn, Some("FinanceApp")),
-                KeyBinding::new("ctrl-+", ZoomIn, Some("FinanceApp")),
-                KeyBinding::new("ctrl-shift-=", ZoomIn, Some("FinanceApp")),
-                KeyBinding::new("ctrl--", ZoomOut, Some("FinanceApp")),
-                KeyBinding::new("ctrl-0", ZoomReset, Some("FinanceApp")),
-                KeyBinding::new("ctrl-h", TogglePrivacy, Some("FinanceApp")),
+                KeyBinding::new("ctrl-r", SyncNow, Some("AnserApp")),
+                KeyBinding::new("ctrl-shift-k", RefreshLive, Some("AnserApp")),
+                KeyBinding::new("ctrl-t", ToggleMode, Some("AnserApp")),
+                KeyBinding::new("ctrl-f", FocusSearch, Some("AnserApp")),
+                KeyBinding::new("ctrl-1", Go1, Some("AnserApp")),
+                KeyBinding::new("ctrl-2", Go2, Some("AnserApp")),
+                KeyBinding::new("ctrl-3", Go3, Some("AnserApp")),
+                KeyBinding::new("ctrl-4", Go4, Some("AnserApp")),
+                KeyBinding::new("ctrl-5", Go5, Some("AnserApp")),
+                KeyBinding::new("ctrl-6", Go6, Some("AnserApp")),
+                KeyBinding::new("ctrl-7", Go7, Some("AnserApp")),
+                KeyBinding::new("ctrl-8", Go8, Some("AnserApp")),
+                KeyBinding::new("ctrl-9", Go9, Some("AnserApp")),
+                KeyBinding::new("ctrl-,", Go0, Some("AnserApp")),
+                KeyBinding::new("ctrl-y", GoReview, Some("AnserApp")),
+                KeyBinding::new("ctrl-u", GoUpload, Some("AnserApp")),
+                KeyBinding::new("ctrl-=", ZoomIn, Some("AnserApp")),
+                KeyBinding::new("ctrl-+", ZoomIn, Some("AnserApp")),
+                KeyBinding::new("ctrl-shift-=", ZoomIn, Some("AnserApp")),
+                KeyBinding::new("ctrl--", ZoomOut, Some("AnserApp")),
+                KeyBinding::new("ctrl-0", ZoomReset, Some("AnserApp")),
+                KeyBinding::new("ctrl-h", TogglePrivacy, Some("AnserApp")),
                 KeyBinding::new("ctrl-q", Quit, None),
             ]);
             cx.on_action(|_: &Quit, cx| cx.quit());
             // the quit hook gets 200 ms: the stop is synchronous (SIGTERM, a short wait)
             cx.on_app_quit(|_| {
-                finance_core::local_server::stop_owned();
+                anser_core::local_server::stop_owned();
                 async {}
             })
             .detach();
@@ -193,7 +197,7 @@ fn main() {
             gpui_kit::open_window(options, cx, |window, cx| {
                 zoom::set(theme.zoom);
                 zoom::apply(window, cx);
-                let view = cx.new(|cx| FinanceApp::new(theme, window, cx));
+                let view = cx.new(|cx| AnserApp::new(theme, window, cx));
                 window.focus(&view.focus_handle(cx), cx);
                 view
             })

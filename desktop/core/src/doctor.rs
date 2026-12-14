@@ -144,7 +144,7 @@ pub enum Action {
     OpenUpload,
     /// open the pairing form (a code from `anser-server pair`)
     Pair,
-    /// admin: switch the server to FINANCE_AUTH=all (reads need a device too)
+    /// admin: switch the server to ANSER_AUTH=all (reads need a device too)
     LockReads,
 }
 
@@ -255,7 +255,7 @@ pub fn probe(url: &str) -> Result<Probe, String> {
     let server_header = r.headers().get("server").and_then(|v| v.to_str().ok()).map(String::from);
     let body = r.body_mut().with_config().limit(1024).read_to_vec().unwrap_or_default();
     if !body.starts_with(b"ok") {
-        return Err(format!("{base}/healthz did not answer ok: is it the finance server?"));
+        return Err(format!("{base}/healthz did not answer ok: is it the Anser server?"));
     }
     let info = agent.get(&format!("{base}/api/version")).call().ok().filter(|r| r.status() == 200).and_then(|mut r| {
         let v: serde_json::Value = serde_json::from_slice(&r.body_mut().with_config().limit(4096).read_to_vec().ok()?).ok()?;
@@ -307,7 +307,7 @@ pub enum UrlSource {
 }
 
 pub fn url_source() -> UrlSource {
-    if std::env::var_os("FINANCE_SERVER").is_some() {
+    if std::env::var_os("ANSER_SERVER").is_some() {
         UrlSource::Env
     } else if cache::saved_server_url().is_some() {
         UrlSource::File
@@ -320,7 +320,7 @@ pub fn server_check(url: &str, source: UrlSource, probe: &Result<Probe, String>,
                     now_ms: i64) -> Check {
     let id = CheckId::Server;
     let from = match source {
-        UrlSource::Env => "$FINANCE_SERVER",
+        UrlSource::Env => "$ANSER_SERVER",
         UrlSource::File => "the server file",
         UrlSource::Default => "the default (nothing configured)",
     };
@@ -380,7 +380,7 @@ pub fn server_check(url: &str, source: UrlSource, probe: &Result<Probe, String>,
 
 /// The Server row, with what the server thinks of this device: "paired as
 /// X" or "not paired" (and the Pair fix), and, while reads are open to any
-/// tailnet device (FINANCE_AUTH=writes), the nudge to lock them.
+/// tailnet device (ANSER_AUTH=writes), the nudge to lock them.
 /// `who`: None when the server didn't answer (nothing to add).
 pub fn with_pairing(mut c: Check, who: Option<&Result<crate::client::WhoAmI, String>>) -> Check {
     let Some(who) = who else { return c };
@@ -401,11 +401,11 @@ pub fn with_pairing(mut c: Check, who: Option<&Result<crate::client::WhoAmI, Str
             c = c.fact("device", w.label()).fact("auth", w.auth_mode.clone());
             if w.reads_open() {
                 c = c.worse(Status::Warn,
-                    "Reads are open to every tailnet device: switch to FINANCE_AUTH=all once your devices are paired.");
+                    "Reads are open to every tailnet device: switch to ANSER_AUTH=all once your devices are paired.");
                 if w.admin() && !w.auth_mode_from_env {
                     c = c.fix(Fix::Action(Action::LockReads));
                 }
-                c = c.fix(Fix::Command("anser-server auth all   # on the server; or FINANCE_AUTH=all in its unit".into()));
+                c = c.fix(Fix::Command("anser-server auth all   # on the server; or ANSER_AUTH=all in its unit".into()));
             }
         }
     }
@@ -533,7 +533,7 @@ pub fn replica(db: &Path, bundle_path: &Path) -> Check {
         return c.worse(Status::Warn, "The local copy is encrypted and locked: unlock it (or start over and sync again).");
     }
     match db_size {
-        Err(_) => c = c.fact("finance.db", "missing").worse(Status::Fail, "finance.db is missing."),
+        Err(_) => c = c.fact("anser.db", "missing").worse(Status::Fail, "anser.db is missing."),
         Ok(n) => {
             let started = Instant::now();
             let verdict = (|| -> Result<(String, i64)> {
@@ -544,11 +544,11 @@ pub fn replica(db: &Path, bundle_path: &Path) -> Check {
             })();
             let ms = started.elapsed().as_millis();
             match verdict {
-                Ok((ok, tables)) if ok == "ok" => c = c.fact("finance.db", format!("{}, {tables} tables, integrity ok ({ms} ms)", bytes(n))),
-                Ok((bad, _)) => c = c.fact("finance.db", format!("{}, integrity: {bad}", bytes(n)))
-                    .worse(Status::Fail, "finance.db is damaged: a sync replaces it."),
-                Err(e) => c = c.fact("finance.db", format!("{}, can't open: {e:#}", bytes(n)))
-                    .worse(Status::Fail, "finance.db can't be read: a sync replaces it."),
+                Ok((ok, tables)) if ok == "ok" => c = c.fact("anser.db", format!("{}, {tables} tables, integrity ok ({ms} ms)", bytes(n))),
+                Ok((bad, _)) => c = c.fact("anser.db", format!("{}, integrity: {bad}", bytes(n)))
+                    .worse(Status::Fail, "anser.db is damaged: a sync replaces it."),
+                Err(e) => c = c.fact("anser.db", format!("{}, can't open: {e:#}", bytes(n)))
+                    .worse(Status::Fail, "anser.db can't be read: a sync replaces it."),
             }
         }
     }
@@ -878,7 +878,7 @@ pub struct GpuFacts {
     pub icds: Vec<String>,
     /// $VK_DRIVER_FILES (set by the app at launch, or by hand)
     pub driver_files: Option<String>,
-    /// $FINANCE_DESKTOP_GPU=any
+    /// $ANSER_DESKTOP_GPU=any
     pub any: bool,
     /// /proc/cpuinfo's vendor_id
     pub cpu_vendor: Option<String>,
@@ -895,7 +895,7 @@ pub fn gpu_facts() -> GpuFacts {
     GpuFacts {
         icds,
         driver_files: std::env::var("VK_DRIVER_FILES").ok().or(std::env::var("VK_ICD_FILENAMES").ok()),
-        any: std::env::var("FINANCE_DESKTOP_GPU").is_ok_and(|v| v == "any"),
+        any: std::env::var("ANSER_DESKTOP_GPU").is_ok_and(|v| v == "any"),
         cpu_vendor,
     }
 }
@@ -926,7 +926,7 @@ pub fn gpu_check(f: &GpuFacts, pkg: Option<PkgManager>) -> Check {
         return fix(c.worse(Status::Fail, "No Vulkan driver installed: the app can't draw."));
     }
     if f.any {
-        c.summary = "Every driver is visible (FINANCE_DESKTOP_GPU=any): a hybrid laptop wakes its discrete GPU.".into();
+        c.summary = "Every driver is visible (ANSER_DESKTOP_GPU=any): a hybrid laptop wakes its discrete GPU.".into();
         return c;
     }
     match (nvidia, integrated, &f.driver_files) {
@@ -1613,7 +1613,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("finance-doctor-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("anser-doctor-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -1663,14 +1663,14 @@ mod tests {
     #[test]
     fn replica_states() {
         let d = scratch("replica");
-        let (db, b) = (d.join("finance.db"), d.join("export.json"));
+        let (db, b) = (d.join("anser.db"), d.join("export.json"));
         let c = replica(&db, &b);
         assert_eq!((c.status, c.fixes.clone()), (Status::Missing, vec![Fix::Action(Action::SyncNow)]));
         rusqlite::Connection::open(&db).unwrap().execute_batch("CREATE TABLE t (x); INSERT INTO t VALUES (1);").unwrap();
         std::fs::write(&b, r#"{"version": 1}"#).unwrap();
         let c = replica(&db, &b);
         assert_eq!(c.status, Status::Ok, "{}: {:?}", c.summary, c.facts);
-        assert!(c.facts.iter().any(|(k, v)| k == "finance.db" && v.contains("integrity ok")));
+        assert!(c.facts.iter().any(|(k, v)| k == "anser.db" && v.contains("integrity ok")));
         std::fs::write(&db, b"not a database at all, just bytes that go on for a while").unwrap();
         std::fs::write(&b, "{").unwrap();
         let c = replica(&db, &b);
@@ -1748,7 +1748,7 @@ mod pairing_tests {
         };
         let c = with_pairing(base(), Some(&Ok(admin.clone())));
         assert!(c.facts.contains(&("device".into(), "paired as laptop".into())));
-        assert!(c.summary.contains("FINANCE_AUTH=all") && c.fixes.contains(&Fix::Action(Action::LockReads)));
+        assert!(c.summary.contains("ANSER_AUTH=all") && c.fixes.contains(&Fix::Action(Action::LockReads)));
         let locked = WhoAmI { auth_mode: "all".into(), ..admin };
         let c = with_pairing(base(), Some(&Ok(locked)));
         assert_eq!((c.status, c.fixes.len()), (Status::Ok, 0));

@@ -21,5 +21,5 @@ Source: https://www.naturalearthdata.com/about/terms-of-use/
 Natural Earth's borders are its own de facto view; this private map draws
 them only to show where money was spent.
 
-Regenerate with `cargo run -p finance-core --example geo_assets` (see the
+Regenerate with `cargo run -p anser-core --example geo_assets` (see the
 example's header for the inputs).

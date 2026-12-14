@@ -7,7 +7,7 @@
 //! invested pool (funds, broker, crypto), which grows at the chosen rate; the
 //! rest stays as cash at 0%. Every assumption is printed under the chart.
 
-use finance_core::Bundle;
+use anser_core::Bundle;
 use nsh_base::{
     plot::{AxisLabelPlacement, AxisPlacement, Curve, Scale, TickFormat, area, grid, line, plot, plot_axis},
     theme,
@@ -36,7 +36,7 @@ pub enum Growth {
 
 /// (projected totals, savings-only totals), month 0 = today.
 fn simulate(cash: f64, pool: f64, save: f64, invest: f64, annual_pct: f64) -> (Vec<f64>, Vec<f64>) {
-    let pools = finance_core::jkb::grow(pool, invest, annual_pct, MONTHS);
+    let pools = anser_core::jkb::grow(pool, invest, annual_pct, MONTHS);
     let projected = pools.iter().enumerate().map(|(m, p)| cash + (save - invest) * m as f64 + p).collect();
     let flat = (0..=MONTHS).map(|m| cash + pool + save * m as f64).collect();
     (projected, flat)

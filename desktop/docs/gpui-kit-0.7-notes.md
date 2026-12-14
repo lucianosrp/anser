@@ -56,7 +56,7 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("Finance".into()), ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some("Anser".into()), ..Default::default() }),
                 window_min_size: Some(size(px(800.), px(500.))),
                 ..Default::default()
             };
@@ -148,7 +148,7 @@ Element `on_action` handlers only fire when the focused element is the handler's
 ```rust
 Sidebar::new("sidebar")                       // Sidebar<E: SidebarItem>; E inferred from .child
     .collapsible(false)                        // or SidebarCollapsible::{Icon,Offcanvas,None}; .collapsed(bool)
-    .header(SidebarHeader::new().child("Finance"))
+    .header(SidebarHeader::new().child("Anser"))
     .footer(div().child("v0.1"))
     .child(SidebarGroup::new("Views").child(
         SidebarMenu::new()
@@ -632,7 +632,7 @@ impl App_ {
         };
         Sidebar::new("sidebar")
             .collapsible(false)
-            .header(SidebarHeader::new().child("Finance"))
+            .header(SidebarHeader::new().child("Anser"))
             .child(
                 SidebarGroup::new("Views").child(
                     SidebarMenu::new()
@@ -839,7 +839,7 @@ fn main() {
             let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("Finance probe".into()), ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some("Anser probe".into()), ..Default::default() }),
                 window_min_size: Some(size(px(800.), px(500.))),
                 ..Default::default()
             };

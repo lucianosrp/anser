@@ -16,7 +16,7 @@ use gpui_kit::component::{button::ButtonVariants as _,
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::app::{FinanceApp, GoDoctor, SyncNow};
+use crate::app::{AnserApp, GoDoctor, SyncNow};
 use crate::fmt;
 use crate::theme::{self, ThemeConfig};
 use crate::ui;
@@ -65,10 +65,10 @@ impl Tab {
         }
     }
 
-    /// `FINANCE_DESKTOP_SETTINGS_TAB=sync` (dev/screenshot aid; the browser:
+    /// `ANSER_DESKTOP_SETTINGS_TAB=sync` (dev/screenshot aid; the browser:
     /// `?settings_tab=sync`)
     pub fn from_env() -> Tab {
-        let v = crate::app::dev_aid("FINANCE_DESKTOP_SETTINGS_TAB").unwrap_or_default().to_lowercase();
+        let v = crate::app::dev_aid("ANSER_DESKTOP_SETTINGS_TAB").unwrap_or_default().to_lowercase();
         Tab::ALL.into_iter().find(|t| t.label().to_lowercase().starts_with(&v) && !v.is_empty()).unwrap_or_default()
     }
 }
@@ -81,7 +81,7 @@ pub struct Model<'a> {
     pub accent_input: &'a Entity<InputState>,
     pub server_input: &'a Entity<InputState>,
     pub conn: &'a ConnTest,
-    /// the URL in use and, when `$FINANCE_SERVER` overrides the file, that value
+    /// the URL in use and, when `$ANSER_SERVER` overrides the file, that value
     pub server_in_use: String,
     pub server_env: Option<String>,
     pub server_file: PathBuf,
@@ -162,7 +162,7 @@ fn column() -> Div {
 
 /// `account`: the server account card (pages::account), at the top of the
 /// right column.
-pub fn render(m: Model, account: AnyElement, cx: &mut Context<FinanceApp>) -> impl IntoElement {
+pub fn render(m: Model, account: AnyElement, cx: &mut Context<AnserApp>) -> impl IntoElement {
     let t = cx.theme().clone();
     let dark = m.theme.dark();
     let accent = m.theme.accent.as_str();
@@ -170,7 +170,7 @@ pub fn render(m: Model, account: AnyElement, cx: &mut Context<FinanceApp>) -> im
 
     // ---- appearance ----
     let saved_mode = m.theme.mode.as_str();
-    let mode_choice = |id: &'static str, label: &'static str, value: &'static str, cx: &mut Context<FinanceApp>| {
+    let mode_choice = |id: &'static str, label: &'static str, value: &'static str, cx: &mut Context<AnserApp>| {
         // anything but dark / light is "system"
         let sel = saved_mode == value || (value == "system" && !matches!(saved_mode, "dark" | "light"));
         Button::new(id)
@@ -196,7 +196,7 @@ pub fn render(m: Model, account: AnyElement, cx: &mut Context<FinanceApp>) -> im
             this.update_theme(move |c| c.logos = on, cx)
         }));
 
-    let choice = |id: &'static str, label: &'static str, sel: bool, value: Option<&'static str>, cx: &mut Context<FinanceApp>| {
+    let choice = |id: &'static str, label: &'static str, sel: bool, value: Option<&'static str>, cx: &mut Context<AnserApp>| {
         Button::new(id)
             .small()
             .label(label)
@@ -330,13 +330,13 @@ pub fn render(m: Model, account: AnyElement, cx: &mut Context<FinanceApp>) -> im
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(GoDoctor), cx)))
             .child(conn))
         .child(row("In use", div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(m.server_in_use.clone()), cx))
-        .child(row("App", div().text_xs().text_color(t.muted_foreground).child(finance_core::VERSION), cx))
+        .child(row("App", div().text_xs().text_color(t.muted_foreground).child(anser_core::VERSION), cx))
         .when_some(m.server_version, |d, v| d.child(row("Server", div().text_xs().text_color(t.muted_foreground).child(v), cx)))
         .child(div().text_xs().text_color(t.muted_foreground)
             .child("Not affiliated with the banks, brokers or brands shown: logos only mark where your data comes from. Not financial advice. Never places trades or moves money. MIT licence; third-party notices in THIRD_PARTY_NOTICES.md."))
         .child(row("Saved in", div().text_xs().text_color(t.muted_foreground).child(m.server_file.display().to_string()), cx))
         .when_some(m.server_env, |d, env| d.child(div().text_xs().text_color(t.warning)
-            .child(format!("$FINANCE_SERVER is set ({env}) and wins over the file for this session."))))
+            .child(format!("$ANSER_SERVER is set ({env}) and wins over the file for this session."))))
         .when_some(m.note, |d, n| d.child(div().text_xs().text_color(t.muted_foreground).child(n.to_string())));
 
     // ---- sync & cache ----

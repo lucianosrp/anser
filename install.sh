@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/lucianosrp/anser/main/install.sh | sh
 #   curl -fsSL … | sh -s -- --server
-#   FINANCE_VERSION=v0.1.0 sh install.sh --server
+#   ANSER_VERSION=v0.1.0 sh install.sh --server
 #
 # One binary per machine. The desktop app (x86_64) includes the server
 # (`anser server ...`); --server installs the small headless anser-server
@@ -11,9 +11,9 @@
 # INSTALL_DIR (default ~/.local/bin) is created; no sudo.
 #
 # Latest assets come from GitHub's /releases/latest/download/ CDN redirect
-# (no api.github.com, no tag lookup). --version / FINANCE_VERSION pins a tag.
+# (no api.github.com, no tag lookup). --version / ANSER_VERSION pins a tag.
 #
-# FINANCE_RELEASE_BASE (testing): download SHA256SUMS and the tarballs from
+# ANSER_RELEASE_BASE (testing): download SHA256SUMS and the tarballs from
 # this URL or directory instead of GitHub (http://host:port, file:///path, or
 # a local dir). Assets there are the version-less names (no tag in the file).
 set -eu
@@ -41,15 +41,15 @@ Install Anser from GitHub Releases.
   -h, --help         this text
 
   INSTALL_DIR            install here (default ~/.local/bin)
-  FINANCE_VERSION        same as --version
-  FINANCE_RELEASE_BASE   testing: download from this URL or directory
+  ANSER_VERSION        same as --version
+  ANSER_RELEASE_BASE   testing: download from this URL or directory
 EOF
 }
 
 want_desktop=0
 want_server=0
 explicit=0
-version=${FINANCE_VERSION:-}
+version=${ANSER_VERSION:-}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -114,12 +114,12 @@ case "$curl_ver" in
     HAVE_PARALLEL=1 ;;
 esac
 
-if [ -n "${FINANCE_RELEASE_BASE:-}" ]; then
-  dl_base=${FINANCE_RELEASE_BASE%/}
+if [ -n "${ANSER_RELEASE_BASE:-}" ]; then
+  dl_base=${ANSER_RELEASE_BASE%/}
   case "$dl_base" in
     http://*|https://*|file://*) ;;
     *)
-      [ -d "$dl_base" ] || die "FINANCE_RELEASE_BASE is not a directory: $dl_base"
+      [ -d "$dl_base" ] || die "ANSER_RELEASE_BASE is not a directory: $dl_base"
       dl_base=file://$(CDPATH= cd "$dl_base" && pwd)
       ;;
   esac
@@ -132,7 +132,7 @@ fi
 mkdir -p "$INSTALL_DIR"
 INSTALL_DIR=$(CDPATH= cd "$INSTALL_DIR" && pwd)
 
-tmp=$(mktemp -d "$INSTALL_DIR/.finance-dl.XXXXXX")
+tmp=$(mktemp -d "$INSTALL_DIR/.anser-dl.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT INT HUP TERM
 
 desktop_asset=anser-x86_64-linux.tar.xz
@@ -250,7 +250,7 @@ if [ "$want_server" -eq 1 ]; then
   cat <<EOF
 
 Next steps for the server (this script does not start it). See DEPLOY.md.
-Data lives in ~/.local/share/finance unless FINANCE_HOME says otherwise.
+Data lives in ~/.local/share/anser-server unless ANSER_HOME says otherwise.
   $INSTALL_DIR/anser-server serve   http://127.0.0.1:8787
   from a checkout: systemd user unit   scripts/deploy.sh --install-units
   anser-server pair                 one-time code for a device

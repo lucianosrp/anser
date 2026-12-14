@@ -4,8 +4,8 @@
 
 use std::rc::Rc;
 
-use finance_core::filter::{self, Filter};
-use finance_core::{Bundle, Entry, Ledger, drill, recurring};
+use anser_core::filter::{self, Filter};
+use anser_core::{Bundle, Entry, Ledger, drill, recurring};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -63,10 +63,10 @@ impl Tab {
         Tab::ALL.into_iter().find(|t| t.key() == s || t.label().eq_ignore_ascii_case(&s))
     }
 
-    /// Dev and screenshot aid: `FINANCE_DESKTOP_SPEND_TAB=home` opens on
+    /// Dev and screenshot aid: `ANSER_DESKTOP_SPEND_TAB=home` opens on
     /// that tab; in the browser `?spend_tab=home`.
     pub fn from_env() -> Tab {
-        crate::app::dev_aid("FINANCE_DESKTOP_SPEND_TAB").and_then(|v| Tab::parse(&v)).unwrap_or_default()
+        crate::app::dev_aid("ANSER_DESKTOP_SPEND_TAB").and_then(|v| Tab::parse(&v)).unwrap_or_default()
     }
 }
 
@@ -164,8 +164,8 @@ pub fn render(b: &Bundle, ledger: &Ledger, selected: Option<&str>, tab: Tab, on_
     let t = cx.theme();
     // the tab bar only when the Home tab has something to show
     // (a saved home setup shows it too: its cards need no rows)
-    let has_home = *crate::memo::get("spending.has_home", &(), || finance_core::home::has_home_rows(ledger))
-        || super::spending_home::setup().as_ref().as_ref().is_some_and(finance_core::home::HomeSetup::is_set);
+    let has_home = *crate::memo::get("spending.has_home", &(), || anser_core::home::has_home_rows(ledger))
+        || super::spending_home::setup().as_ref().as_ref().is_some_and(anser_core::home::HomeSetup::is_set);
     let tabs = has_home.then(|| tab_switch(tab, on_tab, cx));
     if has_home && tab == Tab::Home {
         let today = chrono::Utc::now().format("%Y-%m-%d").to_string();

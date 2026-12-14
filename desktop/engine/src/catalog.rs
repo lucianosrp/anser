@@ -58,7 +58,7 @@ pub struct FileEntry {
     pub country: Option<&'static str>,
 }
 
-/// The default country of a file source's account (finance_core::base
+/// The default country of a file source's account (anser_core::base
 /// keeps the same map for the pages; a server test checks they agree).
 pub fn default_country(key: &str) -> Option<&'static str> {
     match key {

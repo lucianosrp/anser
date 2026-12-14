@@ -29,13 +29,13 @@ impl Default for Config {
     }
 }
 
-/// `$FINANCE_DESKTOP_THEME` (dev and screenshots), else
-/// `~/.config/finance-desktop/theme.toml`.
+/// `$ANSER_DESKTOP_THEME` (dev and screenshots), else
+/// `~/.config/anser/theme.toml`.
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_THEME") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_THEME") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("theme.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("theme.toml")
 }
 
 impl Config {

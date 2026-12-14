@@ -1,5 +1,5 @@
 //! Updates (Settings, General): whether a newer release of this app exists,
-//! and a one-click update (finance_core::selfupdate does the work). Never
+//! and a one-click update (anser_core::selfupdate does the work). Never
 //! updates without the click; checks GitHub once on start (after the first
 //! data load) and then at most daily, silently, unless turned off.
 //! A development build is never offered anything and says so.
@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use finance_core::selfupdate::{self, Applied, Release, Stage};
+use anser_core::selfupdate::{self, Applied, Release, Stage};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},

@@ -1,4 +1,4 @@
-//! The portable archive: one `.finance` file that holds a user's whole
+//! The portable archive: one `.anser` file that holds a user's whole
 //! tree, encrypted, for off-device backups and moving between servers.
 //!
 //! The file is in the [age](https://age-encryption.org) format, sealed to a
@@ -9,7 +9,7 @@
 //!   schema (PRAGMA table_info per table), row counts, the sha256 and size of
 //!   every other entry, the scope (full or partial), includes_secrets,
 //!   created_at, and the transactions dir the ingest paths were recorded under
-//! * `db/finance.sqlite`: a consistent snapshot (the backup API into memory,
+//! * `db/anser.sqlite`: a consistent snapshot (the backup API into memory,
 //!   [`db::snapshot_bytes_of`]), filtered for a partial export
 //! * `originals/<file>`: the transaction exports (transactions/)
 //! * `settings/profile.json`, `settings/user_settings.json`,
@@ -31,7 +31,7 @@
 //!   different base currency is refused; the crypto reconcile anchors are
 //!   skipped (the target's next sync derives its own).
 //! * `replace`: a backup of the target first (data/backups/pre-import/),
-//!   then an atomic swap of finance.db (WAL and SHM removed); the old
+//!   then an atomic swap of anser.db (WAL and SHM removed); the old
 //!   transactions/ is moved aside. Refuses a partial archive. The caller
 //!   holds the sync lock.
 //!
@@ -54,7 +54,7 @@ use crate::{config, db, profile};
 
 pub const FORMAT_VERSION: u32 = 1;
 
-const DB_ENTRY: &str = "db/finance.sqlite";
+const DB_ENTRY: &str = "db/anser.sqlite";
 const MANIFEST: &str = "manifest.json";
 const SECRETS_ENTRY: &str = "secrets/secrets.json";
 /// Crypto rows the target's own sync regenerates: never merged.
@@ -71,7 +71,7 @@ pub struct Tree {
 }
 
 impl Tree {
-    /// The configured tree (FINANCE_HOME, FINANCE_DB, ...).
+    /// The configured tree (ANSER_HOME, ANSER_DB, ...).
     pub fn configured() -> Tree {
         Tree { db: config::db_path(), transactions: config::transactions_dir(), formats: crate::sources::format::default_dir() }
     }
@@ -363,7 +363,7 @@ pub fn build(tree: &Tree, opts: &ExportOpts) -> Result<(Manifest, Vec<u8>)> {
     let manifest = Manifest {
         format_version: FORMAT_VERSION,
         app: "anser-server".into(),
-        app_version: finance_core::VERSION.into(),
+        app_version: anser_core::VERSION.into(),
         bundle_version: crate::export::BUNDLE_VERSION as i64,
         schema,
         row_counts: row_counts(&conn, "main")?,
@@ -410,7 +410,7 @@ pub fn generate_identity() -> (String, String) {
     let id = age::x25519::Identity::generate();
     let public = id.to_public().to_string();
     let created = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ");
-    let text = format!("# finance backup key, created {created}\n# public key: {public}\n{}\n", id.to_string().expose_secret());
+    let text = format!("# Anser backup key, created {created}\n# public key: {public}\n{}\n", id.to_string().expose_secret());
     (text, public)
 }
 
@@ -453,7 +453,7 @@ pub fn export_file(tree: &Tree, opts: &ExportOpts, seal: &Seal, path: &Path) -> 
     if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension("finance.tmp");
+    let tmp = path.with_extension("anser.tmp");
     let r = (|| {
         let f = private_file(&tmp)?;
         let mut w = std::io::BufWriter::new(f);
@@ -488,12 +488,12 @@ fn private_file(p: &Path) -> Result<std::fs::File> {
 
 /// Is this an age passphrase (scrypt) file? Err when it isn't an age file.
 pub fn is_passphrase(r: impl Read) -> Result<bool> {
-    Ok(age::Decryptor::new(r).context("not an age-encrypted .finance archive")?.is_scrypt())
+    Ok(age::Decryptor::new(r).context("not an age-encrypted .anser archive")?.is_scrypt())
 }
 
 /// Decrypt, decompress and unpack; every entry checked against the manifest.
 pub fn open(r: impl Read, unseal: &Unseal) -> Result<Archive> {
-    let dec = age::Decryptor::new(r).context("not an age-encrypted .finance archive")?;
+    let dec = age::Decryptor::new(r).context("not an age-encrypted .anser archive")?;
     let reader: Box<dyn Read> = match unseal {
         Unseal::Passphrase(p) => {
             if !dec.is_scrypt() {
@@ -526,7 +526,7 @@ pub fn open(r: impl Read, unseal: &Unseal) -> Result<Archive> {
             anyhow::ensure!(entries.insert(name.clone(), data).is_none(), "{name} appears twice");
         }
     }
-    let manifest = manifest.context("no manifest.json: not a finance archive")?;
+    let manifest = manifest.context("no manifest.json: not an Anser archive")?;
     if manifest.format_version > FORMAT_VERSION {
         bail!("archive format {} is newer than this server reads ({FORMAT_VERSION}): update anser-server", manifest.format_version);
     }
@@ -536,6 +536,13 @@ pub fn open(r: impl Read, unseal: &Unseal) -> Result<Archive> {
     }
     if let Some(extra) = entries.keys().find(|k| !manifest.entries.contains_key(*k)) {
         bail!("{extra} is not in the manifest (tampered)");
+    }
+    let mut entries = entries;
+    // written before the rename: the database under its old entry name
+    if !entries.contains_key(DB_ENTRY) {
+        if let Some(db) = entries.remove(anser_core::legacy::OLD_ARCHIVE_DB_ENTRY) {
+            entries.insert(DB_ENTRY.into(), db);
+        }
     }
     anyhow::ensure!(entries.contains_key(DB_ENTRY), "no {DB_ENTRY} in the archive");
     Ok(Archive { manifest, entries })
@@ -1172,16 +1179,15 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
     Ok(())
 }
 
-/// The newest archives in `dir` (`finance-*.finance`), newest first.
+/// The newest archives in `dir` (`anser-*.anser`, and `finance-*.finance`
+/// from before the rename), newest first by their stamp.
 pub fn list_archives(dir: &Path) -> Vec<(String, u64, i64)> {
     let mut v: Vec<(String, u64, i64)> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(|e| e.ok())
                 .filter_map(|e| {
                     let name = e.file_name().to_string_lossy().into_owned();
-                    if !(name.starts_with("finance-") && name.ends_with(".finance")) {
-                        return None;
-                    }
+                    db::stamp_of(&name, ".anser", anser_core::legacy::OLD_ARCHIVE_EXT)?;
                     let md = e.metadata().ok()?;
                     let ms = md.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
                     Some((name, md.len(), ms))
@@ -1189,14 +1195,14 @@ pub fn list_archives(dir: &Path) -> Vec<(String, u64, i64)> {
                 .collect()
         })
         .unwrap_or_default();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
+    v.sort_by(|a, b| db::stamp_of(&b.0, ".anser", anser_core::legacy::OLD_ARCHIVE_EXT).cmp(&db::stamp_of(&a.0, ".anser", anser_core::legacy::OLD_ARCHIVE_EXT)));
     v
 }
 
 /// Write a nightly archive into `dir` and keep the newest `keep`.
 pub fn nightly(tree: &Tree, recipients: &[String], dir: &Path, keep: usize) -> Result<(PathBuf, Manifest)> {
     std::fs::create_dir_all(dir)?;
-    let name = format!("finance-{}.finance", chrono::Local::now().format("%Y%m%d-%H%M%S"));
+    let name = format!("anser-{}.anser", chrono::Local::now().format("%Y%m%d-%H%M%S"));
     let path = dir.join(name);
     let m = export_file(tree, &ExportOpts::default(), &Seal::Recipients(recipients.to_vec()), &path)?;
     let all = list_archives(dir);

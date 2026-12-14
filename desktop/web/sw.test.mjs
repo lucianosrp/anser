@@ -26,11 +26,11 @@ function answered(path, { mode = 'no-cors', method = 'GET', origin = self.locati
 const nav = { mode: 'navigate' };
 assert.equal(answered('/', nav), true, 'the page at /');
 assert.equal(answered('/app/?gl=webgl', nav), true, 'the page at /app/, any query');
-assert.equal(answered('/app/finance_web_bg.wasm'), true, 'a shell file');
+assert.equal(answered('/app/anser_web_bg.wasm'), true, 'a shell file');
 for (const p of ['/login', '/login?next=/', '/api/export.json', '/api/ledger.json', '/api/whoami', '/sw.js', '/settings', '/app/other']) {
   assert.equal(answered(p, nav), false, `navigation to ${p} reaches the server`);
   assert.equal(answered(p), false, `fetch of ${p} reaches the server`);
 }
-assert.equal(answered('/app/finance_web.js', { method: 'POST' }), false, 'non-GET');
+assert.equal(answered('/app/anser_web.js', { method: 'POST' }), false, 'non-GET');
 assert.equal(answered('/', { ...nav, origin: 'https://elsewhere.example' }), false, 'another origin');
 console.log('sw.js: ok');

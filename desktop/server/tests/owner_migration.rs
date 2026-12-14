@@ -1,9 +1,9 @@
 //! The owner's upgrade, on a copy of the parity database: the first start
 //! of an auth-aware server makes the tree user 1 (admin) in place, backs
-//! finance.db up first, and changes nothing in finance.db but adding the
+//! anser.db up first, and changes nothing in anser.db but adding the
 //! profile, user_settings, categories and app_meta tables and the rules'
 //! managed columns (every other table's rows and schema
-//! are identical). Skipped without $FINANCE_PARITY_DIR. Never touches the
+//! are identical). Skipped without $ANSER_PARITY_DIR. Never touches the
 //! parity files themselves: everything runs on a scratch copy.
 
 use std::collections::BTreeMap;
@@ -43,8 +43,8 @@ fn dump(path: &Path) -> BTreeMap<String, (String, Vec<String>)> {
 
 #[test]
 fn owner_tree_becomes_user_one_in_place() {
-    let Some(parity) = std::env::var_os("FINANCE_PARITY_DIR").map(std::path::PathBuf::from) else {
-        eprintln!("FINANCE_PARITY_DIR unset: skipped");
+    let Some(parity) = std::env::var_os("ANSER_PARITY_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("ANSER_PARITY_DIR unset: skipped");
         return;
     };
     let prod = parity.join("prod.db");
@@ -52,28 +52,28 @@ fn owner_tree_becomes_user_one_in_place() {
         eprintln!("{} missing: skipped", prod.display());
         return;
     }
-    let home = std::env::temp_dir().join(format!("finance-owner-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-owner-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    let db = home.join("data/finance.db");
+    let db = home.join("data/anser.db");
     std::fs::copy(&prod, &db).unwrap();
     // the .env of an existing install stays where it is
-    std::fs::write(home.join(".env"), "OKX_API_KEY=abcdefghijklmnop1234\nFINANCE_REMOTE=http://x\n").unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", &db);
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::remove_var("FINANCE_AUTH");
+    std::fs::write(home.join(".env"), "OKX_API_KEY=abcdefghijklmnop1234\nANSER_REMOTE=http://x\n").unwrap();
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", &db);
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::remove_var("ANSER_AUTH");
 
     // what the running (pre-auth) server leaves: its own schema and migrations
-    drop(finance_engine::db::connect(&db).unwrap());
+    drop(anser_engine::db::connect(&db).unwrap());
     let before = dump(&db);
 
-    let boot = finance_server::auth::bootstrap().unwrap();
+    let boot = anser_server::auth::bootstrap().unwrap();
     assert!(boot.created);
-    assert_eq!(boot.default_mode, Some(finance_server::auth::Mode::All), "an existing tree starts closed too");
+    assert_eq!(boot.default_mode, Some(anser_server::auth::Mode::All), "an existing tree starts closed too");
     assert!(boot.profile_seeded);
     let backup = boot.backup.expect("a backup before the migration");
     assert!(backup.starts_with(home.join("data/backups/pre-auth")));
@@ -111,29 +111,29 @@ fn owner_tree_becomes_user_one_in_place() {
     assert_eq!(ok, "ok");
 
     // user 1, admin, home = the tree; the owner's profile
-    let users = finance_server::auth::users().unwrap();
+    let users = anser_server::auth::users().unwrap();
     assert_eq!(users.len(), 1);
     assert_eq!((users[0].id, users[0].role.as_str()), (1, "admin"));
     assert_eq!(Path::new(&users[0].home), home.as_path());
-    let p = finance_engine::profile::get(&c).unwrap().unwrap();
-    assert_eq!((p.base_currency.as_str(), p.home_country.as_deref(), p.onboarding_step.as_deref()), (finance_engine::config::BASE_CURRENCY, None, Some("done")));
+    let p = anser_engine::profile::get(&c).unwrap().unwrap();
+    assert_eq!((p.base_currency.as_str(), p.home_country.as_deref(), p.onboarding_step.as_deref()), (anser_engine::config::BASE_CURRENCY, None, Some("done")));
     assert!(p.name.as_deref().is_some_and(|n| !n.is_empty()), "the name from the self-transfer rules");
     // server.db is separate and private; no file moved
     assert!(home.join("data/server.db").exists());
     assert!(home.join(".env").exists());
-    assert_eq!(finance_engine::secrets::configured_via("OKX_API_KEY"), Some(finance_engine::secrets::Via::DotEnv));
+    assert_eq!(anser_engine::secrets::configured_via("OKX_API_KEY"), Some(anser_engine::secrets::Via::DotEnv));
 
     // a second start changes nothing
-    let again = finance_server::auth::bootstrap().unwrap();
+    let again = anser_server::auth::bootstrap().unwrap();
     assert!(!again.created && again.backup.is_none() && !again.profile_seeded);
     assert_eq!(dump(&db), after);
 
     // import .env: the keys move to the store, .env.bak keeps the old file
-    let keys = finance_engine::secrets::import_env(1).unwrap();
+    let keys = anser_engine::secrets::import_env(1).unwrap();
     assert_eq!(keys, vec!["OKX_API_KEY".to_string()]);
-    assert_eq!(finance_engine::secrets::configured_via("OKX_API_KEY"), Some(finance_engine::secrets::Via::Store));
+    assert_eq!(anser_engine::secrets::configured_via("OKX_API_KEY"), Some(anser_engine::secrets::Via::Store));
     let env = std::fs::read_to_string(home.join(".env")).unwrap();
-    assert!(env.contains("# imported into the secrets store: OKX_API_KEY=") && env.contains("\nFINANCE_REMOTE=http://x"), "{env}");
+    assert!(env.contains("# imported into the secrets store: OKX_API_KEY=") && env.contains("\nANSER_REMOTE=http://x"), "{env}");
     assert!(std::fs::read_to_string(home.join(".env.bak")).unwrap().starts_with("OKX_API_KEY="));
     let _ = std::fs::remove_dir_all(&home);
 }

@@ -3,7 +3,7 @@
 //! (runway, savings rate, cash drag, budgets, the next 30 days), the year in
 //! review, the projection and the latest movements.
 
-use finance_core::{Bundle, Entry, Kind, budget};
+use anser_core::{Bundle, Entry, Kind, budget};
 use nsh_base::{
     plot::{AxisLabelPlacement, AxisPlacement, Curve, Scale, TickFormat, area, grid, line, plot, plot_axis},
     theme,
@@ -77,7 +77,7 @@ pub fn render(s: &Store, go: impl Fn(Page) + Clone + 'static, growth: Signal<Gro
     let s_rate: Vec<f64> = last12.iter().map(|m| { let i = g(m, "income"); if i > 0. { (i - g(m, "spend")) / i * 100. } else { 0. } }).collect();
 
     // only what the server has sources for
-    let caps = finance_core::capabilities::Capabilities::of(b);
+    let caps = anser_core::capabilities::Capabilities::of(b);
     let (has_cash, has_inv, has_crypto, has_owed) =
         (caps.has("banks"), caps.has("broker") || caps.has("fund_proxy"), caps.has("crypto"), caps.has("receivables"));
     let buckets: Vec<(&str, f64, &'static str)> = [("Cash", cash, "chart-3", has_cash), ("Investments", inv, "chart-2", has_inv),
@@ -118,7 +118,7 @@ pub fn render(s: &Store, go: impl Fn(Page) + Clone + 'static, growth: Signal<Gro
         .into_element());
 
     // ---------- the year in review ----------
-    if let Some(year) = finance_core::review::default_year(b, crate::store::today()) {
+    if let Some(year) = anser_core::review::default_year(b, crate::store::today()) {
         let go = go.clone();
         out.push(ui::card_interactive(move || go(Page::Review))
             .child(view().flex_row().items_center().gap(px(12.0))
@@ -284,7 +284,7 @@ fn budgets_tile(s: &Store, go: impl Fn(Page) + 'static) -> View {
 }
 
 /// What the Cash flow page expects over the next 30 days.
-fn next30_tile(o: &finance_core::recurring::Outlook) -> View {
+fn next30_tile(o: &anser_core::recurring::Outlook) -> View {
     let figure = |label: &str, v: f64, c: AdaptiveColor| view().gap(px(2.0))
         .child(ui::caption(SharedString::from(label.to_owned())))
         .child(text(fmt::compact(v)).text_size(px(17.0)).line_height(px(24.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().text_color(c));

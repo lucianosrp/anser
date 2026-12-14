@@ -14,9 +14,9 @@
 
 use std::rc::Rc;
 
-use finance_core::jkb as sim;
-use finance_core::portfolio::Account;
-use finance_core::Bundle;
+use anser_core::jkb as sim;
+use anser_core::portfolio::Account;
+use anser_core::Bundle;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

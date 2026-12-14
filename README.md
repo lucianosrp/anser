@@ -41,7 +41,7 @@ That puts `anser` in `~/.local/bin` (x86_64) and a launcher entry: one
 binary, with the server built in. No sudo. Checksums are verified against
 `SHA256SUMS`. The app can talk to a server elsewhere (your tailnet), or run
 one itself on this machine (`anser server serve`, data in
-`~/.local/share/finance`).
+`~/.local/share/anser-server`).
 
 For a box without a screen (a Raspberry Pi, a home server, a VPS), `--server`
 installs the small headless `anser-server` instead; it is the default on
@@ -49,7 +49,7 @@ aarch64. Same commands as `anser server`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lucianosrp/anser/main/install.sh | sh -s -- --server   # anser-server (x86_64 or aarch64)
-FINANCE_VERSION=v0.1.0 sh install.sh --server     # a specific tag
+ANSER_VERSION=v0.1.0 sh install.sh --server     # a specific tag
 ```
 
 `INSTALL_DIR` overrides `~/.local/bin`. The server binary is not started for
@@ -85,18 +85,18 @@ Everything is one Cargo workspace in `desktop/`:
 
 | Crate | Package | What |
 |---|---|---|
-| `engine/` | `finance-engine` | The store (SQLite schema and migrations), file parsers and ingest, categorization, valuation views, the export bundle, fetchers, encrypted archives, the demo household. UI-free, HTTP-free |
-| `server/` | `finance-server` (binary `anser-server`) | HTTP API, background sync, accounts and pairing, the secrets store, backups, push, hosting the web app, the CLI (`finance_server::cli`, also `anser server`), the `/mcp` endpoint and its keys |
-| `core/` | `finance-core` | The client side, UI-free: replica cache and sync, ledger, search, budgets, recurring payments, travel, the encrypted local copy |
-| `app/` | `anser` | The GPUI pages (desktop, and the web app's source); links `finance-server` for `anser server <cmd>` |
-| `web/` | `finance-web` | `app/` built for `wasm32-unknown-unknown` on GPUI's web backend |
-| `shots/` | `finance-shots` | Optional: README screenshots of the demo through headless Chrome |
+| `engine/` | `anser-engine` | The store (SQLite schema and migrations), file parsers and ingest, categorization, valuation views, the export bundle, fetchers, encrypted archives, the demo household. UI-free, HTTP-free |
+| `server/` | `anser-server` (binary `anser-server`) | HTTP API, background sync, accounts and pairing, the secrets store, backups, push, hosting the web app, the CLI (`anser_server::cli`, also `anser server`), the `/mcp` endpoint and its keys |
+| `core/` | `anser-core` | The client side, UI-free: replica cache and sync, ledger, search, budgets, recurring payments, travel, the encrypted local copy |
+| `app/` | `anser` | The GPUI pages (desktop, and the web app's source); links `anser-server` for `anser server <cmd>` |
+| `web/` | `anser-web` | `app/` built for `wasm32-unknown-unknown` on GPUI's web backend |
+| `shots/` | `anser-shots` | Optional: README screenshots of the demo through headless Chrome |
 
 ```
-anser-server (server)  ── ingest, rules, syncs, valuation; one finance.db per user
+anser-server (server)  ── ingest, rules, syncs, valuation; one anser.db per user
   ├─ GET /api/export.json   every view's computed numbers (the bundle)
   ├─ GET /api/ledger.json   every ledger row (the web app)
-  └─ GET /api/db.sqlite     a consistent snapshot of the user's finance.db
+  └─ GET /api/db.sqlite     a consistent snapshot of the user's anser.db
         │  background sync over the tailnet
         ▼
 anser  ── local replica (optionally encrypted), works offline
@@ -135,7 +135,7 @@ Anything else with a table-shaped export: a format definition (TOML), from
 the Upload page's *Map columns…*, see [desktop/docs/formats.md](desktop/docs/formats.md).
 Files need no setup: drop them on the Upload page or into `transactions/`.
 Step by step, per source: [desktop/README.md](desktop/README.md#supported-sources).
-(Generated from the catalog; `FINANCE_BLESS_DOCS=1 cargo test -p finance-engine --test catalog_docs` rewrites it.)
+(Generated from the catalog; `ANSER_BLESS_DOCS=1 cargo test -p anser-engine --test catalog_docs` rewrites it.)
 
 Keys are entered in the app (Settings, Data sources), tested by the server
 (a key that can trade, withdraw or transfer is refused) and stored in an
@@ -162,7 +162,7 @@ deduped by a natural key, so re-exports and overlapping files add nothing.
   app or the API, admins included. Devices join with a one-time pairing
   code; invites make new accounts.
 - **Encryption.** API keys in an encrypted store on the server; nightly
-  backups as encrypted `.finance` archives (age, sealed to a key only your
+  backups as encrypted `.anser` archives (age, sealed to a key only your
   laptop holds); an optional encrypted local copy on the desktop.
 - **Just try it.** A made-up household (generated, deterministic, no real
   data) that every page can show: *Just try it* in the app, or `?demo=1` in
@@ -188,13 +188,13 @@ needs at run time). The GUI libraries matter only for `anser`.
 
 ```bash
 cd desktop
-cargo build --release -p finance-server            # the server only (fast; no GPUI)
-FINANCE_HOME=~/.local/share/finance target/release/anser-server serve   # http://127.0.0.1:8787 (the default home outside a checkout)
-cargo run --release -p finance-desktop              # the desktop app (first build ~2 min)
+cargo build --release -p anser-server            # the server only (fast; no GPUI)
+ANSER_HOME=~/.local/share/anser-server target/release/anser-server serve   # http://127.0.0.1:8787 (the default home outside a checkout)
+cargo run --release -p anser-desktop              # the desktop app (first build ~2 min)
 scripts/install.sh                                  # or install it for this user (launcher + icon)
 ```
 
-From a checkout, `FINANCE_HOME` defaults to the repo root (`data/`,
+From a checkout, `ANSER_HOME` defaults to the repo root (`data/`,
 `transactions/` and `.env` there, all gitignored). On first start the app
 opens a setup wizard: where the data lives, your account, currency, sources.
 
@@ -214,7 +214,7 @@ anser-server --version                    # the build's version (anser --version
 anser-server ingest | categorize [--reset --yes-replace-rules] | stats | report [--from --to] | txns | override
 anser-server sync | fetch-crypto [--exchange binance|okx|ibkr|all] | fetch-fx | refresh-prices
 anser-server backup [--keep N]            # online db copy -> data/backups/ (+ an encrypted archive)
-anser-server export | import | verify     # encrypted .finance archives
+anser-server export | import | verify     # encrypted .anser archives
 anser-server pair | user … | auth … | secrets …   # devices, household, auth mode, keys
 anser-server push [--remote URL] | install-webapp --dir DIR --server URL
 ```
@@ -227,11 +227,11 @@ The full table, with every flag and environment variable:
 ```bash
 cd desktop
 cargo test --workspace                                             # everything, data-free
-FINANCE_PARITY_DIR=$PWD/../data/parity cargo test --workspace      # + the optional private golden tests
-RUSTC_BOOTSTRAP=wasm_thread cargo check -p finance-web --target wasm32-unknown-unknown
+ANSER_PARITY_DIR=$PWD/../data/parity cargo test --workspace      # + the optional private golden tests
+RUSTC_BOOTSTRAP=wasm_thread cargo check -p anser-web --target wasm32-unknown-unknown
 ```
 
-Tests that need personal data read `$FINANCE_PARITY_DIR` (a gitignored
+Tests that need personal data read `$ANSER_PARITY_DIR` (a gitignored
 snapshot: a production database, its exports, frozen goldens) and skip cleanly
 without it. They pin one install's output byte for byte (the export bundle,
 what the app computes from the replica) across every change. Everything
@@ -240,7 +240,7 @@ else runs on synthetic data. See
 
 ## Screenshots
 
-`cargo run -p finance-shots --release` (in `desktop/`) builds the web app
+`cargo run -p anser-shots --release` (in `desktop/`) builds the web app
 and the server, starts them on the demo household with a pinned date, and
 captures every page through headless Chrome: same commit, same pixels.
 `desktop/shots/hero.html` lays out the banner above.
@@ -249,7 +249,7 @@ Details: [desktop/README.md](desktop/README.md#screenshots).
 ## Deploy
 
 `scripts/deploy.sh` ships committed `main` to your server (the ssh
-target comes from `FINANCE_HOST` or the gitignored `scripts/deploy.local`).
+target comes from `ANSER_HOST` or the gitignored `scripts/deploy.local`).
 A `v*` tag on HEAD installs `anser-server` and the web app from the GitHub
 Release; otherwise it builds on the server (`--build` forces that). Then it
 backs the database up, restarts the systemd user unit and checks `/healthz`.
@@ -301,6 +301,14 @@ temple of Juno Moneta, and by tradition their honking woke the city to a
 night attack in 390 BC. Rome's mint later stood in that temple, which gave
 us the words *money* and *mint*. The app does what the geese did: it watches
 over the money and raises the alarm, and never touches it.
+
+Before it had a name the app was plain "finance", and an install from then
+moves over by itself on its first start under the new one: the
+`FINANCE_*` variables still count (as `ANSER_*`), the folders and each
+`finance.db` take their new names, a token saved in the keyring, a browser
+signed in, an encrypted local copy and every `.finance` archive and backup
+still work. [DEPLOY.md](DEPLOY.md#upgrading-from-before-the-rename) has the
+list. The code keeps the old names in one place, `core/src/legacy.rs`.
 
 ## License
 

@@ -1,6 +1,6 @@
 //! `anser-server categorize [--reset --yes-replace-rules]`: (re)apply spending category rules.
 
-use finance_engine::{categorize, db};
+use anser_engine::{categorize, db};
 
 pub fn run(args: &[String]) -> anyhow::Result<()> {
     let (mut reset, mut confirmed) = (false, false);
@@ -20,7 +20,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     if reset {
         conn.execute("DELETE FROM category_rules", [])?;
         // ensure_rules leaves a table that was seeded once and emptied alone
-        finance_engine::categories::clear_rules_seeded(&conn)?;
+        anser_engine::categories::clear_rules_seeded(&conn)?;
         categorize::ensure_rules(&conn)?;
         println!("Reloaded rules from defaults.");
     }

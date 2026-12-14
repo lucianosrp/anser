@@ -9,12 +9,12 @@
 //! * `GET /sw.js` -> the bundle's service worker, from the root so it may
 //!   control `/` as well as `/app/` (an installable app). no-cache like the
 //!   rest: the browser checks it for a new build on every navigation.
-//! * `GET /api/ledger.json` -> every ledger row (`finance_core::Ledger`,
+//! * `GET /api/ledger.json` -> every ledger row (`anser_core::Ledger`,
 //!   the same rows the desktop app reads from its SQLite replica), gzipped
 //!   when accepted. The browser can't open SQLite.
 //! * `POST /api/webapp` installs a bundle: `multipart/form-data` with the
 //!   files in the `files` field (the /upload framing), plus the header
-//!   `X-Finance-Install: 1`. Like /upload it is reachable from the tailnet
+//!   `X-Anser-Install: 1`. Like /upload it is reachable from the tailnet
 //!   only (tailscale serve); the custom header forces a CORS preflight this
 //!   server never grants, so a web page elsewhere can't post a bundle
 //!   through the owner's browser. The files land in `data/webapp.new/`,
@@ -26,12 +26,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 
-use finance_engine::config;
+use anser_engine::config;
 
 /// Upper bound for one install request (the wasm, its .gz, glue, fonts).
 pub const MAX_INSTALL_BYTES: usize = 128 * 1024 * 1024;
 /// The files a bundle must have.
-pub const REQUIRED: [&str; 3] = ["index.html", "finance_web.js", "finance_web_bg.wasm"];
+pub const REQUIRED: [&str; 3] = ["index.html", "anser_web.js", "anser_web_bg.wasm"];
 
 pub fn dir() -> PathBuf {
     config::root_data_dir().join("webapp")
@@ -129,9 +129,9 @@ pub fn json_bytes(body: Vec<u8>, accept_encoding: Option<&str>) -> Served {
     Served { status: 200, content_type: ct, body, headers: vec![] }
 }
 
-/// Every ledger row of the server's database, as `finance_core::Ledger` JSON.
+/// Every ledger row of the server's database, as `anser_core::Ledger` JSON.
 pub fn ledger_json() -> Result<Vec<u8>> {
-    finance_core::Ledger::load(&config::db_path())?.to_json()
+    anser_core::Ledger::load(&config::db_path())?.to_json()
 }
 
 /// Install a bundle from (file name, bytes) parts. Every name must be
@@ -145,9 +145,9 @@ pub fn install(parts: &[(String, Vec<u8>)]) -> Result<Value> {
     for req in REQUIRED {
         ensure!(parts.iter().any(|(n, d)| n == req && !d.is_empty()), "the bundle has no {req}");
     }
-    let wasm = &parts.iter().find(|(n, _)| n == "finance_web_bg.wasm").context("no wasm")?.1;
+    let wasm = &parts.iter().find(|(n, _)| n == "anser_web_bg.wasm").context("no wasm")?.1;
     if !wasm.starts_with(b"\0asm") {
-        bail!("finance_web_bg.wasm is not WebAssembly");
+        bail!("anser_web_bg.wasm is not WebAssembly");
     }
     let root = config::root_data_dir();
     std::fs::create_dir_all(&root)?;
@@ -178,7 +178,7 @@ mod tests {
 
     #[test]
     fn names() {
-        assert!(valid_name("finance_web_bg.wasm.gz"));
+        assert!(valid_name("anser_web_bg.wasm.gz"));
         assert!(valid_name("index.html"));
         assert!(!valid_name("../x"));
         assert!(!valid_name(".env"));

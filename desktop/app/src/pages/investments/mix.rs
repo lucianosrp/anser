@@ -2,7 +2,7 @@
 //! crypto and commodities across every account, the bond/stock ratio said
 //! out loud, and an optional target mix with the drift from it.
 //!
-//! The classes come from `finance_core::exposure::class` (a static table by
+//! The classes come from `anser_core::exposure::class` (a static table by
 //! symbol, then the description's words) and are computed once per data
 //! load in the [`Model`]. Cash = IBKR's uninvested cash and stablecoins, plus
 //! the bank balances when "include bank cash" is on. The target lives in
@@ -11,8 +11,8 @@
 
 use std::rc::Rc;
 
-use finance_core::exposure::class::{self, AssetClass, BondKind, Mix};
-use finance_core::portfolio::Account;
+use anser_core::exposure::class::{self, AssetClass, BondKind, Mix};
+use anser_core::portfolio::Account;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -46,7 +46,7 @@ fn members(m: &Model, c: AssetClass, bank: f64) -> Vec<(String, f64)> {
     let mut v: Vec<(String, f64)> = m.p.holdings.iter().zip(&m.classes)
         .filter(|(h, k)| k.class == c && h.value_hkd > 0.)
         .map(|(h, _)| (match h.account {
-            Some(finance_core::portfolio::Account::Ibkr) | Some(finance_core::portfolio::Account::Crypto) => h.symbol.clone(),
+            Some(anser_core::portfolio::Account::Ibkr) | Some(anser_core::portfolio::Account::Crypto) => h.symbol.clone(),
             _ => h.name.clone(),
         }, h.value_hkd))
         .collect();

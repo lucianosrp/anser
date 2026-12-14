@@ -1,8 +1,8 @@
-// Stamps FINANCE_VERSION (finance_core::VERSION): see version_string.rs for
+// Stamps ANSER_VERSION (anser_core::VERSION): see version_string.rs for
 // the rules. Reads git at build time; a build without git (a tarball, a CI
 // checkout without history) falls back to the crate's version, silently.
 // "-dirty" reflects the tree when this script last ran (it is not re-run for
-// every edit, only for a new commit, tag or FINANCE_VERSION). Worktrees that
+// every edit, only for a new commit, tag or ANSER_VERSION). Worktrees that
 // share one CARGO_TARGET_DIR share this script's last run too: `touch
 // core/build.rs` before a build whose version matters.
 
@@ -25,8 +25,8 @@ fn git_path(args: &[&str]) -> Option<PathBuf> {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=version_string.rs");
-    println!("cargo:rerun-if-env-changed=FINANCE_VERSION");
-    let env = std::env::var("FINANCE_VERSION").ok();
+    println!("cargo:rerun-if-env-changed=ANSER_VERSION");
+    let env = std::env::var("ANSER_VERSION").ok();
     let describe = git(&["describe", "--tags", "--always", "--dirty"]);
     if describe.is_some() {
         // HEAD moves on a checkout or commit (its branch ref too, loose or
@@ -44,5 +44,5 @@ fn main() {
         }
     }
     let v = resolve(env.as_deref(), describe.as_deref(), &std::env::var("CARGO_PKG_VERSION").unwrap_or_default());
-    println!("cargo:rustc-env=FINANCE_VERSION={v}");
+    println!("cargo:rustc-env=ANSER_VERSION={v}");
 }

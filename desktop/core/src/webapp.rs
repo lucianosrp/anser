@@ -4,7 +4,7 @@
 //! server" is [`build_and_install`].
 //!
 //! The server half is `POST /api/webapp` in anser-server (server/src/webapp.rs):
-//! multipart, the files in the `files` field, plus `X-Finance-Install: 1`.
+//! multipart, the files in the `files` field, plus `X-Anser-Install: 1`.
 
 use std::io::{BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context, Result};
 
 /// Files the server requires in a bundle.
-pub const REQUIRED: [&str; 3] = ["index.html", "finance_web.js", "finance_web_bg.wasm"];
+pub const REQUIRED: [&str; 3] = ["index.html", "anser_web.js", "anser_web_bg.wasm"];
 
 /// `desktop/` of the checkout this binary was built from.
 pub fn desktop_dir() -> PathBuf {
@@ -137,7 +137,7 @@ pub struct Installed {
 pub fn install(server: &str, dir: &Path) -> Result<Installed> {
     crate::demo::refuse(server)?;
     let files = bundle_files(dir)?;
-    let boundary = format!("finance-webapp-{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
+    let boundary = format!("anser-webapp-{:x}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
     let body = crate::upload::encode_multipart(&boundary, &files);
     let server = server.trim().trim_end_matches('/');
     let url = format!("{server}/api/webapp");
@@ -145,7 +145,7 @@ pub fn install(server: &str, dir: &Path) -> Result<Installed> {
     let mut r = agent
         .post(&url)
         .header("Content-Type", &format!("multipart/form-data; boundary={boundary}"))
-        .header("X-Finance-Install", "1")
+        .header("X-Anser-Install", "1")
         .header("Authorization", &crate::auth::bearer(server).unwrap_or_default())
         .send(&body[..])
         .with_context(|| format!("POST {url}"))?;

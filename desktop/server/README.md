@@ -1,6 +1,6 @@
-# finance-server (`anser-server`)
+# anser-server (`anser-server`)
 
-The finance server: the HTTP API, the export bundle, background sync, the
+The Anser server: the HTTP API, the export bundle, background sync, the
 CLI and MCP (stdio, and over HTTP at `/mcp`), over one SQLite database per user. The engine (store,
 parsers, ingest, categorize, valuation views, fetchers) lives in
 `../engine`. This crate adds the HTTP server, background sync, push, the web
@@ -13,14 +13,14 @@ HTML pages of its own.
 
 ```bash
 cd desktop
-cargo build -p finance-server --release      # never the app crate: GPUI is slow to build
+cargo build -p anser-server --release      # never the app crate: GPUI is slow to build
 target/release/anser-server serve              # 127.0.0.1:8787
 ```
 
 ## Commands
 
 The same commands run from the desktop app as `anser server <cmd>` (the CLI
-is the library's `finance_server::cli`; usage lines name `anser server` there).
+is the library's `anser_server::cli`; usage lines name `anser server` there).
 
 | Command | What |
 |---|---|
@@ -32,32 +32,32 @@ is the library's `finance_server::cli`; usage lines name `anser server` there).
 | `sync` | every fetcher in the foreground, under the server's sync lock |
 | `push [--remote URL]` | send the remote the local files and overrides it lacks |
 | `install-webapp --dir DIR --server URL` | send a built web app bundle (`build-web.sh` output) to a server's `POST /api/webapp`; a `.ts.net` name resolves through MagicDNS like `push` |
-| `pair [--user NAME\|ID]` | a one-time 8-character pairing code, valid 10 minutes, for one device (another user's with `--user`); also written to `$FINANCE_HOME/secrets/pair-code` (0600). On a fresh install nobody has claimed yet, it first makes the shell's user the owner (user 1, admin) |
+| `pair [--user NAME\|ID]` | a one-time 8-character pairing code, valid 10 minutes, for one device (another user's with `--user`); also written to `$ANSER_HOME/secrets/pair-code` (0600). On a fresh install nobody has claimed yet, it first makes the shell's user the owner (user 1, admin) |
 | `user list`, `user revoke ID` | users and their paired devices, and how new accounts are made here; revoke a device |
 | `user add NAME [--email E] [--admin]`, `user rename NAME\|ID NEW`, `user remove NAME\|ID [--purge --yes-delete-their-data]` | a household member with their own tree (`users/<id>/`, no invite needed on the server's shell); rename; remove (devices and account go, the tree and secrets stay unless purged; user 1 can't be removed) |
 | `--user NAME\|ID` on `mcp`, `mcp-key`, `mcp-enable`, `mcp-disable`, `sync`, `backup`, `export`, `import`, `ingest`, `categorize`, `txns`, `override`, `stats`, `report`, `fetch-*`, `refresh-prices` | run on that user's tree; without it, the owner's (as always) |
-| `auth [off\|writes\|all]` | show or store the auth mode (`FINANCE_AUTH` still wins) |
+| `auth [off\|writes\|all]` | show or store the auth mode (`ANSER_AUTH` still wins) |
 | `secrets status`, `secrets import-env` | where each source key comes from; move the keys from `.env` into the encrypted store (keeps `.env.bak`, comments the lines out) |
-| `export [--out FILE] (--passphrase-file F \| --recipient age1…) [--from D] [--to D] [--sources a,b] [--with-secrets]` | the account as one encrypted `.finance` archive (see Archives). With no key given, the configured backup recipient. `--passphrase-file -` reads stdin |
+| `export [--out FILE] (--passphrase-file F \| --recipient age1…) [--from D] [--to D] [--sources a,b] [--with-secrets]` | the account as one encrypted `.anser` archive (see Archives). With no key given, the configured backup recipient. `--passphrase-file -` reads stdin |
 | `import FILE --mode fresh\|merge\|replace [--user NAME\|ID] [--dry-run] [--prefer-archive] (--passphrase-file F \| --identity FILE)` | an archive into this tree. Merge and replace take the sync lock |
 | `verify FILE (--passphrase-file F \| --identity FILE)` | open and check an archive: the age MAC, every entry's sha256, the database's integrity and row counts |
-| `backup [--keep N] [--user NAME\|ID]` (with a recipient) | also writes `data/backups/archives/finance-*.finance`, sealed to the backup recipient, keeping the newest N (`backup_archive_keep`, default 14). Without `--user`: the owner's tree as always, then every other user's into their own `users/<id>/data/backups/`, sealed to their own recipient |
+| `backup [--keep N] [--user NAME\|ID]` (with a recipient) | also writes `data/backups/archives/anser-*.anser`, sealed to the backup recipient, keeping the newest N (`backup_archive_keep`, default 14). Without `--user`: the owner's tree as always, then every other user's into their own `users/<id>/data/backups/`, sealed to their own recipient |
 
 ## Environment
 
 | Variable | What |
 |---|---|
-| `FINANCE_HOME` | data tree root (`data/`, `transactions/`, `.env`). Default: the repo root when built from a checkout, else `~/.local/share/finance` |
-| `FINANCE_DB`, `FINANCE_DATA_DIR`, `FINANCE_TRANSACTIONS_DIR` | override one part of the tree |
-| `FINANCE_BIND` | bind address when `--bind` is absent |
-| `FINANCE_REMOTE` | default `push` target (`.env` or environment) |
-| `FINANCE_TODAY=YYYY-MM-DD` | pins "today" for every view (golden tests) |
-| `FINANCE_OFFLINE=1` | no network: fetchers refuse, views serve their caches, no auto-sync |
-| `FINANCE_AUTH` | `off`, `writes` or `all` (see Accounts); overrides the mode stored in server.db |
-| `FINANCE_ALLOW_SIGNUP` | `1`/`true`/`yes`/`on`: anyone who reaches the server may make an account without an invite. Default off (see Accounts) |
-| `FINANCE_ALLOWED_HOSTS` | extra Host names to answer to, comma-separated (besides localhost, IP literals, `*.ts.net`, this machine's hostname) |
-| `FINANCE_MASTER_KEY_FILE` | the secrets master key (default `$FINANCE_HOME/secrets/master.key`) |
-| `FINANCE_TOKEN` | the device token `push` sends to the remote (else the desktop's `tokens.json`) |
+| `ANSER_HOME` | data tree root (`data/`, `transactions/`, `.env`). Default: the repo root when built from a checkout, else `~/.local/share/anser-server` |
+| `ANSER_DB`, `ANSER_DATA_DIR`, `ANSER_TRANSACTIONS_DIR` | override one part of the tree |
+| `ANSER_BIND` | bind address when `--bind` is absent |
+| `ANSER_REMOTE` | default `push` target (`.env` or environment) |
+| `ANSER_TODAY=YYYY-MM-DD` | pins "today" for every view (golden tests) |
+| `ANSER_OFFLINE=1` | no network: fetchers refuse, views serve their caches, no auto-sync |
+| `ANSER_AUTH` | `off`, `writes` or `all` (see Accounts); overrides the mode stored in server.db |
+| `ANSER_ALLOW_SIGNUP` | `1`/`true`/`yes`/`on`: anyone who reaches the server may make an account without an invite. Default off (see Accounts) |
+| `ANSER_ALLOWED_HOSTS` | extra Host names to answer to, comma-separated (besides localhost, IP literals, `*.ts.net`, this machine's hostname) |
+| `ANSER_MASTER_KEY_FILE` | the secrets master key (default `$ANSER_HOME/secrets/master.key`) |
+| `ANSER_TOKEN` | the device token `push` sends to the remote (else the desktop's `tokens.json`) |
 
 API keys come from the encrypted secrets store, then `.env`, then the
 environment (see Secrets). All of them are read-only, and every exchange
@@ -65,7 +65,7 @@ or broker call is a GET.
 
 ## Accounts
 
-`data/server.db`, a separate SQLite file next to finance.db: never in
+`data/server.db`, a separate SQLite file next to anser.db: never in
 `/api/db.sqlite`, never served, not in `anser-server backup`'s output.
 
 - `users` (id, name, role, home, created, email), `devices` (id, user_id,
@@ -74,18 +74,18 @@ or broker call is a GET.
   hash, resume key hash, created, fails: a device signed out with a code to
   jump back in), `invites` (code hash, created_by, expires, used, used_by).
 - **First start** (`auth::bootstrap`, run by `serve`, `pair`, `user`): an
-  existing tree becomes user 1, admin, home = `FINANCE_HOME`, in place (no
-  file moves). A fresh install (no finance.db at the first start) has no
+  existing tree becomes user 1, admin, home = `ANSER_HOME`, in place (no
+  file moves). A fresh install (no anser.db at the first start) has no
   users until it is claimed: the first account made in the app, or
-  `anser-server pair` (the shell's user). Before finance.db is touched, a backup lands in
-  `data/backups/pre-auth/` (never pruned). finance.db gains the `profile` and
+  `anser-server pair` (the shell's user). Before anser.db is touched, a backup lands in
+  `data/backups/pre-auth/` (never pruned). anser.db gains the `profile` and
   `user_settings` tables (nothing else changes; `server/tests/owner_migration.rs`
   checks it on a copy of the owner's db), and the owner's profile is seeded: HKD, HK,
   the name from the self-transfer rules.
 - **Pairing**: `anser-server pair` (or `POST /api/admin/pair-code`) makes a
   one-time 10-minute code; `POST /api/pair {code, device_name}` returns a
   random 256-bit bearer token (`fin_` + 64 hex; only its SHA-256 is stored).
-  A browser posts the code to `POST /api/login` (with `X-Finance-Request`)
+  A browser posts the code to `POST /api/login` (with `X-Anser-Request`)
   and gets a session cookie (HttpOnly, Secure, SameSite=Strict); `/login`
   is a tiny page for that (a fallback: the web app signs in on its own
   screen). Ten wrong codes (pairing, jump-back-in, or invite) in 10
@@ -112,18 +112,18 @@ or broker call is a GET.
 - **New accounts** (`accounts.rs`): `POST /api/signup` {name, email?,
   invite?, device_name?} answers a device token (the desktop),
   `POST /api/signup/session` a session cookie (a browser; needs
-  `X-Finance-Request`). With no users at all, the first account needs
+  `X-Anser-Request`). With no users at all, the first account needs
   nothing and becomes user 1, admin, owner of this tree. After that an
   account needs an invite (`POST /api/admin/invite`, admins: one account,
-  24 hours) unless `FINANCE_ALLOW_SIGNUP` is on (refused with `reason:
+  24 hours) unless `ANSER_ALLOW_SIGNUP` is on (refused with `reason:
   closed` otherwise). `GET /api/whoami` says which (`signup`: `first`,
   `open`, `invite`).
 - **A household: one data tree per user** (see the next section). Every
   account gets its own tree when it is made; one made before per-user
   trees gets it at the next start. A device without a tree (a safety net)
   gets only the public routes.
-- **Modes** (`FINANCE_AUTH`, else the stored default): `all` (the default,
-  for new installs and for one that had a finance.db before accounts
+- **Modes** (`ANSER_AUTH`, else the stored default): `all` (the default,
+  for new installs and for one that had a anser.db before accounts
   existed: everything but `/healthz`, `/api/version`, the web app's files,
   `/login`, `/api/whoami` and pairing needs a device), `writes` (every
   non-GET needs a device, reads stay open), `off`. Under `writes` the
@@ -132,7 +132,7 @@ or broker call is a GET.
   Admin → Lock reads. A server.db that can't be read counts as `all`.
 - **The gate** (`gate.rs`): unknown Host headers get 421 in every mode (DNS rebinding);
   a non-GET with a foreign Origin gets 403; a cookie session's non-GET needs
-  `X-Finance-Request`. Secret routes (`/api/sources/{key}/secret|test`) and
+  `X-Anser-Request`. Secret routes (`/api/sources/{key}/secret|test`) and
   admin routes (`/api/admin/*`, `/api/secrets/import-env`, `/api/webapp`)
   always need a device, whatever the mode, and secret writes are refused
   unless the peer is loopback (`tailscale serve` proxies to loopback).
@@ -144,12 +144,12 @@ One server, several people, one SQLite db each (`engine/src/tenant.rs`,
 `server/src/homes.rs`):
 
 ```text
-$FINANCE_HOME/                  user 1, the owner: the tree as it always was, in place
-  data/finance.db               (every FINANCE_* override still applies to it)
+$ANSER_HOME/                  user 1, the owner: the tree as it always was, in place
+  data/anser.db               (every ANSER_* override still applies to it)
   data/server.db                users, devices, codes: server-wide
   data/webapp/                  the web app: server-wide
   secrets/<uid>.json.enc        every user's keys, one master.key
-  users/<uid>/data/finance.db   everyone else: the same layout under users/<uid>/
+  users/<uid>/data/anser.db   everyone else: the same layout under users/<uid>/
   users/<uid>/transactions/     (fetch_status.json, sync.lock, backups/ in data/)
   users/<uid>/formats/
   users/<uid>/avatar/
@@ -183,7 +183,7 @@ $FINANCE_HOME/                  user 1, the owner: the tree as it always was, in
   passes to someone new. A user row whose home isn't exactly
   `users/<its id>` is refused (no tree).
 - **A household server is always `all`.** With more than one tree a
-  request without a device is refused data whatever `FINANCE_AUTH` says
+  request without a device is refused data whatever `ANSER_AUTH` says
   (`auth::effective_mode`; whoami's `household`): it would otherwise be
   read as the owner's.
 - **Admins manage accounts, not data.** `GET /api/admin/users` (names,
@@ -276,7 +276,7 @@ session id; `MCP-Protocol-Version` is accepted and ignored.
   only its SHA-256 kept. gate.rs refuses it (403) on every route but
   `/mcp`, as a bearer and as a cookie. At most 20 per user.
 - Key API, for Settings (a normal token or cookie; the writes follow the
-  usual rules: a cookie needs `X-Finance-Request`, and making or revoking a
+  usual rules: a cookie needs `X-Anser-Request`, and making or revoking a
   key is a Secret-class write, loopback or TLS only): `GET /api/mcp` ->
   `{enabled, path: "/mcp", keys: [{id, name, created, last_used}]}` (never
   a secret); `PUT /api/mcp` `{"enabled": bool}`; `POST /api/mcp/keys`
@@ -291,11 +291,11 @@ session id; `MCP-Protocol-Version` is accepted and ignored.
 
 ## Secrets
 
-`$FINANCE_HOME/secrets/<uid>.json.enc` (XChaCha20-Poly1305, a fresh nonce
+`$ANSER_HOME/secrets/<uid>.json.enc` (XChaCha20-Poly1305, a fresh nonce
 per write, the user id as associated data), master key
-`$FINANCE_HOME/secrets/master.key` (32 random bytes, 0600, created on the
+`$ANSER_HOME/secrets/master.key` (32 random bytes, 0600, created on the
 first write; the dir is 0700). A key file, not a passphrase, so the server
-restarts unattended. Refused inside the data dir; never in finance.db.
+restarts unattended. Refused inside the data dir; never in anser.db.
 
 - Provider order per key: the store, then `.env`, then the environment
   (the owner's tree; any other user's keys come from their store only);
@@ -319,14 +319,14 @@ restarts unattended. Refused inside the data dir; never in finance.db.
 
 ## Archives (export, import, nightly backups)
 
-One `.finance` file holds a user's tree, encrypted (`finance_engine::archive`).
+One `.anser` file holds a user's tree, encrypted (`anser_engine::archive`).
 It's in the age format, sealed to a passphrase (scrypt) or to X25519
 recipients (`age1…`). Inside is a zstd tar:
 
 - `manifest.json`: format_version, app version, bundle_version, the
   schema (table_info per table), row counts, the sha256 and size of every
   entry, the scope, includes_secrets, created_at, the base currency.
-- `db/finance.sqlite`: a consistent snapshot (the backup API into
+- `db/anser.sqlite`: a consistent snapshot (the backup API into
   memory), filtered for a partial export.
 - `originals/`: the files in `transactions/`.
 - `settings/`: `profile.json`, `user_settings.json`, `formats/*.toml`.
@@ -361,7 +361,7 @@ skipped and in conflict.
 - **replace:**
   - refuses a partial archive;
   - takes a backup first (`data/backups/pre-import/`, never pruned);
-  - swaps finance.db atomically and removes the WAL and SHM;
+  - swaps anser.db atomically and removes the WAL and SHM;
   - moves the old `transactions/` aside (`transactions.pre-import-*`).
 
 Merge and replace hold the sync lock. Secrets in an archive go to the
@@ -388,7 +388,7 @@ request only. It is never stored and never logged.
 
 ## Profile and settings
 
-In the user's finance.db (no secrets, safe to replicate): `profile`
+In the user's anser.db (no secrets, safe to replicate): `profile`
 (base_currency, home_country, home_city, name, aliases, benchmark,
 timezone, onboarding_step, avatar_kind, avatar_email, avatar_initials,
 avatar_color, avatar_updated) and `user_settings` (`budgets`, `calendar`,
@@ -413,7 +413,7 @@ sends; one it leaves out keeps its value (send `""` to clear one).
   `{"mode": "rent" | "none", "currency", "rent": {"monthly", "landlord_match",
   "lease": {"start", "end"}}, "oneoffs": [{"kind": "deposit" | "agency_fee" |
   "stamp_duty", "amount", "date", "returned_on"}]}`, all but `mode` optional
-  (`finance_core::home::HomeSetup::check` validates it). Mode `mortgage` also takes
+  (`anser_core::home::HomeSetup::check` validates it). Mode `mortgage` also takes
   `mortgage: {principal, annual_rate_pct, term_months, start, payment_day,
   lender_match, home_value, home_value_date, overpayments: [{date, amount}],
   rate_changes: [{from, annual_rate_pct}]}` (principal above 0, rate 0-30, term
@@ -450,7 +450,7 @@ base is EUR). Planned for `BUNDLE_VERSION` 2: rename `*_hkd` to `*_base`
 currency field, `costs.flexinvest` to `costs.platform`, the `flexinvest`
 section to `fund`; clients read both until v1 servers are gone.
 
-The clients (finance_core::base) take the base, the home, the benchmark,
+The clients (anser_core::base) take the base, the home, the benchmark,
 the fund account and the account countries from each bundle: the app shows
 amounts with the base's symbol (`fmt::hkd`: HK$, €, £, US$ ...) and turns
 texts written for HK$/HKD and the S&P 500 into the profile's (`fmt::local`,
@@ -540,7 +540,7 @@ profile's (`PUT /api/profile`). Settings → Data sources, Investments edits all
 
 **The avatar** (`avatar.rs`, routes in `accounts.rs`): `avatar_kind` is
 `upload`, `gravatar` or `initials`. The picture is a file in the user's
-data dir (`data/avatar/`), never in finance.db. `PUT` (or `POST`)
+data dir (`data/avatar/`), never in anser.db. `PUT` (or `POST`)
 `/api/profile/avatar` takes a PNG, JPEG or WebP (raw body or multipart),
 5 MB at most (413), sniffed by its bytes (anything else 422), decoded under
 limits (8192 px a side, 256 MB), cropped to the centre square and resized to
@@ -561,10 +561,10 @@ request accepts `application/json` (the web app).
 `GET /api/version` answers `{"kind": "anser-server", "version", "bundle_version"}`
 (no sign-in, nothing else in it). The desktop app's Doctor shows it.
 
-The version is one string for every binary (`finance_core::VERSION`: also
+The version is one string for every binary (`anser_core::VERSION`: also
 `anser-server --version`, the MCP `serverInfo`, `/api/version`, the archive
 manifest's `app_version`, and Settings and Doctor as "App" and "Server"),
-stamped by `desktop/core/build.rs`: `$FINANCE_VERSION` when set at build time
+stamped by `desktop/core/build.rs`: `$ANSER_VERSION` when set at build time
 (release/CI), else `git describe --tags --always --dirty` (`v0.1.0-3-gabc1234`;
 before the first tag `0.1.0+gabc1234`), else the crate's version (no git).
 It updates on a new commit or tag; `-dirty` is as of the last stamp.
@@ -576,14 +576,14 @@ URLs, tokens and key-like strings; per file source the newest row; for IBKR
 the latest trade, the positions snapshot date, the Flex sections the last
 statement carried (dividends and withholding included), a Flex error code in
 plain words, and the pricing plan the commissions fit
-(`finance_core::fees::infer_plan`). Fetch outcomes are logged per source in
+(`anser_core::fees::infer_plan`). Fetch outcomes are logged per source in
 `data/fetch_status.json` by `engine::fetch::fetch_source`, so the CLI, cron
 and the server's sync all count.
 
 ## Categories and rules
 
 Categories are data (`engine/src/categories.rs`, `engine/src/rules.rs`,
-routes in `server/src/categories.rs`), in the user's finance.db so every
+routes in `server/src/categories.rs`), in the user's anser.db so every
 device and the web app share them:
 
 - **`categories`**: name, `icon` (a Lucide name, NULL = picked from the
@@ -607,7 +607,7 @@ device and the web app share them:
   `/api/capabilities` and in the bundle (`data_rev`, an added section).
 
 **The migration** (`categories::ensure`) runs at startup, after a backup of
-finance.db into `data/backups/pre-categories/` (once, on an existing tree).
+anser.db into `data/backups/pre-categories/` (once, on an existing tree).
 The new columns default to user/enabled, so every existing rule becomes a
 user rule and the order is the old (priority, id) one. The table is seeded
 from the categories in use (rules, overrides, bank rows, and Other) with the
@@ -630,7 +630,7 @@ investment, a deposit, the partner, reimbursable, always or never fixed)
 falls back to the old lists.
 
 **Routes.** The GETs are reads; everything else is a write (a device under
-`FINANCE_AUTH=writes`), the dry runs included (`gate.rs`).
+`ANSER_AUTH=writes`), the dry runs included (`gate.rs`).
 
 | Route | What |
 |---|---|
@@ -707,7 +707,7 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   writes the head per request.
 - The network reaches the views only through `feed::LiveFeed`: frankfurter
   FX, Yahoo OHLC and quotes, Binance tickers (3 s bound, cached 60 s), and the
-  exchange-balance sweep (one 3 s deadline). Under `FINANCE_OFFLINE=1`, the views
+  exchange-balance sweep (one 3 s deadline). Under `ANSER_OFFLINE=1`, the views
   get `views::Offline` instead and fall back to their caches. HTTP
   requests fetch through `REQUEST_FEED`, whose tickers are stale-while-
   revalidate: a request never waits on Binance.
@@ -729,12 +729,12 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
 
 Bank exports beyond the built-in parsers are described by TOML **format
 definitions** (see `desktop/docs/formats.md`): the built-in ones plus
-`$FINANCE_HOME/formats/*.toml` (`$FINANCE_FORMATS_DIR`). `/upload` and ingest
+`$ANSER_HOME/formats/*.toml` (`$ANSER_FORMATS_DIR`). `/upload` and ingest
 take `.xlsx` and `.xls` as well as `.csv`, `.xml` and `.pdf`, with the same
 rules. `GET /api/formats` lists the definitions in effect, each with its TOML,
 plus any file that failed to load. `PUT /api/formats/{id}` installs one. The
 body is the TOML (64 KB at most), and its `id` must match the path. It is
-validated before it is written. The request must carry `X-Finance-Format: 1`,
+validated before it is written. The request must carry `X-Anser-Format: 1`,
 the same guard as `/api/webapp`; it is a write like `/upload` (gate.rs), and
 reachable only on the tailnet. After the save, transactions/ is ingested again, so
 files that only the new definition reads are picked up.
@@ -747,13 +747,13 @@ sibling when the client takes gzip; ETag + `no-cache`), and `/` serves its
 `index.html`. Until a bundle is installed, `/` and `/app/` answer a short page
 saying how to install it: the desktop app's Doctor (*Install web app on the
 server*), or `desktop/scripts/build-web.sh --install URL`.
-`GET /api/ledger.json` is every ledger row as `finance_core::Ledger` JSON,
+`GET /api/ledger.json` is every ledger row as `anser_core::Ledger` JSON,
 gzipped when accepted. `GET /api/demo/ledger.json` and
 `/api/demo/export.json` are the same two documents for the made-up
-household of the app's *Just try it* (`finance_engine::demo`): public, built
+household of the app's *Just try it* (`anser_engine::demo`): public, built
 once a day in a scratch folder as a throwaway tenant, from nothing of any
 user's (`src/demo.rs`). `POST /api/webapp` installs a bundle: multipart
-(`files` field, like `/upload`) with `X-Finance-Install: 1`, which a
+(`files` field, like `/upload`) with `X-Anser-Install: 1`, which a
 cross-site form can't send without a preflight this server never answers;
 like `/upload` it is reachable only on the tailnet. The files go to
 `data/webapp.new/` and replace `data/webapp/` by rename.
@@ -769,7 +769,7 @@ them) and the missing overrides (`POST /api/overrides`). Every step is
 idempotent on the remote: uploads dedupe by name and content, ingest dedupes
 rows by natural key, and overrides are `INSERT OR IGNORE`, so the remote's
 own choice wins. When the remote is unreachable, `push` exits cleanly.
-Remote names resolve through `finance_core::tailnet`, so `.ts.net` works even
+Remote names resolve through `anser_core::tailnet`, so `.ts.net` works even
 when a VPN owns the system DNS.
 
 ## Golden and identity tests
@@ -779,29 +779,29 @@ made-up data and run anywhere. The ones that prove "the owner's numbers
 don't move" need the owner's private snapshot, which stays gitignored under
 `data/parity/`: `prod.db`, `transactions/`, the view goldens frozen at the
 2026-10-03 cutover, `bundle-hkd.json`, `client-hkd.txt` and
-`owner_rules.json`. They read `$FINANCE_PARITY_DIR`, work on scratch copies
+`owner_rules.json`. They read `$ANSER_PARITY_DIR`, work on scratch copies
 (the gitignored `data/test-tmp/` or the temp dir), and skip cleanly when it
 is unset or absent. Nothing derived from it is ever committed.
 
 ```bash
 cd desktop
 cargo test --workspace                                            # skips the owner's checks
-FINANCE_PARITY_DIR=$PWD/../data/parity cargo test --workspace     # runs them too
+ANSER_PARITY_DIR=$PWD/../data/parity cargo test --workspace     # runs them too
 ```
 
-On the owner's snapshot (opt-in, with `FINANCE_TODAY=2026-10-03` and
-`FINANCE_OFFLINE=1` where the views run):
+On the owner's snapshot (opt-in, with `ANSER_TODAY=2026-10-03` and
+`ANSER_OFFLINE=1` where the views run):
 
 - `engine/tests/bundle_identity.rs`: "the same experience". On a copy of
   prod.db with the startup migrations and the owner's profile (HKD, HK),
   `export::bundle_bytes` must equal `bundle-hkd.json` byte for byte, the
   wall-clock fields (`generated_at`, the now-stamped `as_of`) blanked.
-  `FINANCE_BLESS_BUNDLE=1` writes the golden; bless only from a known-good
+  `ANSER_BLESS_BUNDLE=1` writes the golden; bless only from a known-good
   commit.
 - `server/tests/client_identity.rs`: the same for what the app computes from
   the replica (the ledger's base amounts, trips and routes, recurring series
   and flags, budget suggestions) against `client-hkd.txt`
-  (`FINANCE_BLESS_CLIENT=1`).
+  (`ANSER_BLESS_CLIENT=1`).
 - `engine/tests/views_goldens.rs`: every bundle section and three
   `month_detail`s against the frozen view goldens, with readable per-field
   diffs. Keys, key order and strings exact, cents within 0.01, other numbers
@@ -818,7 +818,7 @@ On the owner's snapshot (opt-in, with `FINANCE_TODAY=2026-10-03` and
 - `engine/tests/preview_parity.rs`: every real file previews 0 new rows
   against a replica (the Upload page's dry run).
 - `engine/tests/archive_parity.rs`: export, verify, fresh import and merges
-  of a `.finance` archive at the owner's scale.
+  of a `.anser` archive at the owner's scale.
 - `server/tests/owner_migration.rs`: the owner's first start of an
   auth-aware server changes nothing but the added tables and columns.
 - `core/tests/replica_e2e.rs`: the encrypted replica through the app's own

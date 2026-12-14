@@ -1,4 +1,4 @@
-//! The portable archive from the shell (finance_engine::archive):
+//! The portable archive from the shell (anser_engine::archive):
 //!
 //! * `anser-server export [--out FILE] (--passphrase-file F | --recipient age1…)
 //!   [--from YYYY-MM-DD] [--to YYYY-MM-DD] [--sources a,b] [--with-secrets] [--user NAME|ID]`
@@ -14,8 +14,8 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Context, Result};
 
-use finance_engine::archive::{self, ExportOpts, Mode, Scope, Seal, Tree, Unseal};
-use finance_engine::secrets;
+use anser_engine::archive::{self, ExportOpts, Mode, Scope, Seal, Tree, Unseal};
+use anser_engine::secrets;
 use crate::backups;
 
 use super::args::Args;
@@ -64,7 +64,7 @@ pub fn export(rest: &[String]) -> Result<()> {
         sources: a.value("--sources").map(|s| s.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect()).unwrap_or_default(),
     };
     let held = if a.has("--with-secrets") { Some(secrets::load(secrets::active_user())?) } else { None };
-    let out = PathBuf::from(a.value("--out").unwrap_or_else(|| format!("finance-{}.finance", chrono::Local::now().format("%Y%m%d-%H%M%S"))));
+    let out = PathBuf::from(a.value("--out").unwrap_or_else(|| format!("anser-{}.anser", chrono::Local::now().format("%Y%m%d-%H%M%S"))));
     let m = archive::export_file(&Tree::configured(), &ExportOpts { scope, secrets: held.as_ref(), created_at: None }, &seal, &out)?;
     let size = std::fs::metadata(&out)?.len();
     println!("Wrote {} ({:.2} MB): {} bank rows, {} crypto events, {} originals{}{}.", out.display(), size as f64 / 1e6,

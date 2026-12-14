@@ -7,8 +7,8 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use finance_engine::export;
-use finance_engine::tenant::Tenant;
+use anser_engine::export;
+use anser_engine::tenant::Tenant;
 use serde_json::Value;
 
 use super::*;
@@ -21,19 +21,19 @@ fn lock() -> MutexGuard<'static, ()> {
 }
 
 fn tree(name: &str) -> std::path::PathBuf {
-    let home = std::env::temp_dir().join(format!("finance-warm-{}-{name}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-warm-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::set_var("FINANCE_TODAY", "2026-09-20");
-    for k in ["FINANCE_DATA_DIR", "FINANCE_DB", "FINANCE_TRANSACTIONS_DIR", "FINANCE_FORMATS_DIR", "FINANCE_AUTH", "FINANCE_ALLOW_SIGNUP"] {
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::set_var("ANSER_TODAY", "2026-09-20");
+    for k in ["ANSER_DATA_DIR", "ANSER_DB", "ANSER_TRANSACTIONS_DIR", "ANSER_FORMATS_DIR", "ANSER_AUTH", "ANSER_ALLOW_SIGNUP"] {
         std::env::remove_var(k);
     }
-    let conn = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
-    finance_engine::categories::ensure(&conn).unwrap();
-    finance_engine::categorize::ensure_rules(&conn).unwrap();
-    finance_engine::invest_setup::ensure(&conn).unwrap();
+    let conn = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
+    anser_engine::categories::ensure(&conn).unwrap();
+    anser_engine::categorize::ensure_rules(&conn).unwrap();
+    anser_engine::invest_setup::ensure(&conn).unwrap();
     drop(conn);
     auth::bootstrap().unwrap();
     auth::set_mode(auth::Mode::Writes).unwrap(); // these tests read without a device
@@ -157,7 +157,7 @@ fn waiting_request_matches_unwarmed() {
     let c = Client::start();
     let (s, unwarmed) = c.get("/api/export.json", None);
     assert_eq!(s, 200);
-    finance_engine::views::cache::clear();
+    anser_engine::views::cache::clear();
     export::clear_tail();
     let hold = hold_next_warm();
     Tenant::owner().enter(|| {

@@ -167,7 +167,7 @@ pub fn snippet(client: AssistantClient, url: &str, key: &str) -> String {
         ),
         // the CLI takes the bearer token from an environment variable
         AssistantClient::Codex => format!(
-            "export FINANCE_MCP_KEY=\"{}\"\ncodex mcp add {name} --url \"{}\" --bearer-token-env-var FINANCE_MCP_KEY",
+            "export ANSER_MCP_KEY=\"{}\"\ncodex mcp add {name} --url \"{}\" --bearer-token-env-var ANSER_MCP_KEY",
             sh_dq(key),
             sh_dq(url)
         ),
@@ -181,9 +181,9 @@ pub fn snippet(client: AssistantClient, url: &str, key: &str) -> String {
             if url.starts_with("http://") {
                 args.push(json!("--allow-http"));
             }
-            args.extend([json!("--header"), json!("Authorization:${FINANCE_MCP_AUTH}")]);
+            args.extend([json!("--header"), json!("Authorization:${ANSER_MCP_AUTH}")]);
             pretty(json!({
-                "mcpServers": { name: { "command": "npx", "args": args, "env": { "FINANCE_MCP_AUTH": format!("Bearer {key}") } } }
+                "mcpServers": { name: { "command": "npx", "args": args, "env": { "ANSER_MCP_AUTH": format!("Bearer {key}") } } }
             }))
         }
         AssistantClient::Other => format!("URL: {url}\nHeader: {}", header_line(key)),
@@ -280,7 +280,7 @@ pub fn test_connection(url: &str, key: &str) -> Result<String, String> {
             None => Ok(v["result"].clone()),
         }
     };
-    call(1, "initialize", json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "finance-settings-test", "version": "1"}}))?;
+    call(1, "initialize", json!({"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "anser-settings-test", "version": "1"}}))?;
     let tools = call(2, "tools/list", json!({}))?;
     let n = tools["tools"].as_array().map_or(0, Vec::len);
     Ok(format!("Connected, {n} tool{}, {} ms", if n == 1 { "" } else { "s" }, started.elapsed().as_millis()))
@@ -301,7 +301,7 @@ mod tests {
 
     #[test]
     fn local_mode_setup() {
-        assert_eq!(local_command("/opt/finance/anser"), "claude mcp add anser-local -- /opt/finance/anser mcp");
+        assert_eq!(local_command("/opt/anser/anser"), "claude mcp add anser-local -- /opt/anser/anser mcp");
         assert_eq!(local_command("/my apps/fd"), "claude mcp add anser-local -- \"/my apps/fd\" mcp");
         let v: Value = serde_json::from_str(&local_json("/x/fd")).unwrap();
         assert_eq!(v["mcpServers"]["anser-local"], json!({"command": "/x/fd", "args": ["mcp"]}));
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn codex_toml_escapes() {
         let c = snippet(AssistantClient::Codex, URL, KEY);
-        assert_eq!(c, "export FINANCE_MCP_KEY=\"fin_abc123\"\ncodex mcp add anser --url \"https://box.tail1234.ts.net:8787/mcp\" --bearer-token-env-var FINANCE_MCP_KEY");
+        assert_eq!(c, "export ANSER_MCP_KEY=\"fin_abc123\"\ncodex mcp add anser --url \"https://box.tail1234.ts.net:8787/mcp\" --bearer-token-env-var ANSER_MCP_KEY");
         assert!(alt_snippet(AssistantClient::Cursor, URL, KEY).is_none());
         let s = alt_snippet(AssistantClient::Codex, URL, "k\"ey\\").unwrap();
         assert!(s.starts_with("[mcp_servers.anser]\nurl = \"https://"));
@@ -340,7 +340,7 @@ mod tests {
         assert_eq!(f["args"][1], "mcp-remote");
         assert_eq!(f["args"][2], URL);
         assert!(!f["args"].to_string().contains("--allow-http"));
-        assert_eq!(f["env"]["FINANCE_MCP_AUTH"], "Bearer fin_abc123");
+        assert_eq!(f["env"]["ANSER_MCP_AUTH"], "Bearer fin_abc123");
         // plain http (a loopback server) needs the bridge's flag
         let v: Value = serde_json::from_str(&snippet(AssistantClient::ClaudeDesktop, "http://127.0.0.1:8787/mcp", KEY)).unwrap();
         assert!(v["mcpServers"]["anser"]["args"].to_string().contains("--allow-http"));

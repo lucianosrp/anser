@@ -1,7 +1,7 @@
 //! The avatar menu in the sidebar header: whose data this is, and the way
 //! to another account.
 //!
-//! * Desktop: every account on this machine (finance_core::profiles: one
+//! * Desktop: every account on this machine (anser_core::profiles: one
 //!   per server and user, each with its own local copy and token), a tick
 //!   on the one in use; picking another switches to it. *Add an account…*
 //!   asks for the server and signs in there (a pairing code, or an invite
@@ -17,7 +17,7 @@
 //! Signing out (both, and Settings, Account, Device): a confirmation, then the
 //! server signs this device out and hands back a code to jump back in,
 //! shown with Copy; Done leaves. The code works only on this device (with
-//! its resume key, finance_core::signin), once, with no time limit. *Sign
+//! its resume key, anser_core::signin), once, with no time limit. *Sign
 //! out for good…* (a shared or lost device) leaves no code.
 //!
 //! With one account and one user the header reads as it always did.
@@ -32,7 +32,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
 
-use super::FinanceApp;
+use super::AnserApp;
 use crate::ui;
 use crate::zoom::px;
 
@@ -43,12 +43,12 @@ pub fn relaunch() -> ! {
 }
 
 /// Set by [`relaunch_with`] for the next start only: open the wizard.
-pub const SETUP_ENV: &str = "FINANCE_DESKTOP_SETUP";
+pub const SETUP_ENV: &str = "ANSER_DESKTOP_SETUP";
 
 /// Set by *Add an account…* for the next start only: the profile it made,
 /// which the start's pruning of unfinished accounts keeps (main.rs). Any
 /// later start without it signed in drops it.
-pub const ADDING_ENV: &str = "FINANCE_DESKTOP_ADDING";
+pub const ADDING_ENV: &str = "ANSER_DESKTOP_ADDING";
 
 /// [`relaunch`], and with `setup` the new start opens the wizard (leaving
 /// the demo for real). The flag never outlives that one start.
@@ -60,9 +60,9 @@ pub fn relaunch_with(setup: bool) -> ! {
 #[cfg(not(target_family = "wasm"))]
 fn relaunch_env(setup: bool, adding: Option<&str>) -> ! {
     // exec doesn't run Drop: stop the local server this app owns first
-    finance_core::local_server::stop_owned();
+    anser_core::local_server::stop_owned();
     // exe_path: after an update replaced the file, current_exe ends in " (deleted)"
-    if let Ok(exe) = finance_core::selfupdate::exe_path() {
+    if let Ok(exe) = anser_core::selfupdate::exe_path() {
         let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
         let mut cmd = std::process::Command::new(&exe);
         cmd.args(&args);
@@ -89,7 +89,7 @@ fn relaunch_env(setup: bool, adding: Option<&str>) -> ! {
     std::process::exit(0)
 }
 
-impl FinanceApp {
+impl AnserApp {
     /// The header's title and the line under it: the signed-in user's name
     /// (whoami, else this machine's profile label) over the server's short
     /// host; "Anser" over "local-first" while no name is known.
@@ -97,10 +97,10 @@ impl FinanceApp {
         let name = self.acct.account.read(cx).who().and_then(|w| w.user).map(|u| u.name).filter(|n| !n.is_empty());
         #[cfg(not(target_family = "wasm"))]
         {
-            use finance_core::profiles;
+            use anser_core::profiles;
             let p = profiles::active();
             if profiles::is_demo(&p) {
-                return (name.unwrap_or_else(|| "Anser".into()), finance_core::demo::LABEL.into());
+                return (name.unwrap_or_else(|| "Anser".into()), anser_core::demo::LABEL.into());
             }
             // "myserver.tail1234.ts.net" -> "myserver" (an IP stays whole)
             let host = profiles::short_host(&p.url);
@@ -111,11 +111,11 @@ impl FinanceApp {
         // the browser: the demo's label, else the server it was loaded from
         #[cfg(target_family = "wasm")]
         if let Some(n) = name.clone() {
-            if finance_core::demo::active() {
-                return (n, finance_core::demo::LABEL.into());
+            if anser_core::demo::active() {
+                return (n, anser_core::demo::LABEL.into());
             }
-            let url = finance_core::cache::server_url();
-            let host = finance_core::client::short_host(&url);
+            let url = anser_core::cache::server_url();
+            let host = anser_core::client::short_host(&url);
             if !host.is_empty() {
                 return (n, host.into());
             }
@@ -132,7 +132,7 @@ impl FinanceApp {
         let who = self.acct.account.read(cx).who();
         #[cfg(not(target_family = "wasm"))]
         let accounts: Vec<(String, String, bool)> = {
-            use finance_core::profiles;
+            use anser_core::profiles;
             let active = profiles::active().id;
             // never an unfinished account (pruned at start; menu_list hides one that slips through)
             profiles::menu_list().into_iter().map(|p| (p.id.clone(), profiles::display(&p), p.id == active)).collect()
@@ -143,8 +143,8 @@ impl FinanceApp {
             .h(px(38.))
             .when(!rail, |b| b.w_full().justify_start())
             .child(brand);
-        // dev/screenshot aid: FINANCE_DESKTOP_ACCOUNT_MENU=1 opens it
-        let open = super::dev_aid("FINANCE_DESKTOP_ACCOUNT_MENU").is_some_and(|v| v == "1");
+        // dev/screenshot aid: ANSER_DESKTOP_ACCOUNT_MENU=1 opens it
+        let open = super::dev_aid("ANSER_DESKTOP_ACCOUNT_MENU").is_some_and(|v| v == "1");
         Popover::new("account-menu-pop")
             .anchor(Anchor::TopLeft)
             .default_open(open)
@@ -175,7 +175,7 @@ impl FinanceApp {
                 }
                 // the demo: what it is, and the way out (no sign-out: nobody signed in)
                 if super::demo::active() {
-                    return col.child(sep()).child(caption(finance_core::demo::NOTE.into()))
+                    return col.child(sep()).child(caption(anser_core::demo::NOTE.into()))
                         .child(row("demo-real", 0, "Set up for real…".into(), Some(IconName::Plus), false, Rc::new(|_, _| super::demo::leave(true))))
                         .child(row("demo-leave", 0, "Leave the demo".into(), Some(IconName::Close), false, Rc::new(|_, _| super::demo::leave(false))));
                 }
@@ -185,7 +185,7 @@ impl FinanceApp {
                         col = col.child(sep()).child(caption("Accounts on this computer".into()));
                         for (i, (id, label, on)) in accounts.iter().cloned().enumerate() {
                             col = col.child(row("acct-switch", i, label, None, on, Rc::new(move |_, _| {
-                                if !on && finance_core::profiles::set_active(&id).is_ok() {
+                                if !on && anser_core::profiles::set_active(&id).is_ok() {
                                     relaunch();
                                 }
                             })));
@@ -224,7 +224,7 @@ impl FinanceApp {
         }
         #[cfg(not(target_family = "wasm"))]
         {
-            let url = finance_core::cache::server_url();
+            let url = anser_core::cache::server_url();
             let input = cx.new(|cx| InputState::new(window, cx).placeholder("https://your-server.tail1234.ts.net").default_value(url));
             let note: Entity<Option<String>> = cx.new(|_| None);
             window.open_dialog(cx, move |dialog, _, cx| {
@@ -239,7 +239,7 @@ impl FinanceApp {
                         .children(err.map(|e| div().text_size(px(12.)).text_color(crate::fmt::money_out()).child(e)))
                         .child(Button::new("acct-add-go").small().primary().label("Add and sign in").on_click(move |_, _, cx| {
                             let url = input.read(cx).value().trim().to_string();
-                            match finance_core::profiles::add(&url, "").and_then(|p| finance_core::profiles::set_active(&p.id).map(|()| p)) {
+                            match anser_core::profiles::add(&url, "").and_then(|p| anser_core::profiles::set_active(&p.id).map(|()| p)) {
                                 Ok(p) => relaunch_env(false, Some(&p.id)),
                                 Err(e) => note.update(cx, |n, cx| {
                                     *n = Some(format!("{e:#}"));
@@ -270,7 +270,7 @@ impl FinanceApp {
             "This computer forgets its device token for the account and its local copy of the data. The server keeps everything."
         };
         #[cfg(not(target_family = "wasm"))]
-        let title = format!("Sign out of {}?", finance_core::profiles::display(&finance_core::profiles::active()));
+        let title = format!("Sign out of {}?", anser_core::profiles::display(&anser_core::profiles::active()));
         #[cfg(target_family = "wasm")]
         let title = "Sign out?".to_string();
         let (title, body, action) = if for_good {
@@ -291,19 +291,19 @@ impl FinanceApp {
     fn sign_out_now(&mut self, for_good: bool, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(not(target_family = "wasm"))]
         {
-            let p = finance_core::profiles::active();
-            let server = finance_core::cache::server_url();
-            let task = cx.background_spawn(async move { finance_core::auth::logout(&server, !for_good) });
+            let p = anser_core::profiles::active();
+            let server = anser_core::cache::server_url();
+            let task = cx.background_spawn(async move { anser_core::auth::logout(&server, !for_good) });
             cx.spawn_in(window, async move |this, cx| {
                 let r = task.await;
                 let _ = this.update_in(cx, |_, window, cx| {
                     // this computer lets go of the account
                     let leave: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(move |_, _| {
-                        let _ = finance_core::auth::forget_key(&p.token_key);
-                        if finance_core::profiles::list().len() > 1 {
-                            let _ = finance_core::profiles::remove(&p.id);
+                        let _ = anser_core::auth::forget_key(&p.token_key);
+                        if anser_core::profiles::list().len() > 1 {
+                            let _ = anser_core::profiles::remove(&p.id);
                         } else {
-                            let _ = std::fs::remove_dir_all(finance_core::profiles::dir_of(&p.id));
+                            let _ = std::fs::remove_dir_all(anser_core::profiles::dir_of(&p.id));
                         }
                         relaunch();
                     });
@@ -323,18 +323,18 @@ impl FinanceApp {
         {
             let mut body = serde_json::json!({});
             if !for_good {
-                if let Some(k) = finance_core::signin::ensure_resume_key() {
+                if let Some(k) = anser_core::signin::ensure_resume_key() {
                     body["resume_key"] = k.into();
                 }
             }
-            let fut = finance_core::client::send(finance_core::client::Request::new("POST", "/api/logout").json(&body));
+            let fut = anser_core::client::send(anser_core::client::Request::new("POST", "/api/logout").json(&body));
             cx.spawn_in(window, async move |this, cx| {
                 let r = fut.await;
                 let _ = this.update_in(cx, |_, window, cx| {
                     // the session is over: the page again, on the sign-in screen
                     let leave: Rc<dyn Fn(&mut Window, &mut App)> = Rc::new(|_, _| {
-                        finance_core::signin::user_action();
-                        let _ = finance_core::sync::pull();
+                        anser_core::signin::user_action();
+                        let _ = anser_core::sync::pull();
                     });
                     match crate::pages::sources::json_of(r) {
                         Ok(v) => match v["reconnect_code"].as_str().filter(|c| !c.is_empty()) {
@@ -356,7 +356,7 @@ impl FinanceApp {
 /// The code to jump back in, with Copy. Only Done closes it, then `done`
 /// (the sign-out finishes): the code is never gone before it was seen.
 fn show_code(code: String, done: Rc<dyn Fn(&mut Window, &mut App)>, window: &mut Window, cx: &mut App) {
-    let shown = finance_core::signin::format_code(&code);
+    let shown = anser_core::signin::format_code(&code);
     let here = if cfg!(target_family = "wasm") { "this browser" } else { "this computer" };
     let body = format!("To sign in again on {here}, enter it where a pairing code goes. It works only here, once, and doesn't expire. \
         Keep it somewhere safe (a password manager); anywhere else it is useless.");

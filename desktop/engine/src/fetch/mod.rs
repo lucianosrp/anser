@@ -129,8 +129,8 @@ pub(crate) fn istr(v: Option<&Value>, default: &str) -> String {
 /// tests that need personal data skip then.
 #[cfg(test)]
 pub(crate) fn parity_db() -> Option<Connection> {
-    let Some(dir) = std::env::var_os("FINANCE_PARITY_DIR") else {
-        eprintln!("FINANCE_PARITY_DIR unset, skipping");
+    let Some(dir) = std::env::var_os("ANSER_PARITY_DIR") else {
+        eprintln!("ANSER_PARITY_DIR unset, skipping");
         return None;
     };
     let path = std::path::Path::new(&dir).join("prod.db");

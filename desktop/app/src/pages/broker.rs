@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 
-use finance_core::{Bundle, Kind, Ledger, broker};
+use anser_core::{Bundle, Kind, Ledger, broker};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::{BarChart, LineChart}, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -226,7 +226,7 @@ fn overview(b: &Bundle, ledger: &Ledger, cx: &App) -> Div {
 
     // ---- recent trades: newest broker entries, FX conversions aside ----------
     let mut fx_hidden = 0usize;
-    let mut trades: Vec<&finance_core::Entry> = Vec::with_capacity(RECENT);
+    let mut trades: Vec<&anser_core::Entry> = Vec::with_capacity(RECENT);
     for e in ledger.entries.iter().filter(|e| e.kind == Kind::Broker) {
         // "Buy 459.99 USD.HKD @ 7.85 HKD": a currency conversion, not a trade
         let symbol = e.description.split_whitespace().nth(2).unwrap_or("");
@@ -470,7 +470,7 @@ struct Buy {
 /// each column is one trading day -- wick, body, and a dot where you bought,
 /// plus a dashed line at your average cost. Window: from about two months
 /// before the first buy (at most ~6 months of days).
-fn price_candles(all: &[finance_core::Bar], buys: &[Buy], avg: f64, ccy: &str, cx: &App) -> Div {
+fn price_candles(all: &[anser_core::Bar], buys: &[Buy], avg: f64, ccy: &str, cx: &App) -> Div {
     const H: f32 = 260.;
     const GUTTER: f32 = 56.;
     const MAX_DAYS: usize = 130;

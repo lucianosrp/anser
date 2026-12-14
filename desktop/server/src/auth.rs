@@ -1,12 +1,12 @@
 //! Who may talk to this server: users, paired devices, one-time pairing
-//! codes. Kept in `server.db`, a separate SQLite file next to finance.db:
-//! never replicated (`/api/db.sqlite` is finance.db only), never served, not
+//! codes. Kept in `server.db`, a separate SQLite file next to anser.db:
+//! never replicated (`/api/db.sqlite` is anser.db only), never served, not
 //! in `anser-server backup`'s output.
 //!
 //! * users (id, name, role, home, created): the owner's tree is user 1,
-//!   admin, home = FINANCE_HOME, made in place on the first start
-//!   ([`bootstrap`]); every other user's home is `$FINANCE_HOME/users/<id>`
-//!   (homes.rs makes it with the account; finance_engine::tenant resolves
+//!   admin, home = ANSER_HOME, made in place on the first start
+//!   ([`bootstrap`]); every other user's home is `$ANSER_HOME/users/<id>`
+//!   (homes.rs makes it with the account; anser_engine::tenant resolves
 //!   it). Ids are never reused (meta `last_uid`), so a removed user's kept
 //!   tree never passes to someone new.
 //! * devices (id, user_id, name, token_hash, scopes, created, last_seen): a
@@ -26,18 +26,18 @@
 //!   one-time code, valid 24 hours, that lets someone create an account
 //!   ([`signup`]).
 //!
-//! Accounts ([`signup`]): on a fresh install (no finance.db at the first
+//! Accounts ([`signup`]): on a fresh install (no anser.db at the first
 //! start) there are no users until the first account is made, from the app
 //! or by `anser-server pair`; that one becomes user 1, admin, home =
-//! FINANCE_HOME. After that a new account needs an invite, unless
-//! FINANCE_ALLOW_SIGNUP opens self-signup (or an admin runs `anser-server
+//! ANSER_HOME. After that a new account needs an invite, unless
+//! ANSER_ALLOW_SIGNUP opens self-signup (or an admin runs `anser-server
 //! user add`). Every account gets its own tree, so every account sees only
 //! its own data; an account made before per-user trees gets one at the
 //! next start. With more than one tree the server is a household one and
 //! the gate wants a device for reads too ([`effective_mode`]).
 //!
-//! [`Mode`] (FINANCE_AUTH=off|writes|all): an install that already had a
-//! finance.db when server.db was first made defaults to `writes` (every
+//! [`Mode`] (ANSER_AUTH=off|writes|all): an install that already had a
+//! anser.db when server.db was first made defaults to `writes` (every
 //! non-GET needs a token; reads keep working, so nothing breaks on deploy),
 //! a new install to `all`. The default is stored in server.db; the env
 //! variable overrides it, the admin action rewrites it.
@@ -49,8 +49,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use finance_engine::tenant::{self, Tenant};
-use finance_engine::{config, db, profile, secrets};
+use anser_engine::tenant::{self, Tenant};
+use anser_engine::{config, db, profile, secrets};
 
 pub const CODE_TTL_MS: i64 = 10 * 60 * 1000;
 /// No 0/O, 1/I/L: read off a terminal or a phone screen without doubt.
@@ -287,20 +287,20 @@ pub fn set_setting(key: &str, value: Option<&str>) -> Result<()> {
 pub struct Bootstrap {
     /// server.db was created now
     pub created: bool,
-    /// the copy of finance.db made before anything changed
+    /// the copy of anser.db made before anything changed
     pub backup: Option<PathBuf>,
     pub default_mode: Option<Mode>,
     pub profile_seeded: bool,
-    /// finance.db gained the categories table (Phase 3) now
+    /// anser.db gained the categories table (Phase 3) now
     pub categories_migrated: bool,
     /// accounts that got their data tree now (made before Phase 5)
     pub homes_made: Vec<i64>,
 }
 
 /// First start (and every start after, idempotently): the owner's tree
-/// becomes user 1, admin, in place. Before anything touches finance.db, a
+/// becomes user 1, admin, in place. Before anything touches anser.db, a
 /// backup lands in data/backups/pre-auth/ (a directory the daily backup
-/// never prunes). Then finance.db gains the profile and user_settings
+/// never prunes). Then anser.db gains the profile and user_settings
 /// tables, and an existing tree gets the owner's profile.
 pub fn bootstrap() -> Result<Bootstrap> {
     Tenant::owner().enter(bootstrap_owner)
@@ -313,7 +313,7 @@ fn bootstrap_owner() -> Result<Bootstrap> {
     let existing = dbp.exists();
     if fresh && existing {
         let dir = db::backup_dir().join("pre-auth");
-        out.backup = Some(db::backup_into(&dbp, &dir, 1000).context("backing up finance.db before the auth migration")?);
+        out.backup = Some(db::backup_into(&dbp, &dir, 1000).context("backing up anser.db before the auth migration")?);
     }
     let conn = open()?;
     if meta(&conn, "auth_default").is_none() {
@@ -333,15 +333,15 @@ fn bootstrap_owner() -> Result<Bootstrap> {
     profile::ensure(&fin)?;
     // Phase 3: the categories table and the managed rules (a backup first,
     // once, when an existing tree meets it)
-    if existing && !finance_engine::categories::has_table(&fin, "categories") && out.backup.is_none() {
+    if existing && !anser_engine::categories::has_table(&fin, "categories") && out.backup.is_none() {
         let dir = db::backup_dir().join("pre-categories");
-        out.backup = Some(db::backup_into(&dbp, &dir, 1000).context("backing up finance.db before the categories migration")?);
+        out.backup = Some(db::backup_into(&dbp, &dir, 1000).context("backing up anser.db before the categories migration")?);
     }
-    if finance_engine::categories::ensure(&fin)? {
+    if anser_engine::categories::ensure(&fin)? {
         out.categories_migrated = true;
     }
     // Phase 4: the investment accounts and instruments, empty when missing
-    finance_engine::invest_setup::ensure(&fin)?;
+    anser_engine::invest_setup::ensure(&fin)?;
     if existing && fresh {
         out.profile_seeded = profile::seed_owner(&fin)?;
     }
@@ -487,14 +487,14 @@ pub fn user_count() -> Result<i64> {
     Ok(open()?.query_row("SELECT COUNT(*) FROM users", [], |r| r.get(0))?)
 }
 
-/// FINANCE_ALLOW_SIGNUP (default off): anyone who reaches the server may
+/// ANSER_ALLOW_SIGNUP (default off): anyone who reaches the server may
 /// make an account without an invite.
 pub fn signup_open() -> bool {
-    config::env("FINANCE_ALLOW_SIGNUP").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+    config::env("ANSER_ALLOW_SIGNUP").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
 }
 
 /// How a new account can be made here: "first" (no users yet: the first
-/// account becomes the admin), "open" (FINANCE_ALLOW_SIGNUP), "invite".
+/// account becomes the admin), "open" (ANSER_ALLOW_SIGNUP), "invite".
 pub fn signup_mode() -> &'static str {
     if user_count().unwrap_or(1) == 0 {
         "first"
@@ -505,10 +505,10 @@ pub fn signup_mode() -> &'static str {
     }
 }
 
-/// The mode in force: FINANCE_AUTH, else the stored default (all when
+/// The mode in force: ANSER_AUTH, else the stored default (all when
 /// server.db can't say).
 pub fn mode() -> Mode {
-    if let Some(m) = std::env::var("FINANCE_AUTH").ok().as_deref().and_then(Mode::parse) {
+    if let Some(m) = std::env::var("ANSER_AUTH").ok().as_deref().and_then(Mode::parse) {
         return m;
     }
     open().ok().and_then(|c| meta(&c, "auth_default")).as_deref().and_then(Mode::parse).unwrap_or(Mode::All)
@@ -539,7 +539,7 @@ pub fn effective_mode() -> Mode {
 
 /// Is the mode pinned by the environment (then the admin switch can't move it)?
 pub fn mode_from_env() -> bool {
-    std::env::var("FINANCE_AUTH").ok().as_deref().and_then(Mode::parse).is_some()
+    std::env::var("ANSER_AUTH").ok().as_deref().and_then(Mode::parse).is_some()
 }
 
 /// The admin switch: store `m` as the default.
@@ -655,7 +655,7 @@ pub struct Signup {
 /// Why an account can't be made (beyond a bad invite, a [`CodeError`]).
 #[derive(Debug, PartialEq, Eq)]
 pub enum SignupError {
-    /// no invite and FINANCE_ALLOW_SIGNUP is off
+    /// no invite and ANSER_ALLOW_SIGNUP is off
     Closed,
     Invalid(&'static str),
 }
@@ -692,7 +692,7 @@ pub fn check_identity(name: &str, email: Option<&str>) -> Result<(String, Option
 
 /// Make an account and pair the device that asked. The first account on a
 /// server with no users becomes user 1, admin, owner of this tree. Any
-/// other needs `invite` (or FINANCE_ALLOW_SIGNUP) and gets a tree of its own,
+/// other needs `invite` (or ANSER_ALLOW_SIGNUP) and gets a tree of its own,
 /// users/<id> (homes.rs). One transaction: two racing first signups can't
 /// both become the admin, and a refused invite changes nothing.
 pub fn signup(name: &str, email: Option<&str>, invite: Option<&str>, device_name: &str) -> Result<Signup> {

@@ -1,11 +1,11 @@
 //! Spending's Home tab in mortgage mode: the Mortgage and Equity cards, the
 //! balance over time, each payment split into interest and principal, and
-//! the "what if I paid more" input. The maths is finance_core::mortgage;
+//! the "what if I paid more" input. The maths is anser_core::mortgage;
 //! nothing here moves unless the data or the typed amount does.
 
 use chrono::{Datelike, NaiveDate};
-use finance_core::home::{self, HomeSetup, LivingCosts, MORTGAGE};
-use finance_core::mortgage::{self, Params, Row};
+use anser_core::home::{self, HomeSetup, LivingCosts, MORTGAGE};
+use anser_core::mortgage::{self, Params, Row};
 use gpui_kit::component::{
     ActiveTheme as _, Sizable as _, h_flex,
     input::{Input, InputState},

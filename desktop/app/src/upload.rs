@@ -15,7 +15,7 @@
 //! ```text
 //! ```
 //!
-//! Parsing is local: finance-engine's own source detection and parsers, and
+//! Parsing is local: anser-engine's own source detection and parsers, and
 //! its real ingest run against a private in-memory copy of the replica, so
 //! "new" is exactly what ingest on the server would add. Nothing here writes
 //! to the replica.
@@ -25,9 +25,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use finance_core::upload::{self, Outcome};
-use finance_engine::preview::{self, ParsedFile};
-use finance_engine::sources::{BalanceMethod, Kind};
+use anser_core::upload::{self, Outcome};
+use anser_engine::preview::{self, ParsedFile};
+use anser_engine::sources::{BalanceMethod, Kind};
 use rusqlite::Connection;
 
 /// What a parsed file holds, and what ingest would make of it.
@@ -267,7 +267,7 @@ impl Queue {
 }
 
 /// "bank" / "card" / "crypto" / "fund units" for a source.
-pub fn kind_label(spec: &finance_engine::sources::SourceSpec) -> &'static str {
+pub fn kind_label(spec: &anser_engine::sources::SourceSpec) -> &'static str {
     match (spec.kind, spec.balance_method) {
         (Kind::Bank, BalanceMethod::None) => "card",
         (Kind::Bank, _) => "bank",
@@ -276,21 +276,21 @@ pub fn kind_label(spec: &finance_engine::sources::SourceSpec) -> &'static str {
     }
 }
 
-/// Dev aid: FINANCE_DESKTOP_UPLOAD_STEP_MS slows every stage down, so a
+/// Dev aid: ANSER_DESKTOP_UPLOAD_STEP_MS slows every stage down, so a
 /// screenshot can catch the page mid-flow.
 pub fn step_pause() {
-    if let Some(ms) = std::env::var("FINANCE_DESKTOP_UPLOAD_STEP_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+    if let Some(ms) = std::env::var("ANSER_DESKTOP_UPLOAD_STEP_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
         std::thread::sleep(Duration::from_millis(ms));
     }
 }
 
 /// A private in-memory copy of the replica: the plain file, or the
-/// encrypted one decrypted in memory (finance_core::replica).
+/// encrypted one decrypted in memory (anser_core::replica).
 fn replica_copy(replica: &Path) -> anyhow::Result<rusqlite::Connection> {
-    if finance_core::replica::stored_path(replica) == replica {
+    if anser_core::replica::stored_path(replica) == replica {
         return preview::replica_copy(replica);
     }
-    preview::replica_copy_from(&finance_core::replica::open_db(replica)?)
+    preview::replica_copy_from(&anser_core::replica::open_db(replica)?)
 }
 
 /// The batch's private copy of the replica, made by the first file that
@@ -475,22 +475,22 @@ mod tests {
         assert_eq!(range_label(&Some(("2025-03-03".into(), "2025-05-20".into()))).unwrap(), "3 Mar 2025 – 20 May 2025");
         assert_eq!(range_label(&Some(("2025-03-03".into(), "2025-03-03".into()))).unwrap(), "3 Mar 2025");
         assert_eq!(range_label(&None), None);
-        let spec = finance_engine::sources::spec("hsbc_card").unwrap();
+        let spec = anser_engine::sources::spec("hsbc_card").unwrap();
         assert_eq!(kind_label(&spec), "card");
-        assert_eq!(kind_label(&finance_engine::sources::spec("trezor").unwrap()), "crypto");
-        assert_eq!(kind_label(&finance_engine::sources::spec("hsbc").unwrap()), "bank");
+        assert_eq!(kind_label(&anser_engine::sources::spec("trezor").unwrap()), "crypto");
+        assert_eq!(kind_label(&anser_engine::sources::spec("hsbc").unwrap()), "bank");
     }
 
     /// End to end against a SCRATCH server (never your real one):
-    /// `FINANCE_UPLOAD_E2E_SERVER=http://127.0.0.1:PORT FINANCE_UPLOAD_E2E_REPLICA=path/finance.db
-    /// FINANCE_UPLOAD_E2E_FILES=dir cargo test -p finance-desktop e2e -- --ignored --nocapture`
+    /// `ANSER_UPLOAD_E2E_SERVER=http://127.0.0.1:PORT ANSER_UPLOAD_E2E_REPLICA=path/anser.db
+    /// ANSER_UPLOAD_E2E_FILES=dir cargo test -p anser-desktop e2e -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn e2e_scratch_server() {
-        let server = std::env::var("FINANCE_UPLOAD_E2E_SERVER").expect("FINANCE_UPLOAD_E2E_SERVER");
+        let server = std::env::var("ANSER_UPLOAD_E2E_SERVER").expect("ANSER_UPLOAD_E2E_SERVER");
         assert!(server.starts_with("http://127.0.0.1:"), "scratch servers on this machine only");
-        let replica = PathBuf::from(std::env::var("FINANCE_UPLOAD_E2E_REPLICA").expect("FINANCE_UPLOAD_E2E_REPLICA"));
-        let files = expand(&[PathBuf::from(std::env::var("FINANCE_UPLOAD_E2E_FILES").expect("FINANCE_UPLOAD_E2E_FILES"))]);
+        let replica = PathBuf::from(std::env::var("ANSER_UPLOAD_E2E_REPLICA").expect("ANSER_UPLOAD_E2E_REPLICA"));
+        let files = expand(&[PathBuf::from(std::env::var("ANSER_UPLOAD_E2E_FILES").expect("ANSER_UPLOAD_E2E_FILES"))]);
         let before = std::fs::read(&replica).unwrap();
         let scratch: Scratch = Mutex::new(None);
         let t0 = std::time::Instant::now();

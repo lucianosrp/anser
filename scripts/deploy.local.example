@@ -3,10 +3,10 @@
 
 # ssh destinations for your server, separated by spaces: the first that
 # answers wins (e.g. an ~/.ssh/config alias on the home LAN, then one over
-# Tailscale). A FINANCE_HOST in the environment overrides this.
-FINANCE_HOST="my-server my-server-tailnet"
+# Tailscale). A ANSER_HOST in the environment overrides this.
+ANSER_HOST="my-server my-server-tailnet"
 
 # Optional (defaults shown):
-# REMOTE_DIR='~/finance'   # the checkout on the server
+# REMOTE_DIR='~/anser'   # the checkout on the server
 # PORT=8787                # where anser-server listens (for the health check)
 # BRANCH=main              # the branch that ships

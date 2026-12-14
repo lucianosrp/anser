@@ -757,7 +757,7 @@ fn wave_intensity(i: f32, j: f32, t: f32) -> f32 {
 
 fn paint_field(bounds: Bounds<Pixels>, started: Instant, look: Field, primary: Hsla, dark: bool, window: &mut Window) {
     // screenshots (?still=1): fully faded in, frozen at one instant, so the frame settles
-    let still = crate::app::dev_aid("FINANCE_DESKTOP_STILL").is_some_and(|v| v == "1");
+    let still = crate::app::dev_aid("ANSER_DESKTOP_STILL").is_some_and(|v| v == "1");
     let ms = if still { 2000 + look.delay_ms } else { started.elapsed().as_millis() };
     let fade = (ms.saturating_sub(look.delay_ms) as f32 / FIELD_FADE_MS as f32).min(1.);
     if !still {

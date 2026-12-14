@@ -9,7 +9,7 @@
 //! or fails, we ask MagicDNS directly with a hand-rolled A query.
 //!
 //! * [`resolve`] -- host + port -> socket addresses, with that fallback
-//!   (`$FINANCE_MAGIC_DNS` stands a fake MagicDNS in for tests)
+//!   (`$ANSER_MAGIC_DNS` stands a fake MagicDNS in for tests)
 //! * [`Resolver`] -- the same, as a ureq resolver; [`agent`] builds a client
 //! * [`encode_query`] / [`decode_a`] -- the ~60 lines of DNS wire format
 
@@ -22,10 +22,10 @@ use anyhow::{bail, Context, Result};
 /// Tailscale's in-tunnel resolver.
 pub const MAGIC_DNS: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::new(100, 100, 100, 100)), 53);
 
-/// MagicDNS, or `$FINANCE_MAGIC_DNS` (`host:port`): a stand-in resolver for
+/// MagicDNS, or `$ANSER_MAGIC_DNS` (`host:port`): a stand-in resolver for
 /// testing the fallback without a tailnet.
 pub fn magic_dns() -> SocketAddr {
-    std::env::var("FINANCE_MAGIC_DNS").ok().and_then(|v| v.parse().ok()).unwrap_or(MAGIC_DNS)
+    std::env::var("ANSER_MAGIC_DNS").ok().and_then(|v| v.parse().ok()).unwrap_or(MAGIC_DNS)
 }
 const SYSTEM_TIMEOUT: Duration = Duration::from_secs(2);
 const MAGIC_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -269,12 +269,12 @@ mod tests {
         assert!(!is_tailnet_name("example.com"));
     }
 
-    /// Manual: `FINANCE_TAILNET_HOST=your-server.tailXXXX.ts.net cargo test -p
-    /// finance-core tailnet_live -- --ignored --nocapture`
+    /// Manual: `ANSER_TAILNET_HOST=your-server.tailXXXX.ts.net cargo test -p
+    /// anser-core tailnet_live -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn tailnet_live() {
-        let host = std::env::var("FINANCE_TAILNET_HOST").expect("set FINANCE_TAILNET_HOST");
+        let host = std::env::var("ANSER_TAILNET_HOST").expect("set ANSER_TAILNET_HOST");
         println!("system: {:?}", system_lookup(&host, 443, SYSTEM_TIMEOUT));
         println!("magic:  {:?}", query_a(MAGIC_DNS, &host, MAGIC_TIMEOUT));
         let r = resolve(&host, 443).unwrap();
@@ -300,10 +300,10 @@ mod tests {
                 let _ = sock.send_to(&r, from);
             }
         });
-        let got = resolve_via("finance-test-nowhere.tail0000.ts.net", 8787, addr).unwrap();
+        let got = resolve_via("anser-test-nowhere.tail0000.ts.net", 8787, addr).unwrap();
         assert_eq!(got, vec!["127.0.0.1:8787".parse::<SocketAddr>().unwrap()]);
         // not a tailnet name: never asks it
-        assert!(resolve_via("finance-test-nowhere.invalid", 80, addr).is_err());
+        assert!(resolve_via("anser-test-nowhere.invalid", 80, addr).is_err());
     }
 
     #[test]

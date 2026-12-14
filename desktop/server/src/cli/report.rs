@@ -5,8 +5,8 @@
 use anyhow::Result;
 use serde_json::Value;
 
-use finance_engine::db;
-use finance_engine::views::{api, sheet, Ctx};
+use anser_engine::db;
+use anser_engine::views::{api, sheet, Ctx};
 use crate::feed::FEED;
 
 use super::args::Args;
@@ -53,14 +53,14 @@ pub fn run(rest: &[String]) -> Result<()> {
     let nw = api::get_net_worth_now(&ctx, true)?;
     let rows = sheet::build_balance_sheet(&ctx, a.value("--from").as_deref(), a.value("--to").as_deref()).rows_json();
     let last = rows.as_array().and_then(|r| r.last()).cloned();
-    let base = finance_engine::views::fx::base_currency(&conn);
+    let base = anser_engine::views::fx::base_currency(&conn);
     let sym = symbol_of(&base);
     let hkd = |v: f64| money(&sym, v);
 
     let stale = nw.get("stale").and_then(Value::as_bool).unwrap_or(false);
     let as_of: String = nw.get("as_of").and_then(Value::as_str).unwrap_or("").chars().take(19).collect();
     println!("\nNet worth as of {as_of}{}", if stale { " (stale — using last snapshot)" } else { "" });
-    if base == finance_engine::config::SECONDARY_CURRENCY {
+    if base == anser_engine::config::SECONDARY_CURRENCY {
         println!("  {}", hkd(num(&nw, "total_hkd")));
     } else {
         println!("  {}   /   {}", hkd(num(&nw, "total_hkd")), money("€", num(&nw, "total_eur")));

@@ -3,7 +3,7 @@
 //! faint near zero), the value printed in each cell, and a hover readout.
 //!
 //! Hover needs no state, like linechart.rs: paint reads the mouse, and the
-//! wrapper repaints on every move. `FINANCE_DESKTOP_HEAT_HOVER=1,2` pins the
+//! wrapper repaints on every move. `ANSER_DESKTOP_HEAT_HOVER=1,2` pins the
 //! readout on a cell (dev and screenshots).
 
 use gpui_kit::component::ActiveTheme as _;
@@ -104,7 +104,7 @@ fn paint(h: &Heatmap, b: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &
     }
 
     // hover
-    let pinned = std::env::var("FINANCE_DESKTOP_HEAT_HOVER").ok().and_then(|v| {
+    let pinned = std::env::var("ANSER_DESKTOP_HEAT_HOVER").ok().and_then(|v| {
         let (a, c) = v.split_once(',')?;
         Some((a.trim().parse::<usize>().ok()?, c.trim().parse::<usize>().ok()?))
     });

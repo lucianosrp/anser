@@ -8,9 +8,9 @@
 #   scripts/deploy.sh --build          # force cargo build on the server (even if HEAD is tagged)
 #   scripts/deploy.sh --install-units  # same, and (re)install the systemd user units first
 #   scripts/deploy.sh --restart        # restart only (e.g. after rotating a token in .env)
-#   FINANCE_HOST=my-server scripts/deploy.sh   # one-off target, overrides deploy.local
+#   ANSER_HOST=my-server scripts/deploy.sh   # one-off target, overrides deploy.local
 #
-# Where: FINANCE_HOST, ssh destinations separated by spaces (the first that
+# Where: ANSER_HOST, ssh destinations separated by spaces (the first that
 # answers wins, e.g. a LAN alias then a Tailscale one). Unset, it comes from
 # scripts/deploy.local (gitignored; copy scripts/deploy.local.example), which
 # may also set REMOTE_DIR, PORT and BRANCH.
@@ -26,12 +26,12 @@
 # 20+ min compiling. --build keeps today's cargo path. KEEP_TARGET=1 skips
 # the cargo clean after a build (small disks can't spare target/ otherwise).
 #
-# FINANCE_RELEASE_BASE (testing): download SHA256SUMS and the version-less
+# ANSER_RELEASE_BASE (testing): download SHA256SUMS and the version-less
 # tarballs from this URL instead of GitHub; the server must be able to fetch it.
 set -euo pipefail
 
 BRANCH=main
-REMOTE_DIR='~/finance'
+REMOTE_DIR='~/anser'
 PORT=8787
 GITHUB_RELEASES='https://github.com/lucianosrp/anser/releases/download'
 install_units=0
@@ -64,19 +64,19 @@ fi
 
 cd "$(dirname "$0")/.."
 
-# the environment's FINANCE_HOST wins over deploy.local's
-env_host=${FINANCE_HOST:-}
+# the environment's ANSER_HOST wins over deploy.local's
+env_host=${ANSER_HOST:-}
 if [[ -f scripts/deploy.local ]]; then source scripts/deploy.local; fi
-if [[ -n "$env_host" ]]; then FINANCE_HOST=$env_host; fi
+if [[ -n "$env_host" ]]; then ANSER_HOST=$env_host; fi
 
 # the first candidate that answers over ssh (a lone one is used as is)
 pick_host() {
   local hosts
-  read -ra hosts <<< "${FINANCE_HOST:-}"
+  read -ra hosts <<< "${ANSER_HOST:-}"
   if [[ ${#hosts[@]} -eq 0 ]]; then
     cat >&2 <<'EOF'
-no deploy target: set FINANCE_HOST to your server's ssh destination(s), e.g.
-  FINANCE_HOST=my-server scripts/deploy.sh
+no deploy target: set ANSER_HOST to your server's ssh destination(s), e.g.
+  ANSER_HOST=my-server scripts/deploy.sh
 or put it in scripts/deploy.local (gitignored):
   cp scripts/deploy.local.example scripts/deploy.local
 EOF
@@ -91,10 +91,20 @@ EOF
 HOST=$(pick_host)
 echo "==> server reachable as '$HOST'"
 
+# One-time move from before the rename: a server whose checkout is still at
+# ~/finance gets this deploy there as before, then, with the new binary in
+# place, the folder becomes ~/anser and the units are reinstalled for it.
+move_home=0
+if [[ "$REMOTE_DIR" == '~/anser' ]] && ssh "$HOST" 'test -d ~/finance && ! test -e ~/anser'; then
+  move_home=1
+  REMOTE_DIR='~/finance'
+  install_units=1
+fi
+
 release_url() {
   local file=$1
-  if [[ -n "${FINANCE_RELEASE_BASE:-}" ]]; then
-    printf '%s/%s\n' "${FINANCE_RELEASE_BASE%/}" "$file"
+  if [[ -n "${ANSER_RELEASE_BASE:-}" ]]; then
+    printf '%s/%s\n' "${ANSER_RELEASE_BASE%/}" "$file"
   else
     printf '%s/%s/%s\n' "$GITHUB_RELEASES" "$release_tag" "$file"
   fi
@@ -118,7 +128,7 @@ install_from_release() {
   web_url=$(release_url "$web_asset")
   sums_url=$(release_url SHA256SUMS)
   echo "==> installing $release_tag from the release ($arch linux)"
-  # stdin is the remote script; args are the URLs so a local FINANCE_RELEASE_BASE works
+  # stdin is the remote script; args are the URLs so a local ANSER_RELEASE_BASE works
   ssh -T "$HOST" bash -s -- "$rs_url" "$web_url" "$sums_url" "$rs_asset" "$web_asset" "$REMOTE_DIR" "$release_tag" <<'EOS'
 set -euo pipefail
 rs_url=$1
@@ -218,9 +228,9 @@ EOS
 }
 
 build_on_server() {
-  echo "==> building anser-server on the server (cargo build --release -p finance-server)"
+  echo "==> building anser-server on the server (cargo build --release -p anser-server)"
   # a login shell so ~/.cargo/env puts cargo on PATH
-  ssh "$HOST" "bash -lc 'cd $REMOTE_DIR/desktop && cargo build --release -p finance-server'"
+  ssh "$HOST" "bash -lc 'cd $REMOTE_DIR/desktop && cargo build --release -p anser-server'"
   # install atomically (the unit may be running the old one), then free the build dir
   ssh "$HOST" "mkdir -p ~/.local/bin && install -m 755 $REMOTE_DIR/desktop/target/release/anser-server ~/.local/bin/anser-server.new && mv -f ~/.local/bin/anser-server.new ~/.local/bin/anser-server"
   if [[ -z "${KEEP_TARGET:-}" ]]; then
@@ -276,6 +286,14 @@ if ssh "$HOST" "test -f ~/.config/systemd/user/finance-rs.service"; then
   install_units=1
 fi
 
+if [[ $move_home -eq 1 ]]; then
+  echo "==> moving ~/finance to ~/anser on the server (its name before Anser)"
+  timer_on=0
+  if ssh "$HOST" "systemctl --user is-active -q anser-backup.timer"; then timer_on=1; fi
+  ssh "$HOST" "systemctl --user stop anser-server anser-backup.timer 2>/dev/null || true; mv ~/finance ~/anser"
+  REMOTE_DIR='~/anser'
+fi
+
 if [[ $install_units -eq 1 ]]; then
   echo "==> installing the anser-server systemd user unit"
   ssh "$HOST" "mkdir -p ~/.config/systemd/user"
@@ -296,10 +314,13 @@ if [[ $install_units -eq 1 ]]; then
   ssh "$HOST" "systemctl --user daemon-reload \
     && if ! systemctl --user is-active -q anser-server; then pkill -f 'bin/[a]nser-server serve' || true; fi \
     && systemctl --user enable -q anser-server.service"
+  if [[ $move_home -eq 1 && $timer_on -eq 1 ]]; then
+    ssh "$HOST" "systemctl --user start anser-backup.timer"
+  fi
 fi
 
 echo "==> backing up the db before restart"
-ssh "$HOST" "cd $REMOTE_DIR && FINANCE_HOME=\$PWD ~/.local/bin/anser-server backup"
+ssh "$HOST" "cd $REMOTE_DIR && ANSER_HOME=\$PWD ~/.local/bin/anser-server backup"
 
 echo "==> restarting anser-server"
 ssh "$HOST" "systemctl --user restart anser-server"

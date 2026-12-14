@@ -14,14 +14,14 @@
 //!   server, and the file is read again as a known source
 //! * files from the Downloads banner's *Review* wait, parsed, for *Upload*
 //! * *Paste a message*: an HSBC FlexInvest text, wrapped as an SMS-backup
-//!   file (`finance_core::paste`) and queued like any dropped file; shown
+//!   file (`anser_core::paste`) and queued like any dropped file; shown
 //!   only to a user with an HSBC source (`Capabilities::paste_sms`)
 //!
 //! The drop zone names only the formats of the user's own sources
 //! (`Capabilities::upload_hint`), from the capabilities of the last load.
 //!
-//! Dev aid: `FINANCE_DESKTOP_UPLOAD=path1:path2` enqueues files at start
-//! (with `FINANCE_DESKTOP_PAGE=upload`), `FINANCE_DESKTOP_UPLOAD_STEP_MS`
+//! Dev aid: `ANSER_DESKTOP_UPLOAD=path1:path2` enqueues files at start
+//! (with `ANSER_DESKTOP_PAGE=upload`), `ANSER_DESKTOP_UPLOAD_STEP_MS`
 //! slows each stage down for a mid-flow screenshot.
 
 use std::collections::HashMap;
@@ -29,9 +29,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use finance_core::cache;
-use finance_core::capabilities::Capabilities;
-use finance_core::upload::Ingested;
+use anser_core::cache;
+use anser_core::capabilities::Capabilities;
+use anser_core::upload::Ingested;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -55,7 +55,7 @@ pub struct Uploader {
     queue: Queue,
     /// the open column mapper's subscription
     mapper: Option<Subscription>,
-    /// dev aid FINANCE_DESKTOP_MAP: open the mapper on the first unknown file
+    /// dev aid ANSER_DESKTOP_MAP: open the mapper on the first unknown file
     auto_map: bool,
     /// each parsing drop's private replica copy, dropped once it has parsed
     scratch: HashMap<usize, Arc<Scratch>>,
@@ -94,7 +94,7 @@ impl Uploader {
         let paste = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8).placeholder("Paste the HSBC FlexInvest SMS here, or several"));
         let today = chrono::Local::now().format("%Y-%m-%d").to_string();
         let paste_date = cx.new(|cx| InputState::new(window, cx).placeholder("YYYY-MM-DD").default_value(today));
-        let mut this = Uploader { queue: Queue::default(), mapper: None, auto_map: std::env::var_os("FINANCE_DESKTOP_MAP").is_some(), scratch: HashMap::new(), history: vec![], history_stamp: None, note: None, paste, paste_date, caps: Capabilities::default() };
+        let mut this = Uploader { queue: Queue::default(), mapper: None, auto_map: std::env::var_os("ANSER_DESKTOP_MAP").is_some(), scratch: HashMap::new(), history: vec![], history_stamp: None, note: None, paste, paste_date, caps: Capabilities::default() };
         this.refresh_history();
         // the server's own format definitions, so files they read preview here
         let server = cache::server_url();
@@ -102,7 +102,7 @@ impl Uploader {
             let _ = crate::formats::pull(&server);
         })
         .detach();
-        if let Some(v) = std::env::var_os("FINANCE_DESKTOP_UPLOAD") {
+        if let Some(v) = std::env::var_os("ANSER_DESKTOP_UPLOAD") {
             this.add(std::env::split_paths(&v).collect(), cx);
         }
         this
@@ -120,10 +120,10 @@ impl Uploader {
     /// The replica's ingest history, re-read whenever a sync replaced it.
     fn refresh_history(&mut self) {
         let db = cache::db_path();
-        let stamp = std::fs::metadata(finance_core::replica::stored_path(&db)).and_then(|m| m.modified()).ok();
+        let stamp = std::fs::metadata(anser_core::replica::stored_path(&db)).and_then(|m| m.modified()).ok();
         if stamp != self.history_stamp || self.history_stamp.is_none() {
             self.history_stamp = stamp;
-            self.history = finance_core::upload::replica_history(&db, HISTORY);
+            self.history = anser_core::upload::replica_history(&db, HISTORY);
         }
     }
 
@@ -275,7 +275,7 @@ impl Uploader {
     /// backup file in a scratch folder, queued like a dropped file.
     fn add_pasted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.paste.read(cx).value().to_string();
-        let msgs = finance_core::paste::confirmations_in(&text);
+        let msgs = anser_core::paste::confirmations_in(&text);
         if msgs.is_empty() {
             self.note = Some("No HSBC FlexInvest confirmation found in that text.".into());
             cx.notify();
@@ -287,8 +287,8 @@ impl Uploader {
             return;
         };
         let dir = std::env::temp_dir().join("anser-paste");
-        let path = dir.join(finance_core::paste::file_name());
-        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, finance_core::paste::sms_xml(&msgs, date))) {
+        let path = dir.join(anser_core::paste::file_name());
+        if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, anser_core::paste::sms_xml(&msgs, date))) {
             self.note = Some(format!("Couldn't prepare the message for upload ({e})."));
             cx.notify();
             return;
@@ -465,7 +465,7 @@ fn lines(row: &FileRow, cx: &App) -> (String, Option<(String, Hsla)>) {
         Stage::Uploading(_) => Some(("sending to the server…".into(), muted)),
         Stage::Unsupported(why) | Stage::Unmatched(why) => Some((why.clone(), t.warning)),
         Stage::Error(e) => Some((e.clone(), fmt::money_out())),
-        Stage::Done(_, Sent::Saved(name)) if *name == finance_core::upload::upload_name(&row.name) => {
+        Stage::Done(_, Sent::Saved(name)) if *name == anser_core::upload::upload_name(&row.name) => {
             Some(("saved on the server; the sync brings its rows here".into(), fmt::money_in()))
         }
         Stage::Done(_, Sent::Saved(name)) => Some((format!("saved on the server as {name}"), fmt::money_in())),
@@ -631,7 +631,7 @@ fn history_card(history: &[Ingested], cx: &App) -> Div {
             Some(a) => format!("{} new", fmt::count(a as f64)),
             None => "—".into(),
         };
-        let label = finance_engine::sources::spec(&f.source).map(|s| s.label.to_string()).unwrap_or_else(|| f.source.clone());
+        let label = anser_engine::sources::spec(&f.source).map(|s| s.label.to_string()).unwrap_or_else(|| f.source.clone());
         h_flex()
             .gap(px(sp::M))
             .py(px(8.))

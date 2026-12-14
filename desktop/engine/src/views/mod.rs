@@ -10,7 +10,7 @@
 //! The network never appears here directly. Every network read
 //! (frankfurter FX, Yahoo closes, Binance tickers, exchange balances) goes
 //! through the [`feed::MarketFeed`] seam; the server plugs its fetchers in,
-//! and [`feed::Offline`] (forced under FINANCE_OFFLINE=1) makes every fetch
+//! and [`feed::Offline`] (forced under ANSER_OFFLINE=1) makes every fetch
 //! fail so the views take their cache fallback.
 //!
 //! The modules:
@@ -51,7 +51,7 @@ use serde_json::{Map, Value};
 pub use feed::{MarketFeed, Offline};
 
 /// Everything a view needs: the store, the market-data seam and the pinned
-/// clock (config::utc_today(), so FINANCE_TODAY freezes every view at once).
+/// clock (config::utc_today(), so ANSER_TODAY freezes every view at once).
 pub struct Ctx<'a> {
     pub conn: &'a Connection,
     pub feed: &'a dyn MarketFeed,
@@ -87,7 +87,7 @@ static OFFLINE: Offline = Offline;
 
 impl<'a> Ctx<'a> {
     /// A context on `conn` fetching through `feed`, except under
-    /// FINANCE_OFFLINE=1 where every fetch is the cache-only fallback.
+    /// ANSER_OFFLINE=1 where every fetch is the cache-only fallback.
     pub fn new(conn: &'a Connection, feed: &'a dyn MarketFeed) -> Self {
         let offline = crate::config::offline();
         let feed: &'a dyn MarketFeed = if offline { &OFFLINE } else { feed };

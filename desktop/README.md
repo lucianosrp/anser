@@ -1,12 +1,12 @@
 # anser
 
-A native, local-first client for the finance data, built in Rust with
+A native, local-first client for the Anser data, built in Rust with
 [GPUI](https://gpui.rs) and [gpui-kit](https://gpui-kit.com). It opens instantly
 from a local replica, works offline, and syncs from your server in the background.
 
 ```bash
 cd desktop
-cargo run -p finance-desktop --release
+cargo run -p anser-desktop --release
 ```
 
 The first build takes about 1–2 minutes (GPUI). Rebuilds take seconds.
@@ -42,12 +42,12 @@ by hand.
 ```
 anser-server on the server (source of truth: ingest, rules, syncs, valuation)
   ├─ GET /api/export.json   every view's computed numbers  (engine/src/export.rs)
-  └─ GET /api/db.sqlite     consistent snapshot of finance.db
+  └─ GET /api/db.sqlite     consistent snapshot of anser.db
         │  background sync: on launch when older than 15 min, every 30 min, Ctrl+R
         ▼
-~/.local/share/finance-desktop/profiles/<account>/{export.json, finance.db}   (atomic replace)
+~/.local/share/anser/profiles/<account>/{export.json, anser.db}   (atomic replace)
         ▼
-anser  ──  core/  (finance-core: cache, sync, ledger, search; UI-free)
+anser  ──  core/  (anser-core: cache, sync, ledger, search; UI-free)
                  └─  app/   (GPUI views)
 ```
 
@@ -55,12 +55,12 @@ anser  ──  core/  (finance-core: cache, sync, ledger, search; UI-free)
   trades, come from the SQLite snapshot. 6.4k entries load in about 12 ms.
 - **Anything that needs the valuation model** (net worth, investments, costs,
   spending trend) comes from the bundle. The client never recomputes it.
-- `finance-core` has no UI dependency. The sync contract is the seam: the
+- `anser-core` has no UI dependency. The sync contract is the seam: the
   client doesn't care what produces it.
 - The server (`engine/` + `server/`, binary `anser-server`) produces the
   contract and serves `127.0.0.1:8787` by default. See
   [server/README.md](server/README.md). The desktop app includes it:
-  `anser server <cmd>` runs the same CLI (`finance_server::cli`), and a
+  `anser server <cmd>` runs the same CLI (`anser_server::cli`), and a
   local install's server is the app's own binary as `anser server serve`.
   `anser-server` stays the small headless build for a server such as a Pi
   (no GUI libraries).
@@ -96,14 +96,14 @@ take about 0.2 ms.
 Combine them, e.g. `cat:dining 2026-09 >100`. Every term must hold, so
 repeated tokens of one kind still mean "and" (`cat:dining cat:coffee` is
 "Dining: coffee"), as they always did. The query is parsed by
-`finance_core::filter`, the filter model every page shares.
+`anser_core::filter`, the filter model every page shares.
 
 ## Filters
 
 The query is the filter. The filter bar under the search box shows each
 term as a chip and edits the query text, so typing and clicking can never
 disagree, and your own spelling and order survive an edit
-(`finance_core::filter::Filter` keeps the terms in order).
+(`anser_core::filter::Filter` keeps the terms in order).
 - **Chips.** One per term: *Category: Dining, Groceries*, *Not account: HSBC*,
   *Date: Last 3 months*, *Amount > 500*, *Money out*. × clears one, *Clear
   all* clears every filter but keeps the free text. Clicking a category,
@@ -118,7 +118,7 @@ disagree, and your own spelling and order survive an edit
   out* picks a direction.
 - **Saved filters.** *Saved* lists them for one-click recall. *Save this
   filter…* names the current one; the same dialog deletes. They live in
-  `filters.toml` next to `theme.toml` (`$FINANCE_DESKTOP_FILTERS` overrides):
+  `filters.toml` next to `theme.toml` (`$ANSER_DESKTOP_FILTERS` overrides):
 
   ```toml
   [[filter]]
@@ -134,7 +134,7 @@ disagree, and your own spelling and order survive an edit
 
 ### Deep dives
 
-A merchant or a category opens in a dialog (`finance_core::dive`; Esc closes).
+A merchant or a category opens in a dialog (`anser_core::dive`; Esc closes).
 - **Merchant**: spent (and refunds), visits per month and the median gap
   between them, the average and median ticket, the price trend (the median
   ticket over the last 6 months of visits against the 6 before, when each has
@@ -199,14 +199,14 @@ A merchant or a category opens in a dialog (`finance_core::dive`; Esc closes).
   *Biggest* for the merchant's, or anywhere else on a row for its detail. *Biggest* lists bank and card outflows that
   are spending: transfers, investments, card bills, FX, partner and deposit
   categories are skipped, and shared rows count your share only
-  (`finance_core::drill`).
+  (`anser_core::drill`).
   When some rows are in a home category (*Mark as* on a transaction), a
   **Home** tab appears next to *This month*: the cost of living (housing,
   groceries, other essentials) as last month and 12-month average with its
   share of income, a stacked 12-month chart, and the home bills with
   *missing* and *high* flags, all worked out from the ledger
-  (`finance_core::home`). `FINANCE_DESKTOP_SPEND_TAB=home` opens it.
-  **Settings › Home** (`FINANCE_DESKTOP_SETTINGS_TAB=home`) keeps the home
+  (`anser_core::home`). `ANSER_DESKTOP_SPEND_TAB=home` opens it.
+  **Settings › Home** (`ANSER_DESKTOP_SETTINGS_TAB=home`) keeps the home
   setup (rent or none, monthly rent, currency, the lease's dates, the landlord
   text, and one-off costs such as the deposit; the `home` user setting). With
   it, the Home tab adds a **Lease** card (days left, a renewal reminder from
@@ -216,15 +216,15 @@ A merchant or a category opens in a dialog (`finance_core::dive`; Esc closes).
   to Rent. A deposit's *returned on* date also closes it in *Owed to you*.
   In **mortgage** mode (loan amount, yearly rate, term, start, optional payment
   day, lender text, home value, overpayments and rate changes; the maths is
-  `finance_core::mortgage`) the Lease and Deposit cards give way to a
+  `anser_core::mortgage`) the Lease and Deposit cards give way to a
   **Mortgage** card (balance, payment, payoff, interest this year and to date,
   last paid against the schedule), an **Equity** card, the balance over time,
   each payment's interest and principal, and a "pay a little more" what-if.
-  `FINANCE_DESKTOP_HOME_DEMO=mortgage` (`?home_demo=mortgage`) swaps in a
+  `ANSER_DESKTOP_HOME_DEMO=mortgage` (`?home_demo=mortgage`) swaps in a
   made-up mortgage for screenshots.
   With a mortgage the Overview's net worth includes the home (as entered) and
   the loan's balance, with a **Home** tile; the projection leaves both out. The
-  demo server's `FINANCE_DEMO_HOME=mortgage` makes the demo household own, for
+  demo server's `ANSER_DEMO_HOME=mortgage` makes the demo household own, for
   screenshots.
 - **Transactions**: Enter or a double-click opens a side sheet with every
   field, plus the same merchant over time: the row count, the total, the
@@ -316,14 +316,14 @@ a note above the chart names it and marks the missing stretch. A transfer
 from that bank after its last statement is already in the investments but
 not yet out of the cash, so net worth counts it twice until the newer
 statement is uploaded. *12 months* and *All time* switch the range
-(`FINANCE_DESKTOP_COVERAGE=all`, web `?coverage=all`). The spans come from
+(`ANSER_DESKTOP_COVERAGE=all`, web `?coverage=all`). The spans come from
 the server's capabilities and the holes from the local ledger
-(`finance_core::coverage`).
+(`anser_core::coverage`).
 
 ## Budgets (Ctrl+3)
 
 Budgets, the cash-flow calendar and saved filters live on the server
-(`user_settings` in its finance.db, the bundle's `user_settings` section)
+(`user_settings` in its anser.db, the bundle's `user_settings` section)
 and are shared by every device and the web app; writes go to
 `PUT /api/settings/{budgets,calendar,filters}` (a paired device). The first
 time the desktop syncs from a server that keeps settings, it moves its
@@ -333,7 +333,7 @@ server has nothing for it yet) and renames each to `*.toml.migrated.bak`
 before.
 
 A monthly budget per spending category, for the running month
-(`finance_core::budget`).
+(`anser_core::budget`).
 - **Spending** uses the Spending page's definition (`drill::is_spending`) at
   your share of shared rows. Shared rent counts at your share.
 - **Each category** shows its spend against its budget, with a tick at the
@@ -359,7 +359,7 @@ A monthly budget per spending category, for the running month
 
 One calendar year, opening on the last complete year. The year switcher (or
 ← →) picks another, and the running year reads "to date"
-(`finance_core::review`). Income, spending, categories, net worth and
+(`anser_core::review`). Income, spending, categories, net worth and
 investing come from the bundle, the same numbers as the Spending page.
 Everything else comes from the ledger.
 - **Hero.** What came in, what went out, what was kept, the savings rate,
@@ -380,11 +380,11 @@ Everything else comes from the ledger.
   covers).
 
 Overview links to it. To check the numbers against the replica, run
-`cargo run -p finance-core --example review [-- 2025]`.
+`cargo run -p anser-core --example review [-- 2025]`.
 
 ## Travel (Ctrl+4)
 
-Trips are discovered, not tagged (`finance_core::travel`):
+Trips are discovered, not tagged (`anser_core::travel`):
 - **Placing purchases.** A card row names the merchant's country and, when it
   was charged in a foreign currency, the original amount
   (`MATSUZAKAYA NAGOYA JP JPY 780`). Only rows with that foreign amount place
@@ -413,7 +413,7 @@ The page shows a map, the last 12 months as tiles, a cost-per-trip chart, and
 a card per trip: dates, days, places, per-day cost and a category split. Click
 a card to see its route, its transport and its rows, and a row to open its
 detail. To check the detector against the local replica, run
-`cargo run -p finance-core --example trips -- -v` (`-r` prints the routes).
+`cargo run -p anser-core --example trips -- -v` (`-r` prints the routes).
 
 ### Travel map
 
@@ -430,8 +430,8 @@ service, so no third party learns where you travel.
   runs home → stops → home in date order, as curved arcs, dashed where a leg
   is inferred. Stops are dots sized by spend; hollow dots are stops placed
   only by neighbouring rows. Hover shows a stop's name, dates and spend.
-  `FINANCE_DESKTOP_MAP_HOVER=2` pins the readout on dot 2 for screenshots.
-- **Places** (`finance_core::travel::route`). A stop is a city that a receipt
+  `ANSER_DESKTOP_MAP_HOVER=2` pins the readout on dot 2 for screenshots.
+- **Places** (`anser_core::travel::route`). A stop is a city that a receipt
   names, looked up in the bundled gazetteer: "… BARI IT EUR 12.50",
   "PETIT FOUR LYON 3", "Aeroporto de Lisboa". A card row only matches cities in
   its own country, and a EUR row only European ones (or the trip's countries).
@@ -447,7 +447,7 @@ service, so no third party learns where you travel.
   same ±60-day window as trip detection).
 
 The open card lists the trip's **transport and stays**
-(`finance_core::travel::transport`, with tests):
+(`anser_core::travel::transport`, with tests):
 
 | Mode | Matches |
 |---|---|
@@ -468,7 +468,7 @@ and to home. Otherwise it is inferred from the distance: a flight above
 1000 km, and no mode for a short hop.
 
 **Data and licenses** (`core/assets/geo/`, about 200 KB, compiled into the
-binary; `cargo run -p finance-core --example geo_assets -- NE.geojson
+binary; `cargo run -p anser-core --example geo_assets -- NE.geojson
 cities15000.txt` rebuilds them):
 - `countries.bin` (44 KB): [Natural Earth](https://www.naturalearthdata.com)
   1:110m Admin 0 countries, outer rings at 0.01°. Public domain. See
@@ -483,7 +483,7 @@ cities15000.txt` rebuilds them):
 
 ## Subscriptions
 
-Every recurring charge, found rather than tagged (`finance_core::recurring`).
+Every recurring charge, found rather than tagged (`anser_core::recurring`).
 It's its own page in the Money group, not a Spending tab: Spending shows one
 month at a time, while an audit is about now and the year.
 - **A series** is one merchant key (`drill::merchant_key`, or the description
@@ -514,7 +514,7 @@ month at a time, while an audit is about now and the year.
   opens the detail sheet of its latest charge.
 
 Check the detector against the replica with
-`cargo run -p finance-core --example recurring` (`-- -v` lists every row).
+`cargo run -p anser-core --example recurring` (`-- -v` lists every row).
 
 ## Cash flow
 
@@ -536,7 +536,7 @@ account's export is assumed made (exports lag), not missed.
 - **Overview** gets a *Next 30 days* tile: out, in, and the next payment of
   HK$2,000 or more.
 
-`~/.config/finance-desktop/calendar.toml`:
+`~/.config/anser/calendar.toml`:
 
 ```toml
 low_balance = 50000          # flag days under this (base currency)
@@ -555,7 +555,7 @@ category = "Rent"            # optional
 
 A third tab on Broker, its own view (`app/src/pages/deep/`), with seven
 sections. Each opens with a one-line takeaway in plain words, then the
-detail. The maths lives in finance-core, with tests: `dca` (generic),
+detail. The maths lives in anser-core, with tests: `dca` (generic),
 `invest`, `fees`, `exposure`, `risk`, `rebalance`. Facts, not advice: the
 targets section is labelled "rebalancing math".
 
@@ -604,19 +604,19 @@ targets section is labelled "rebalancing math".
 The **Investments** page links each deep-dive section (see below).
 
 IBKR's trade `amount` already includes the commission, so the cost of a buy
-is `invest::buy_cost` (which `finance_core::broker` uses too), never amount
+is `invest::buy_cost` (which `anser_core::broker` uses too), never amount
 plus commission.
 
 To check the numbers against the replica, run
-`cargo run -p finance-core --example invest`.
+`cargo run -p anser-core --example invest`.
 
 ## Investments (Ctrl+6)
 
 Everything invested in one place: FlexInvest, IBKR, the coins and the
 Revolut pot. Each section opens with a one-line takeaway in plain words.
 Facts and what-ifs, never advice. The numbers come from
-`finance_core::portfolio` (holdings, accounts, returns, money in, income)
-and `finance_core::jkb` (the simulations), both with tests; the page
+`anser_core::portfolio` (holdings, accounts, returns, money in, income)
+and `anser_core::jkb` (the simulations), both with tests; the page
 (`app/src/pages/investments.rs` and `investments/`) computes them once per
 data load.
 
@@ -680,7 +680,7 @@ a segmented control that scrolls sideways, at touch height.
     result made in the best 5 days (broker) or weeks (BTC).
 - **Asset mix** (Allocation). Every holding classified as equity, bonds
   (T-bills/short-term, government, corporate, aggregate), cash, crypto or
-  commodity by `finance_core::exposure::class`: a static table by symbol
+  commodity by `anser_core::exposure::class`: a static table by symbol
   (common index ETFs: VWRA, VT, QQQ, EQQQ, CSPX, IWDA, URTH, SPY and more;
   IB01, SGOV, BIL as T-bills; IGLT, TLT as government; AGG, AGGU as
   aggregate; LQD as corporate; GLD, SGLN as gold; the widely held companies
@@ -696,7 +696,7 @@ a segmented control that scrolls sideways, at touch height.
   class's drift in points and HK$.
 - **Allocation and exposure**, and a card per Broker › Deep dive section.
 
-`~/.config/finance-desktop/invest.toml` (`$FINANCE_DESKTOP_INVEST` overrides)
+`~/.config/anser/invest.toml` (`$ANSER_DESKTOP_INVEST` overrides)
 keeps the assumptions; the steppers on the page write them:
 
 ```toml
@@ -713,12 +713,12 @@ bond = 20
 ```
 
 Check the numbers against the replica with
-`cargo run -p finance-core --example portfolio [-- 2026-10-03]`.
+`cargo run -p anser-core --example portfolio [-- 2026-10-03]`.
 
 ## Crypto › BTC DCA
 
 A second tab on Crypto shows how the BTC dollar-cost averaging is doing
-(`finance_core::dca`, the generic plan analysis, fed BTC's buys). Everything
+(`anser_core::dca`, the generic plan analysis, fed BTC's buys). Everything
 is in USD, using BTC's weekly candles (`BTC-1W`).
 - **Buys:** auto-invest, spot, fiat, converts, and the 2020–21 Revolut buys
   (their USD comes from the paid amount in the detail, at that month's FX).
@@ -734,10 +734,10 @@ is in USD, using BTC's weekly candles (`BTC-1W`).
 - **Scope:** the current plan (from the first recurring buy) or every BTC buy
   ever. The lump-sum comparison only makes sense within one plan.
 - **Hover:** the line charts (`linechart.rs`, painted on a canvas) show a
-  readout. `FINANCE_DESKTOP_HOVER=0.6` pins it for screenshots.
+  readout. `ANSER_DESKTOP_HOVER=0.6` pins it for screenshots.
 
 To check the numbers against the replica, run
-`cargo run -p finance-core --example dca`.
+`cargo run -p anser-core --example dca`.
 
 ## Privacy mode (Ctrl+H)
 
@@ -754,20 +754,20 @@ Saved as `privacy` in `theme.toml`.
 For a computer without full-disk encryption, Settings, Sync & storage, *This
 computer's copy*, *Encrypt this computer's copy* can seal the replica. It's off by default.
 
-- **On:** `finance.db` and `export.json` in the cache dir become
-  `finance.db.enc` and `export.json.enc`. They are sealed with
+- **On:** `anser.db` and `export.json` in the cache dir become
+  `anser.db.enc` and `export.json.enc`. They are sealed with
   XChaCha20-Poly1305 (a 32-byte data key, a fresh nonce per write, the file
   name as associated data). `invest.toml`, `targets.toml` and
   `downloads.toml` are sealed the same way. A sync writes an encrypted
   `.tmp` and renames it, so no plaintext touches the disk.
 - **Readers:** every reader decrypts into memory through
-  `finance_core::replica`: `Ledger::load` and `Extra::load` (SQLite
+  `anser_core::replica`: `Ledger::load` and `Extra::load` (SQLite
   deserialized into an in-memory connection), `Bundle::load`, the Doctor's
   replica check, the Upload page's hashes, history and dedupe copy, the
-  Downloads watcher and the core examples (`FINANCE_DESKTOP_PASSPHRASE`
+  Downloads watcher and the core examples (`ANSER_DESKTOP_PASSPHRASE`
   for a passphrase copy).
 - **The key:** a random key in the OS keyring, so nothing is asked at
-  start. With no keyring (or a scratch `FINANCE_DESKTOP_SERVER_FILE`), the
+  start. With no keyring (or a scratch `ANSER_DESKTOP_SERVER_FILE`), the
   key comes from a passphrase through Argon2id (64 MiB, 3 passes). The app
   asks for the passphrase on an unlock screen at start. `replica.json` in the
   cache dir holds only the mode, the salt and a check value, never the key.
@@ -784,7 +784,7 @@ computer's copy*, *Encrypt this computer's copy* can seal the replica. It's off 
 
 ## Backups (Settings)
 
-The server writes encrypted `.finance` archives (see
+The server writes encrypted `.anser` archives (see
 `desktop/server/README.md`, Archives). Everything here is optional.
 
 - **Generate backup key:** makes an age X25519 identity on this laptop. The
@@ -795,7 +795,7 @@ The server writes encrypted `.finance` archives (see
   identity where you choose. It's the only way to open those archives, so
   keep a copy off the laptop.
 - **Fetch latest backup:** downloads the newest nightly archive into
-  `~/Backups/finance/archives/`. Change the folder in the field; the choice
+  `~/Backups/anser/archives/`. Change the folder in the field; the choice
   is saved in `backups-dir` next to the server file.
 - **Export…:** the whole account under a passphrase, typed twice, with a
   strength hint. *Include the API keys* is off by default and warns when
@@ -891,7 +891,7 @@ render function runs up to 60 times a second. Two rules keep that cheap:
 
 - **Pages are sections.** A page returns `ui::Sections` (its blocks, top to
   bottom) instead of one column. The app draws them as a virtualized gpui
-  `list` (`FinanceApp::section_list`), so a frame lays out only the
+  `list` (`AnserApp::section_list`), so a frame lays out only the
   sections on screen. Scroll position resets on a page switch or a new load.
 - **Computation is memoized.** Sums, sorts and ledger scans go through
   `memo::get(tag, &inputs, || ...)`. There is one slot per call site, the
@@ -900,7 +900,7 @@ render function runs up to 60 times a second. Two rules keep that cheap:
   rows, commitments, flows), Subscriptions (flags, monthly totals), the
   Overview budget tile, Investments (`model`) and Travel (`atlas`) do this.
 
-`FINANCE_DESKTOP_RENDER_TIMING=1` prints each page's build time (mean and
+`ANSER_DESKTOP_RENDER_TIMING=1` prints each page's build time (mean and
 worst every 60 frames); `=all` prints every frame; `=spin` builds the page
 60 more times per frame, so an idle page is measured as if scrolling. The
 web app takes `?timing=1|all|spin` and prints to the console. Measured on
@@ -915,8 +915,8 @@ window never flashes empty. Most of what's left is GPU init.
 On hybrid laptops the app hides the NVIDIA Vulkan driver when an integrated
 GPU's Mesa driver (`vulkan-radeon` / `vulkan-intel`) is installed. Probing the
 dGPU cost about 120 ms and kept it awake while the app ran. To opt out, set
-`FINANCE_DESKTOP_GPU=any` or an explicit `VK_DRIVER_FILES`.
-`FINANCE_DESKTOP_TIMING=1` prints each startup milestone to stderr.
+`ANSER_DESKTOP_GPU=any` or an explicit `VK_DRIVER_FILES`.
+`ANSER_DESKTOP_TIMING=1` prints each startup milestone to stderr.
 
 ## Memory
 
@@ -951,7 +951,7 @@ and gives each file a row that moves through its stages:
 | Stage | What happens |
 |---|---|
 | queued | waiting for a free core |
-| parsing | read locally: finance-engine's own source detection and parsers (`engine/src/preview.rs`) |
+| parsing | read locally: anser-engine's own source detection and parsers (`engine/src/preview.rs`) |
 | parsed | the source (logo, bank / card / crypto / fund units), rows, date range, and **new vs known** |
 | unsupported / error | the reason: not .csv/.xlsx/.xls/.xml/.pdf, or the parser's error |
 | unknown format | a CSV or spreadsheet that no source or format definition reads: **Map columns…** (below) |
@@ -986,7 +986,7 @@ and gives each file a row that moves through its stages:
   reports no capabilities: everything shows.
 
 The client half of `/upload` (multipart, the 303 `Location` outcome, the
-tailnet-aware agent) is `finance_core::upload`, shared with `anser-server push`.
+tailnet-aware agent) is `anser_core::upload`, shared with `anser-server push`.
 
 ### Any bank: format definitions and Map columns…
 
@@ -1000,8 +1000,8 @@ date, amount (or money out and money in), description, balance, account and
 currency columns. The date pattern is detected and can be overridden, and
 you set the decimal separator, the sign convention and the kind. A live
 preview shows each row as it will be read, with unreadable rows in red.
-**Save as format** writes `~/.config/finance-desktop/formats/<id>.toml`
-(`$FINANCE_DESKTOP_FORMATS`), sends it to the server (`PUT /api/formats/{id}`)
+**Save as format** writes `~/.config/anser/formats/<id>.toml`
+(`$ANSER_DESKTOP_FORMATS`), sends it to the server (`PUT /api/formats/{id}`)
 and reads the file again as a known source. At start the app copies the
 server's definitions into its cache (`GET /api/formats`), so a definition
 made on another machine previews here too.
@@ -1017,8 +1017,8 @@ finds show in a banner at the bottom right: **Import all** runs the normal
 upload, **Review** opens Upload with the files parsed and waiting (*Upload N
 files*, or *Skip* a file), and **Dismiss** remembers those files and doesn't
 suggest them again. The setting, the folder, the window and the dismissed
-md5s are kept in `~/.config/finance-desktop/downloads.toml`
-(`$FINANCE_DESKTOP_DOWNLOADS_FILE`). Native only: the web app has no
+md5s are kept in `~/.config/anser/downloads.toml`
+(`$ANSER_DESKTOP_DOWNLOADS_FILE`). Native only: the web app has no
 filesystem.
 
 ## Settings (Ctrl+,)
@@ -1046,9 +1046,9 @@ command to run instead, never sudo. A development build (`-g<hash>`,
 `+g<hash>`, `-dirty`) is never offered anything; prereleases, drafts and
 `-rc` tags are skipped. Failures show only in this card. *Look for updates*
 turns the daily check off (`updates.json` in
-`~/.config/finance-desktop`); *Check now* always asks.
-Dev aids: `FINANCE_DESKTOP_UPDATE_DIR`, `FINANCE_DESKTOP_UPDATE_API` (another
-release URL), `FINANCE_DESKTOP_UPDATE_AS` (pretend version).
+`~/.config/anser`); *Check now* always asks.
+Dev aids: `ANSER_DESKTOP_UPDATE_DIR`, `ANSER_DESKTOP_UPDATE_API` (another
+release URL), `ANSER_DESKTOP_UPDATE_AS` (pretend version).
 
 Below them, the server account (`pages/account.rs`, the same in the web app):
 
@@ -1057,15 +1057,15 @@ Below them, the server account (`pages/account.rs`, the same in the web app):
   admin device; the code this device got when it signed out works in the
   same slots. The desktop keeps its token in the OS keyring (service
   `anser`, the server URL as the user), else in `tokens.json`
-  (0600) next to the server file; `$FINANCE_TOKEN` overrides both. With
-  `$FINANCE_DESKTOP_SERVER_FILE` set (dev, screenshots) the keyring is
+  (0600) next to the server file; `$ANSER_TOKEN` overrides both. With
+  `$ANSER_DESKTOP_SERVER_FILE` set (dev, screenshots) the keyring is
   skipped. The browser gets a session cookie instead. *Sign out…* and
   *Sign out for good…* are the avatar menu's (below). A paired non-admin
   has *Pair another device* (a code for another device of their own
   account, `POST /api/me/pair-code`).
 - **Admin** (admins only): *New pairing code*, *Invite someone* (a
   one-time code, valid 24 hours, for one new account with its own data),
-  *Lock reads* (switches the server to `FINANCE_AUTH=all`), *Import keys
+  *Lock reads* (switches the server to `ANSER_AUTH=all`), *Import keys
   from .env* (the owner's tree only).
 - **Users** (admins only): every account on the server (name, role,
   owner, you, email) with its devices (last seen, *Sign out* revokes one;
@@ -1094,7 +1094,7 @@ Below them, the server account (`pages/account.rs`, the same in the web app):
   platform's fees), the fund fees per symbol (TER; a single stock has none)
   and the benchmark the Investments page compares against. Changes are
   admin writes; the values follow on the next sync.
-- **Assistants** (`pages/assistants.rs`, tab *Assistants*, `FINANCE_DESKTOP_SETTINGS_TAB=assistants`): switches the
+- **Assistants** (`pages/assistants.rs`, tab *Assistants*, `ANSER_DESKTOP_SETTINGS_TAB=assistants`): switches the
   server's MCP on, lists and revokes its keys, and makes a new one: the key is
   shown once, with the ready-to-paste setup for Claude Code, Codex, Cursor,
   Claude Desktop or any client, a prompt to hand an agent, and a Test button
@@ -1106,9 +1106,9 @@ Below them, the server account (`pages/account.rs`, the same in the web app):
   is a stdio MCP server, the engine's tools over this device's copy of the
   active account (opened read-only, as fresh as the last sync; an encrypted
   copy unlocks from the keyring, a passphrase one from
-  `$FINANCE_DESKTOP_PASSPHRASE`); it opens no window and errors go to stderr
+  `$ANSER_DESKTOP_PASSPHRASE`); it opens no window and errors go to stderr
   with exit 1. Text and calls are
-  `finance_core::mcp_setup`; `FINANCE_DESKTOP_MCP=stub` (`stub-fresh` opens the
+  `anser_core::mcp_setup`; `ANSER_DESKTOP_MCP=stub` (`stub-fresh` opens the
   key panel) fills the tab with made-up keys for screenshots.
 
 Amounts show in the profile's base currency: its symbol (HK$, €, £, US$ ...)
@@ -1119,7 +1119,7 @@ follow the profile's currency and benchmark (`fmt::local`).
 
 How to get each source's data in. Generated from the catalog
 (`engine/src/catalog.rs` and the `[export]` table of a format definition);
-`FINANCE_BLESS_DOCS=1 cargo test -p finance-engine --test catalog_docs`
+`ANSER_BLESS_DOCS=1 cargo test -p anser-engine --test catalog_docs`
 rewrites it, and the test fails when it is out of date.
 
 <!-- sources-howto:begin -->
@@ -1280,7 +1280,7 @@ Official guide: <https://www.ibkrguides.com/clientportal/performanceandstatement
 
 ## Onboarding
 
-`pages/onboarding.rs` over `finance_core::onboarding` (the steps and their
+`pages/onboarding.rs` over `anser_core::onboarding` (the steps and their
 rules, UI-free). It opens by itself when the server has no data, no
 configured source and its profile's `onboarding_step` isn't `done`; also
 from Settings (*Run setup again*) and from the no-data page (*Set up a
@@ -1288,7 +1288,7 @@ server*).
 
 **It owns the window.** While it's open the app draws nothing else: no
 sidebar or rail, header, search, sync status, phone tab bar, Downloads
-banner, sheet or dialog (`FinanceApp::render` returns the wizard alone; a
+banner, sheet or dialog (`AnserApp::render` returns the wizard alone; a
 locked encrypted copy's unlock screen still comes first). On the plain
 background: the avatar (the "F" tile before a profile), one centred card
 (520 px at most, a fixed least height so cards don't jump), and a row of dots
@@ -1330,10 +1330,10 @@ and moves on; the app pulls when the wizard closes, since the browser's
 pull reloads the page), and *You're all set* with *Open the dashboard* (the
 desktop adds *Open it on your phone*, the web app's QR, when the server
 isn't loopback). Each step is saved in the profile, so it resumes where it
-was left. `FINANCE_DESKTOP_ONBOARDING=1` opens it at start (`=sign_in`,
+was left. `ANSER_DESKTOP_ONBOARDING=1` opens it at start (`=sign_in`,
 `=you`, `=home`, `=picture`, `=money`, `=api_sources` (a card per API
 source), ... on that step; dev, screenshots); in the browser
-`?onboarding=1`, `?onboarding=money` and so on. `FINANCE_DESKTOP_STILL=1`
+`?onboarding=1`, `?onboarding=money` and so on. `ANSER_DESKTOP_STILL=1`
 (`?still=1`) freezes the welcome card's dot cloth at one instant, fully shown,
 so a screenshot settles at once.
 
@@ -1352,7 +1352,7 @@ can't run in). *Do you have a pairing code?*
 - **No, create a new account**: name, email (optional), and an invite from
   an admin (Settings, Admin, *Invite someone*: one account, 24 hours). On a
   server with no users at all the first account needs no invite and becomes
-  the admin; `FINANCE_ALLOW_SIGNUP=1` on the server drops the invite for
+  the admin; `ANSER_ALLOW_SIGNUP=1` on the server drops the invite for
   everyone. Every account gets data of its own on the server (a household
   member never sees the owner's, nor the owner theirs), so a new account
   goes on through the wizard to set up its own: name, currency, sources.
@@ -1364,7 +1364,7 @@ away. Then the data is fetched once (the browser in the page, the desktop
 by a sync). A server that is already set up closes the wizard; a new one
 goes on to the name (filled with the account's).
 
-**The loop guard** (`finance_core::signin`). After a 401 the data is asked
+**The loop guard** (`anser_core::signin`). After a 401 the data is asked
 for again only once per user action (Sign in, Sync now, a retry): the
 start-up "stale cache" sync and the half-hourly one don't run, and the web
 app never navigates or reloads on a 401. (Before this, a 401 in the web app
@@ -1387,17 +1387,17 @@ dividends, a weekly BTC plan). The merchants, employer and landlord are
 invented; the prices are random walks from a fixed seed; nothing comes from
 anyone's data.
 
-- **Built where real data is built.** `finance_engine::demo` writes a
-  finance.db with the server's schema and the rows the parsers and fetchers
+- **Built where real data is built.** `anser_engine::demo` writes a
+  anser.db with the server's schema and the rows the parsers and fetchers
   would write, categorizes it, and makes the bundle with the server's own
   export code (cache-only feed, as a throwaway tenant: no secret, setting
   or fetch status of the machine is read). So every page computes from the
   same paths as real data. Deterministic for a given day; relative to it.
 - **Desktop: an account of its own.** A profile with id `_demo` and URL
-  `demo:` (`finance_core::demo`, `profiles::enter_demo`), its copy in
+  `demo:` (`anser_core::demo`, `profiles::enter_demo`), its copy in
   `profiles/_demo/`, built off the UI thread, then the app restarts on it
   like any switch. Nothing ever talks to `demo:`: `cache::server_url` says
-  `demo:` whatever `$FINANCE_SERVER` says, a page's call is answered on the
+  `demo:` whatever `$ANSER_SERVER` says, a page's call is answered on the
   machine (who is signed in, the profile; anything else, and every write,
   gets *Demo data, sign in to use your own.*), and sync, pairing, uploads,
   backups, the web app install and encrypting the copy refuse with the same
@@ -1408,7 +1408,7 @@ anyone's data.
   real setup. The avatar menu has *Set up for real…* and *Leave the demo*.
   Leaving deletes the demo profile and its copy and restarts on the account
   in use before; *Set up for real* (or an account with nothing to show)
-  restarts on the wizard (`FINANCE_DESKTOP_SETUP`, set for that one start).
+  restarts on the wizard (`ANSER_DESKTOP_SETUP`, set for that one start).
   An existing setup sees nothing new unless it picks *Just try it* (the
   avatar menu, under *Add an account…*).
 - **Browser**: `?demo=1`. The page loads `GET /api/demo/ledger.json` and
@@ -1428,7 +1428,7 @@ and last initials) on their colour (`chart-1`..`chart-5` from the theme, or
 `#rrggbb`; a name with none chosen gets a stable chart colour). Before any
 profile is known it is the "F" tile. The desktop keeps the picture in the
 replica dir (`avatar.png`, fetched by every sync), so it shows offline; the
-web app fetches it with the data. `finance_core::avatar` has the rules.
+web app fetches it with the data. `anser_core::avatar` has the rules.
 
 ## Accounts (the avatar menu)
 
@@ -1438,9 +1438,9 @@ then on the desktop every account on this computer with a tick on the one
 in use, *Add an account…*, *Sign out…* and *Sign out for good…*; in the
 browser the two sign-outs.
 
-- **An account is a server and a user** (`finance_core::profiles`,
-  `~/.config/finance-desktop/profiles.json`). Each has its own local copy
-  (`~/.local/share/finance-desktop/profiles/<id>/`: the replica, the
+- **An account is a server and a user** (`anser_core::profiles`,
+  `~/.config/anser/profiles.json`). Each has its own local copy
+  (`~/.local/share/anser/profiles/<id>/`: the replica, the
   avatar, `replica.json`; encrypted or not, its keyring key named after its
   folder), its own device token (the first account on a server keeps the
   URL as its key, so an existing pairing carries over; another on the same
@@ -1471,7 +1471,7 @@ browser the two sign-outs.
   *Done*. The code goes in the sign-in screen's code slots. It works only
   on this device, once, and doesn't expire: the server takes it only with
   the resume key this device sends with its sign-out and every sign-in
-  (`finance_core::signin`; the desktop keeps one per server next to its
+  (`anser_core::signin`; the desktop keeps one per server next to its
   tokens, `URL#resume`, the browser in localStorage). An admin's *Sign out*
   of that device (Settings, Admin, Users), removing the account, or five
   wrong codes from the device end it. After *Done* the desktop forgets the
@@ -1490,14 +1490,14 @@ browser the two sign-outs.
   keyring key moves with it) and makes `profiles.json` from the server
   file. The server file keeps the active account's URL on its first line.
 
-`FINANCE_DESKTOP_ACCOUNT_MENU=1` opens the menu at start (screenshots).
+`ANSER_DESKTOP_ACCOUNT_MENU=1` opens the menu at start (screenshots).
 
 ## What the server has (capabilities)
 
 The bundle carries a `capabilities` section (also `GET /api/capabilities`):
 every data source with its rows, first and last day and last sync, and the
 features they make possible (banks, spending, crypto, broker, fund_proxy,
-receivables, travel, cashflow). `finance_core::capabilities` reads it; a
+receivables, travel, cashflow). `anser_core::capabilities` reads it; a
 server too old to send it counts as having everything. Pages it has nothing
 for (Broker, Crypto, Investments, Travel, Banks, Cash flow) leave the
 sidebar, the palette, the phone tab bar and More; their Ctrl keys still
@@ -1509,12 +1509,12 @@ Investments costs rows and accounts show only what has a source.
 
 The last item of the App group, below Settings, and in the Ctrl+K palette. It
 checks everything around the app, and each failing or missing check is one
-click away from a fix. The verdicts are in `finance_core::doctor` (with
+click away from a fix. The verdicts are in `anser_core::doctor` (with
 tests), and the page is `app/src/pages/doctor.rs`. Every check runs on the
 background executor, so its row fills in as it lands. *Run again* reruns them
 all. Each row has a status: **ok**, **warn**, **not installed** or **fail**.
 
-Each run first takes stock of the machine (`finance_core::tools`, read-only,
+Each run first takes stock of the machine (`anser_core::tools`, read-only,
 nothing is run): VPNs and overlay networks (Tailscale, Twingate, NordVPN,
 Mullvad, ProtonVPN, WireGuard, OpenVPN, ZeroTier, NetBird, Cloudflare WARP)
 by their tools on `$PATH`, their interfaces in `/sys/class/net` and, on macOS,
@@ -1527,7 +1527,7 @@ machine.
 |---|---|---|---|
 | Server | always | `/healthz` and its round trip; what answers (`GET /api/version`, or the `Server` header on older builds); the bundle version against the app's; the last sync and the replica's age (warns past 2 h) | *Sync now*; when unreachable or not configured, a setup form (URL, *Save and test*) and *Start a local server* (the app's own binary as `anser server serve`, always available; it binds 127.0.0.1:8787, the app's default server, and the app owns it: the child's handle, never a process pattern, and it stops with SIGTERM when the app quits) |
 | Tailnet | Tailscale is installed, or the server is a `.ts.net` name | whether the system DNS gives the `.ts.net` name a tailnet address, or only the MagicDNS fallback works; Tailscale's state and the other VPNs found. When another VPN is up and the name doesn't resolve, the summary names it and why (NordVPN, Twingate, Mullvad, ProtonVPN, WARP each have their own wording, anything else a generic one) | shows `sudo resolvectl domain tailscale0 '~ts.net'` to copy (Linux), plus the VPN's own advice (WARP: Zero Trust Local Domain Fallback; Mullvad: split tunneling); on macOS, the VPN's split-tunnel setting in words |
-| Local replica | always | finance.db and export.json present and readable, sizes, `PRAGMA quick_check` on a read-only open, the bundle version | *Sync now* |
+| Local replica | always | anser.db and export.json present and readable, sizes, `PRAGMA quick_check` on a read-only open, the bundle version | *Sync now* |
 | Sources | always (the web app's Doctor shows it too) | the server's capabilities, from the last synced bundle: every source with data (rows, newest day, last sync), API sources set up but empty (one never set up has no line), and the server's version; an older server without capabilities is a warn | *Open Upload* when there is no data at all |
 | IBKR | its keys are set, it fetched before, or it has trades or positions (`unused_api_checks`) | from the server's `GET /api/sources`: token configured, last fetch (warns past 2 days) and its error, a Flex error code in plain words (1012 expired, 1015 invalid, ...), the positions snapshot's age, the latest trade, which Flex sections the last statement carried, and the pricing plan the commissions fit (Fixed, or Tiered-like) with what Tiered would save a year | expired or invalid token: how to generate one in Client Portal, then where to save it (Settings, Data sources, Edit on IBKR; the next fetch uses it, no restart). No Dividends or Withholding Tax rows: the steps to add them to the query's Cash Transactions |
 | Binance, OKX | their keys are set, or they fetched before | the same report: keys configured, last fetch, last error | which keys are missing, and where to set them (Settings, Data sources) |
@@ -1548,7 +1548,7 @@ button. The app never runs it.
 Installs go through `doctor::Installer` (`kind`, `unavailable`, `run` with a
 log callback). The page shows each install's log as it runs. The desktop
 integration is `DesktopInstaller`. The web app is `WebAppInstaller`:
-`finance_core::webapp::build_and_install` against the server URL, the
+`anser_core::webapp::build_and_install` against the server URL, the
 script's output streamed line by line (the row shows the last lines).
 
 In the web build itself the Doctor page is a stand-in
@@ -1565,26 +1565,26 @@ focus-scoped keybindings, dialogs outside the view tree).
 
 | File / variable | What |
 |---|---|
-| `~/.config/finance-desktop/server` | the active account's server URL, first line (e.g. the tailnet `https://…ts.net:8787`). Default `http://127.0.0.1:8787` |
-| `~/.config/finance-desktop/profiles.json` | the accounts on this computer (server, user, token key) and the one in use (see Accounts) |
-| `$FINANCE_SERVER` | overrides the file |
-| `$FINANCE_DESKTOP_SERVER_FILE` | a different server file, for reading and for Settings → Save (dev and screenshots) |
-| `~/.config/finance-desktop/theme.toml` | `mode = "system"` (a new config's default; a file without `mode` is dark), `"dark"` or `"light"`. `accent = "warm"` (the palette's own) or `"matugen"` (the desktop theme: Omarchy first, else matugen) or `"#7aa2f7"`. `matugen_file = "~/.local/state/quickshell/user/generated/colors.json"`, `omarchy_file = ""` (auto), `desktop_theme = "auto"` (or `"omarchy"`, `"matugen"`) |
-| `$FINANCE_DESKTOP_DATA` | cache directory (default `~/.local/share/finance-desktop`); each account's copy in `profiles/<id>/` under it |
-| `~/.config/finance-desktop/tokens.json` | this machine's device token per account (the URL, or `URL#id` for a second account on a server; 0600), when the OS keyring isn't available |
-| `$FINANCE_TOKEN` | a device token that wins over the keyring and the file (CI, e2e) |
-| `~/.config/finance-desktop/budgets.toml` | `[monthly]` budgets per category (`Dining = 2200`), written by the Budgets page. Only for a server without `user_settings`: otherwise moved up once (see Budgets) |
-| `$FINANCE_DESKTOP_BUDGETS` | a different budgets file (dev and screenshots) |
-| `~/.config/finance-desktop/calendar.toml` | Cash flow: threshold, accounts, your entries (see Cash flow) |
-| `$FINANCE_DESKTOP_CALENDAR` | a different calendar file (dev and screenshots) |
-| `~/.config/finance-desktop/filters.toml` | saved filters (`[[filter]]` with `name` and `query`), written by the filter bar |
-| `$FINANCE_DESKTOP_FILTERS` | a different saved-filters file (dev and screenshots) |
-| `~/.config/finance-desktop/targets.toml` | Broker › Deep dive › Targets: `contribution = 10000` and `[weights]` per symbol (normalized to 100%), written by the page |
-| `$FINANCE_DESKTOP_TARGETS` | a different targets file (dev and screenshots) |
-| `~/.config/finance-desktop/invest.toml` | Investments: assumed return, emergency buffer, monthly plan per account, target asset mix, include bank cash (see Investments) |
-| `$FINANCE_DESKTOP_INVEST` | a different invest file (dev and screenshots) |
-| `~/.config/finance-desktop/formats/*.toml` | format definitions for the Upload page (see docs/formats.md); `$FINANCE_DESKTOP_FORMATS` for another folder |
-| `~/.config/finance-desktop/downloads.toml` | Downloads watcher: `enabled`, `dir`, `days`, `dismissed`; `$FINANCE_DESKTOP_DOWNLOADS_FILE` for another file |
+| `~/.config/anser/server` | the active account's server URL, first line (e.g. the tailnet `https://…ts.net:8787`). Default `http://127.0.0.1:8787` |
+| `~/.config/anser/profiles.json` | the accounts on this computer (server, user, token key) and the one in use (see Accounts) |
+| `$ANSER_SERVER` | overrides the file |
+| `$ANSER_DESKTOP_SERVER_FILE` | a different server file, for reading and for Settings → Save (dev and screenshots) |
+| `~/.config/anser/theme.toml` | `mode = "system"` (a new config's default; a file without `mode` is dark), `"dark"` or `"light"`. `accent = "warm"` (the palette's own) or `"matugen"` (the desktop theme: Omarchy first, else matugen) or `"#7aa2f7"`. `matugen_file = "~/.local/state/quickshell/user/generated/colors.json"`, `omarchy_file = ""` (auto), `desktop_theme = "auto"` (or `"omarchy"`, `"matugen"`) |
+| `$ANSER_DESKTOP_DATA` | cache directory (default `~/.local/share/anser`); each account's copy in `profiles/<id>/` under it |
+| `~/.config/anser/tokens.json` | this machine's device token per account (the URL, or `URL#id` for a second account on a server; 0600), when the OS keyring isn't available |
+| `$ANSER_TOKEN` | a device token that wins over the keyring and the file (CI, e2e) |
+| `~/.config/anser/budgets.toml` | `[monthly]` budgets per category (`Dining = 2200`), written by the Budgets page. Only for a server without `user_settings`: otherwise moved up once (see Budgets) |
+| `$ANSER_DESKTOP_BUDGETS` | a different budgets file (dev and screenshots) |
+| `~/.config/anser/calendar.toml` | Cash flow: threshold, accounts, your entries (see Cash flow) |
+| `$ANSER_DESKTOP_CALENDAR` | a different calendar file (dev and screenshots) |
+| `~/.config/anser/filters.toml` | saved filters (`[[filter]]` with `name` and `query`), written by the filter bar |
+| `$ANSER_DESKTOP_FILTERS` | a different saved-filters file (dev and screenshots) |
+| `~/.config/anser/targets.toml` | Broker › Deep dive › Targets: `contribution = 10000` and `[weights]` per symbol (normalized to 100%), written by the page |
+| `$ANSER_DESKTOP_TARGETS` | a different targets file (dev and screenshots) |
+| `~/.config/anser/invest.toml` | Investments: assumed return, emergency buffer, monthly plan per account, target asset mix, include bank cash (see Investments) |
+| `$ANSER_DESKTOP_INVEST` | a different invest file (dev and screenshots) |
+| `~/.config/anser/formats/*.toml` | format definitions for the Upload page (see docs/formats.md); `$ANSER_DESKTOP_FORMATS` for another folder |
+| `~/.config/anser/downloads.toml` | Downloads watcher: `enabled`, `dir`, `days`, `dismissed`; `$ANSER_DESKTOP_DOWNLOADS_FILE` for another file |
 
 With `accent = "matugen"`, the whole palette follows the desktop theme (Omarchy's
 `colors.toml`, else matugen's Material 3 colors; see Themes and zoom) and
@@ -1597,65 +1597,65 @@ tailnet-only port (`tailscale serve`, never Funnel).
 
 ## Dev aids
 
-`FINANCE_DESKTOP_INV_PCT=1` opens Investments with the chart in % mode.
-`FINANCE_DESKTOP_INV_TAB=allocation` opens Investments on a tab: overview, holdings, contributions, income, habits (the old `jkb` too), allocation.
-`FINANCE_DESKTOP_INV_SECTIONS=costs,dips` shows only those sections of the current Investments tab (a tab can be taller than a window): hero, accounts, milestones, deep (Overview); holdings, movers, attribution (Holdings); contributions, streaks, growth (Contributions); income, costs; crossover, dips, cash, time (Buying habits); mix, allocation (Allocation). Pair with a scratch `FINANCE_DESKTOP_INVEST`.
-`FINANCE_DESKTOP_BROKER_TAB=monitoring`, `FINANCE_DESKTOP_SYMBOL=VWRA` open the Broker monitoring tab on a holding.
-`FINANCE_DESKTOP_BROKER_TAB=deep` opens the deep dive; `FINANCE_DESKTOP_DEEP=fees` (dca, fees, returns,
-exposure, risk, targets, dividends) picks the section, `FINANCE_DESKTOP_DEEP_SYMBOL=VT` a DCA holding,
-`FINANCE_DESKTOP_DEEP_SCOPE=all` all investments on Returns and Exposure, and
-`FINANCE_DESKTOP_HEAT_HOVER=0,3` pins the heatmap's readout on a cell. Pair Targets with a scratch `FINANCE_DESKTOP_TARGETS`.
-`FINANCE_DESKTOP_PLOT=<query>` opens the Ctrl+Enter plot once the data loads.
-`FINANCE_DESKTOP_TRIP=0` expands the newest trip on Travel (1 = the one before, …), which also zooms the map to it.
-`FINANCE_DESKTOP_MAP_HOVER=N` pins the travel map's hover readout on dot N.
-`FINANCE_DESKTOP_CRYPTO_TAB=dca` (and `FINANCE_DESKTOP_DCA_SCOPE=all`) opens the BTC DCA tab.
-`FINANCE_DESKTOP_PAGE="cash flow"` with `FINANCE_DESKTOP_CASHFLOW_MONTH=next` opens next month, and
-`FINANCE_DESKTOP_CASHFLOW_FORM=1` opens the entry form. Pair them with a scratch `FINANCE_DESKTOP_CALENDAR`.
+`ANSER_DESKTOP_INV_PCT=1` opens Investments with the chart in % mode.
+`ANSER_DESKTOP_INV_TAB=allocation` opens Investments on a tab: overview, holdings, contributions, income, habits (the old `jkb` too), allocation.
+`ANSER_DESKTOP_INV_SECTIONS=costs,dips` shows only those sections of the current Investments tab (a tab can be taller than a window): hero, accounts, milestones, deep (Overview); holdings, movers, attribution (Holdings); contributions, streaks, growth (Contributions); income, costs; crossover, dips, cash, time (Buying habits); mix, allocation (Allocation). Pair with a scratch `ANSER_DESKTOP_INVEST`.
+`ANSER_DESKTOP_BROKER_TAB=monitoring`, `ANSER_DESKTOP_SYMBOL=VWRA` open the Broker monitoring tab on a holding.
+`ANSER_DESKTOP_BROKER_TAB=deep` opens the deep dive; `ANSER_DESKTOP_DEEP=fees` (dca, fees, returns,
+exposure, risk, targets, dividends) picks the section, `ANSER_DESKTOP_DEEP_SYMBOL=VT` a DCA holding,
+`ANSER_DESKTOP_DEEP_SCOPE=all` all investments on Returns and Exposure, and
+`ANSER_DESKTOP_HEAT_HOVER=0,3` pins the heatmap's readout on a cell. Pair Targets with a scratch `ANSER_DESKTOP_TARGETS`.
+`ANSER_DESKTOP_PLOT=<query>` opens the Ctrl+Enter plot once the data loads.
+`ANSER_DESKTOP_TRIP=0` expands the newest trip on Travel (1 = the one before, …), which also zooms the map to it.
+`ANSER_DESKTOP_MAP_HOVER=N` pins the travel map's hover readout on dot N.
+`ANSER_DESKTOP_CRYPTO_TAB=dca` (and `ANSER_DESKTOP_DCA_SCOPE=all`) opens the BTC DCA tab.
+`ANSER_DESKTOP_PAGE="cash flow"` with `ANSER_DESKTOP_CASHFLOW_MONTH=next` opens next month, and
+`ANSER_DESKTOP_CASHFLOW_FORM=1` opens the entry form. Pair them with a scratch `ANSER_DESKTOP_CALENDAR`.
 
-`FINANCE_DESKTOP_PAGE=transactions`, `FINANCE_DESKTOP_QUERY="cat:dining"` and
-`FINANCE_DESKTOP_PALETTE=coffee` set the starting page, search and palette
-query; `FINANCE_DESKTOP_THEME=/path/theme.toml` uses a separate theme file.
-`FINANCE_DESKTOP_MONTH=2026-06` starts Spending on that month.
-`FINANCE_DESKTOP_TODAY=2026-09-18` sets the date Budgets and Year in review
-treat as today. `FINANCE_DESKTOP_BUDGETS=/path/budgets.toml` uses a scratch
-budgets file. `FINANCE_DESKTOP_BUDGET_EDIT=1` opens the budget editor, and
+`ANSER_DESKTOP_PAGE=transactions`, `ANSER_DESKTOP_QUERY="cat:dining"` and
+`ANSER_DESKTOP_PALETTE=coffee` set the starting page, search and palette
+query; `ANSER_DESKTOP_THEME=/path/theme.toml` uses a separate theme file.
+`ANSER_DESKTOP_MONTH=2026-06` starts Spending on that month.
+`ANSER_DESKTOP_TODAY=2026-09-18` sets the date Budgets and Year in review
+treat as today. `ANSER_DESKTOP_BUDGETS=/path/budgets.toml` uses a scratch
+budgets file. `ANSER_DESKTOP_BUDGET_EDIT=1` opens the budget editor, and
 `=suggest` also fills it with suggestions (nothing is saved).
-`FINANCE_DESKTOP_BUDGET_CAT=Dining` picks the history chart's category.
-`FINANCE_DESKTOP_YEAR=2024` opens Year in review on that year.
-`FINANCE_DESKTOP_PAGE` also takes `budgets`, `review` and `doctor`.
-`FINANCE_DESKTOP_DOCTOR=server,phone` shows only those Doctor rows (by title
+`ANSER_DESKTOP_BUDGET_CAT=Dining` picks the history chart's category.
+`ANSER_DESKTOP_YEAR=2024` opens Year in review on that year.
+`ANSER_DESKTOP_PAGE` also takes `budgets`, `review` and `doctor`.
+`ANSER_DESKTOP_DOCTOR=server,phone` shows only those Doctor rows (by title
 prefix), so a screenshot reaches the lower ones. Every check still runs.
-`FINANCE_DESKTOP_UPLOAD=/path/a.csv:/path/b.pdf` enqueues files at start, as
-if dropped (with `FINANCE_DESKTOP_PAGE=upload`). They really upload, so always
-pair it with `FINANCE_DESKTOP_SERVER_FILE` naming a scratch server, plus a
-scratch `FINANCE_DESKTOP_DATA`. `FINANCE_DESKTOP_UPLOAD_STEP_MS=1500` slows
+`ANSER_DESKTOP_UPLOAD=/path/a.csv:/path/b.pdf` enqueues files at start, as
+if dropped (with `ANSER_DESKTOP_PAGE=upload`). They really upload, so always
+pair it with `ANSER_DESKTOP_SERVER_FILE` naming a scratch server, plus a
+scratch `ANSER_DESKTOP_DATA`. `ANSER_DESKTOP_UPLOAD_STEP_MS=1500` slows
 every stage down, for a mid-flow screenshot.
-`FINANCE_DESKTOP_MAP=1` opens Map columns… on the first unknown-format file
+`ANSER_DESKTOP_MAP=1` opens Map columns… on the first unknown-format file
 enqueued that way.
-`FINANCE_DESKTOP_DOWNLOADS=/scratch/dir` makes the Downloads watcher scan that
+`ANSER_DESKTOP_DOWNLOADS=/scratch/dir` makes the Downloads watcher scan that
 folder and counts as opted in. Pair it with a scratch
-`FINANCE_DESKTOP_DOWNLOADS_FILE`.
-`FINANCE_DESKTOP_DETAIL=1` opens the detail sheet for the first row of the
-current search once data loads, e.g. with `FINANCE_DESKTOP_PAGE=transactions
-FINANCE_DESKTOP_QUERY=sushiro`. `FINANCE_DESKTOP_SERVER_FILE=/tmp/server`
+`ANSER_DESKTOP_DOWNLOADS_FILE`.
+`ANSER_DESKTOP_DETAIL=1` opens the detail sheet for the first row of the
+current search once data loads, e.g. with `ANSER_DESKTOP_PAGE=transactions
+ANSER_DESKTOP_QUERY=sushiro`. `ANSER_DESKTOP_SERVER_FILE=/tmp/server`
 keeps Settings away from the real server file. Pass all of these whenever a
 test run might touch Settings.
-Filters: `FINANCE_DESKTOP_DIVE=merchant:sushiro` or `=category:Dining` opens a
-deep dive once the data loads. `FINANCE_DESKTOP_PICKER=category` (or `merchant`,
+Filters: `ANSER_DESKTOP_DIVE=merchant:sushiro` or `=category:Dining` opens a
+deep dive once the data loads. `ANSER_DESKTOP_PICKER=category` (or `merchant`,
 `account`, `currency`, `trip`) opens that picker over the starting page's
-filter, and `FINANCE_DESKTOP_SAVED=1` the saved-filters dialog; pair both with a
-scratch `FINANCE_DESKTOP_FILTERS`. `FINANCE_DESKTOP_SPEND_FILTER='-ccy:eur,gbp
--cat:rent'` starts Spending filtered. `FINANCE_DESKTOP_SUBS_ACCOUNT=hsbc_card`
-and `FINANCE_DESKTOP_SUBS_STATUS=active` (`flagged`, `ended`) filter
-Subscriptions, and `FINANCE_DESKTOP_TRAVEL_YEAR=2025` picks Travel's year.
-Categories: `FINANCE_DESKTOP_PAGE=categories` with `FINANCE_DESKTOP_CATS_TAB=rules`
-(or `suggest`) opens a tab; `FINANCE_DESKTOP_CATS_TEST="SUSHIRO MOS"` fills and
-runs the rule test. `FINANCE_DESKTOP_CHANGE=0` opens Change category… on the
-first row of the current search, `FINANCE_DESKTOP_PICK=Dining` picks a category
-in it and `FINANCE_DESKTOP_PICK_ALL=1` starts on All like this (a dry run; Save
+filter, and `ANSER_DESKTOP_SAVED=1` the saved-filters dialog; pair both with a
+scratch `ANSER_DESKTOP_FILTERS`. `ANSER_DESKTOP_SPEND_FILTER='-ccy:eur,gbp
+-cat:rent'` starts Spending filtered. `ANSER_DESKTOP_SUBS_ACCOUNT=hsbc_card`
+and `ANSER_DESKTOP_SUBS_STATUS=active` (`flagged`, `ended`) filter
+Subscriptions, and `ANSER_DESKTOP_TRAVEL_YEAR=2025` picks Travel's year.
+Categories: `ANSER_DESKTOP_PAGE=categories` with `ANSER_DESKTOP_CATS_TAB=rules`
+(or `suggest`) opens a tab; `ANSER_DESKTOP_CATS_TEST="SUSHIRO MOS"` fills and
+runs the rule test. `ANSER_DESKTOP_CHANGE=0` opens Change category… on the
+first row of the current search, `ANSER_DESKTOP_PICK=Dining` picks a category
+in it and `ANSER_DESKTOP_PICK_ALL=1` starts on All like this (a dry run; Save
 writes, so point these at a scratch server).
 `scripts/shot.sh out.png VAR=value…` screenshots just the app window
-(Hyprland), e.g. `scripts/shot.sh /tmp/banks.png FINANCE_DESKTOP_PAGE=banks`. They make screenshots possible without typing into the window.
+(Hyprland), e.g. `scripts/shot.sh /tmp/banks.png ANSER_DESKTOP_PAGE=banks`. They make screenshots possible without typing into the window.
 
 ## Explainers, projection, growth
 
@@ -1712,7 +1712,7 @@ government bonds, a scroll for other bonds, a banknote for cash, coins, a gem
 for commodities. Simple Icons 16.33.0 has HSBC but no Vanguard, Invesco,
 iShares/BlackRock, State Street/SPDR or Charles Schwab mark (not CC0 there),
 so those ETFs show the class glyph; the issuer itself comes from the same
-table (`finance_core::exposure::class`, plus "Vanguard"/"VANG", "Invesco",
+table (`anser_core::exposure::class`, plus "Vanguard"/"VANG", "Invesco",
 "iShares", "SPDR", "Schwab" in the description) and `logo::issuer_slug` is
 where a logo would plug in. The Investments and Broker tables, the account
 cards, the palette and the trade rows all use this. Anything else without a
@@ -1725,28 +1725,28 @@ data comes from; see Trademarks in the [root README](../README.md#trademarks).
 
 ## Screenshots
 
-`shots/` (package `finance-shots`) makes the README's pictures, and later
+`shots/` (package `anser-shots`) makes the README's pictures, and later
 the website's, from the demo household only. It is a workspace member but
 not a default one, so a plain `cargo build` / `cargo test` leaves it out.
 A shot with `keys = false` hides the keyboard hints (the web app's `?keys=0`), for hero images.
 
 ```bash
 cd desktop
-cargo run -p finance-shots --release                 # every shot -> docs/screenshots/
-cargo run -p finance-shots --release -- --only travel,broker --webp
-cargo run -p finance-shots --release -- --video      # + tour.mp4 / tour.webm (ffmpeg)
-cargo run -p finance-shots --release -- --help
+cargo run -p anser-shots --release                 # every shot -> docs/screenshots/
+cargo run -p anser-shots --release -- --only travel,broker --webp
+cargo run -p anser-shots --release -- --video      # + tour.mp4 / tour.webm (ffmpeg)
+cargo run -p anser-shots --release -- --help
 ```
 
 It builds the web app (`scripts/build-web.sh` into `target/shots/webapp`,
 or `--webapp DIR`) and anser-server, then starts anser-server on a free
-127.0.0.1 port with a throwaway `FINANCE_HOME`, HOME and TMPDIR in a temp
-folder, `FINANCE_OFFLINE=1` and `FINANCE_DEMO_TODAY=2026-09-30` (`--today`).
+127.0.0.1 port with a throwaway `ANSER_HOME`, HOME and TMPDIR in a temp
+folder, `ANSER_OFFLINE=1` and `ANSER_DEMO_TODAY=2026-09-30` (`--today`).
 Headless Chrome (`--headless=new`, SwiftShader WebGL, a throwaway profile,
 no host but 127.0.0.1 resolves) loads `/app/?demo=1&gl=webgl&page=…` per
 shot over CDP, at 1440×900 @2x (phone: 390×844 @3x, touch). The page's
 clock starts at noon of that day, in UTC. The tool waits for
-`window.__financeReady`, which the web app sets two frames after its window
+`window.__anserReady`, which the web app sets two frames after its window
 opens, and then for three identical screenshots in a row. It never sleeps
 a fixed time. Then it frames the capture in Rust (`shots/src/frame.rs`,
 tiny-skia): a rounded window with a hairline border and a soft shadow, or a
@@ -1758,20 +1758,20 @@ incremental web build; `--webapp target/shots/webapp` skips that.
 - **Same commit, same pixels.** The raw captures land in `target/shots/raw/`,
   byte-identical from run to run. The pinned day fixes the demo's data and
   its `generated_at` / `as_of` stamps (`server/src/demo.rs`). Without
-  `FINANCE_DEMO_TODAY` the demo is today's, as before.
+  `ANSER_DEMO_TODAY` the demo is today's, as before.
 - **Adding a shot**: a `[[shot]]` in `shots/shots.toml` with `name`, `page`
   and any of `tab`, `size` (desktop, wide, phone), `mode`, `palette`,
   `hover`, `map_hover`, `query`, `frame`, `backdrop` and `pair` (both modes,
   split diagonally). The file's header lists the values.
 - **The web app's query aids** it uses: `?page=`, `?mode=light`,
   `?palette=nord`, `?inv_tab=`, `?broker_tab=`, `?cats_tab=`, `?hover=0.6`,
-  `?map_hover=2`, `?dpr=0`. Each is the `FINANCE_DESKTOP_*` variable of the
+  `?map_hover=2`, `?dpr=0`. Each is the `ANSER_DESKTOP_*` variable of the
   same name (`app::dev_aid`).
 - **Emulation quirk.** Under `Emulation.setDeviceMetricsOverride`, Chrome
   reports the canvas's device-pixel box in CSS pixels, so gpui laid out at
   half the width and drew blurry. The tool's injected script drops
   `devicePixelContentBoxSize`, and gpui then takes the CSS box × ratio.
-  `FINANCE_SHOTS_PROBE=1` prints each page's canvas and ratio.
+  `ANSER_SHOTS_PROBE=1` prints each page's canvas and ratio.
 - **Committed**: only the three images above and the root README's
   `hero.png` (about 2 MB); `docs/screenshots/.gitignore` keeps the rest local.
 
@@ -1802,16 +1802,16 @@ desktop/scripts/build-web.sh                           # -> desktop/target/webap
 desktop/scripts/build-web.sh --install https://your-server.example.ts.net:8787
 ```
 
-`--install` POSTs the bundle to `/api/webapp` (multipart, `X-Finance-Install: 1`,
+`--install` POSTs the bundle to `/api/webapp` (multipart, `X-Anser-Install: 1`,
 an admin device's token); the server swaps it into `data/webapp/`. From
-Rust: `finance_core::webapp::build_and_install(server)`.
+Rust: `anser_core::webapp::build_and_install(server)`.
 
 - Data: the page fetches `/api/ledger.json` (the `Ledger` as JSON, gzipped,
-  ~0.4 MB) and `/api/export.json` before the app starts; `finance_core`
+  ~0.4 MB) and `/api/export.json` before the app starts; `anser_core`
   without its `native` feature has no SQLite/ureq/fs (`preload`, `cache_web`,
   `sync_web`). "Sync now" reloads the page.
 - Accounts: `web/src/net.rs` sends every request with the session cookie
-  and `X-Finance-Request`. A 401 on the data never navigates or reloads: the
+  and `X-Anser-Request`. A 401 on the data never navigates or reloads: the
   app opens on its sign-in screen (see Onboarding), then fetches the data in
   the page. Settings has the same account card as the desktop.
 - Service worker (`web/sw.js`, scope `/`): the shell only, see the loop
@@ -1836,7 +1836,7 @@ Rust: `finance_core::webapp::build_and_install(server)`.
   falls back to WebGL2 when no adapter or device comes up), else WebGL2. A
   lost device stops gpui's rendering for good, so the page reloads itself.
   If the device was WebGPU's, it comes back on WebGL2 and stays there for
-  a week (localStorage `finance-gl-fallback`). At most three such reloads
+  a week (localStorage `anser-gl-fallback`). At most three such reloads
   per tab. `?gl=webgpu` and `?gl=webgl` force one; `?gl=auto` also forgets
   the fallback.
 - Pixel ratio: on a touch screen the app renders at most 2 device pixels
@@ -1845,7 +1845,7 @@ Rust: `finance_core::webapp::build_and_install(server)`.
   and sizes the canvas from ResizeObserver, so the cap overrides the
   former and drops the device-pixel box (Safari's path: CSS px × ratio).
   `?dpr=N` sets the cap, `?dpr=0` turns it off.
-- Size versus speed: `FINANCE_WEB_OPT=3 build-web.sh` builds the wasm at
+- Size versus speed: `ANSER_WEB_OPT=3 build-web.sh` builds the wasm at
   opt-level 3 instead of s. That's 19.5 MB (6.6 MB gzipped) against 16.6 MB
   (5.5 MB): a fifth more to download on every update. Most of a scroll
   frame's cost is layout and drawing, which the virtualized sections and the
@@ -1860,13 +1860,13 @@ icon, and starts without the network once installed (the data still comes
 from the server).
 
 - `web/manifest.webmanifest` (served as `application/manifest+json`): name
-  Finance, start and scope `/`, standalone, the warm dark background and
+  Anser, start and scope `/`, standalone, the warm dark background and
   theme colour, 192 and 512 px icons plus maskable ones.
 - Icons: `web/icons/`, rendered once from `web/icon.svg` (the accent icon,
   `app/src/icon.rs`, in the warm accent) with `rsvg-convert`, and committed.
   The maskable ones and the 180 px apple-touch-icon come from
   `icons/icon-maskable.svg`, the same drawing full-bleed. To redo them:
-  `cargo test -p finance-desktop --bin anser regen_web_icons -- --ignored`
+  `cargo test -p anser-desktop --bin anser regen_web_icons -- --ignored`
   rewrites both SVGs, then
   `rsvg-convert -w 512 -h 512 web/icon.svg -o web/icons/icon-512.png`, and
   the same for each size.
@@ -1877,7 +1877,7 @@ from the server).
   `fully_visible_bounds`).
 - Service worker: `web/sw.js`, served by anser-server at `/sw.js` (root
   scope, `no-cache`). It caches the shell (the page, the JS glue, the wasm
-  with its fonts, the manifest and icons) under `finance-shell-<build>`.
+  with its fonts, the manifest and icons) under `anser-shell-<build>`.
   build-web.sh stamps the build as a hash of those files. The shell is
   cache-first, and `/api/` and non-GET requests are never cached. The
   browser checks `/sw.js` on every load, and the page also checks when it

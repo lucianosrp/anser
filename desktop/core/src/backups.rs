@@ -6,7 +6,7 @@
 //!   server, which seals its nightly archives to it. The identity is the
 //!   only way to open those archives: [`save_copy`] writes a copy where the
 //!   owner chooses.
-//! * downloads and uploads of `.finance` archives: the newest nightly one
+//! * downloads and uploads of `.anser` archives: the newest nightly one
 //!   ([`fetch_latest`]), a passphrase export ([`export_to`]), an import
 //!   ([`import`], a dry run unless asked). Streamed to and from disk.
 //!
@@ -23,11 +23,11 @@ use serde_json::Value;
 use crate::cache;
 
 #[cfg(feature = "keyring")]
-const SERVICE: &str = "finance-desktop";
+const SERVICE: &str = "anser";
 const KEYRING_USER: &str = "backup-identity";
 
 fn use_keyring() -> bool {
-    cfg!(feature = "keyring") && std::env::var_os("FINANCE_DESKTOP_SERVER_FILE").is_none()
+    cfg!(feature = "keyring") && std::env::var_os("ANSER_DESKTOP_SERVER_FILE").is_none()
 }
 
 /// Another account than the machine's first one (crate::profiles) keeps
@@ -80,7 +80,13 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
 
 #[cfg(feature = "keyring")]
 fn keyring_get() -> Option<String> {
-    keyring::Entry::new(SERVICE, &keyring_user()).ok()?.get_password().ok()
+    if let Some(v) = keyring::Entry::new(SERVICE, &keyring_user()).ok()?.get_password().ok() {
+        return Some(v);
+    }
+    // saved before the rename: kept under the new service from now on
+    let v = keyring::Entry::new(crate::legacy::DESKTOP_NAME, &keyring_user()).ok()?.get_password().ok()?;
+    let _ = keyring::Entry::new(SERVICE, &keyring_user()).map(|e| e.set_password(&v));
+    Some(v)
 }
 #[cfg(not(feature = "keyring"))]
 fn keyring_get() -> Option<String> {
@@ -91,7 +97,11 @@ fn keyring_set(v: Option<&str>) -> bool {
     let Ok(e) = keyring::Entry::new(SERVICE, &keyring_user()) else { return false };
     match v {
         Some(v) => e.set_password(v).is_ok() && keyring_get().as_deref() == Some(v),
-        None => e.delete_credential().is_ok(),
+        None => {
+            // and the copy from before the rename, or the next read finds it again
+            let _ = keyring::Entry::new(crate::legacy::DESKTOP_NAME, &keyring_user()).map(|o| o.delete_credential());
+            e.delete_credential().is_ok()
+        }
     }
 }
 #[cfg(not(feature = "keyring"))]
@@ -148,12 +158,12 @@ pub fn save_copy(path: &Path) -> Result<()> {
     write_private(path, t.as_bytes())
 }
 
-/// Where fetched archives go: the saved choice, else ~/Backups/finance/archives.
+/// Where fetched archives go: the saved choice, else ~/Backups/anser/archives.
 pub fn archives_dir() -> PathBuf {
     if let Some(d) = std::fs::read_to_string(dir_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
         return expand(&d);
     }
-    dirs::home_dir().unwrap_or_default().join("Backups").join("finance").join("archives")
+    dirs::home_dir().unwrap_or_default().join("Backups").join("anser").join("archives")
 }
 
 fn dir_file() -> PathBuf {
@@ -243,7 +253,7 @@ pub fn fetch_latest(dir: &Path) -> Result<(PathBuf, u64)> {
     if r.status() != 200 {
         bail!("{}", error_of(&mut r));
     }
-    let name = filename_of(&r).unwrap_or_else(|| format!("finance-{}.finance", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    let name = filename_of(&r).unwrap_or_else(|| format!("anser-{}.anser", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     let path = dir.join(name);
     let n = save_body(&mut r, &path)?;
     Ok((path, n))
@@ -281,13 +291,13 @@ pub fn import(file: &Path, key: &Key, mode: &str, dry_run: bool, prefer_archive:
         Key::Passphrase(p) => ("passphrase", p.clone()),
         Key::Identity => ("identity", identity().context("no backup key on this computer")?.0),
     };
-    let boundary = format!("finance-{}", crate::upload::md5_hex(&data).get(..16).unwrap_or("b"));
+    let boundary = format!("anser-{}", crate::upload::md5_hex(&data).get(..16).unwrap_or("b"));
     let mut body = Vec::with_capacity(data.len() + 1024);
     for (k, v) in [secret, ("mode", mode.to_string()), ("dry_run", if dry_run { "1" } else { "0" }.into()),
                    ("prefer_archive", if prefer_archive { "1" } else { "0" }.into())] {
         body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
     }
-    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"archive.finance\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"archive.anser\"\r\nContent-Type: application/octet-stream\r\n\r\n").as_bytes());
     body.extend_from_slice(&data);
     body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
     let server = cache::server_url();

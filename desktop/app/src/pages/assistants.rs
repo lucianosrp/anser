@@ -10,10 +10,10 @@
 //! * No server, or an offline one: the tab offers local mode instead
 //!   (desktop only): the command that adds `anser mcp`, a stdio
 //!   server over this device's copy, to an assistant (mcp_local.rs).
-//! * Dev aid: `FINANCE_DESKTOP_MCP=stub` (the browser: `?mcp=stub`) fills the
+//! * Dev aid: `ANSER_DESKTOP_MCP=stub` (the browser: `?mcp=stub`) fills the
 //!   tab with made-up keys and no server; `stub-fresh` also opens the panel.
 
-use finance_core::mcp_setup::{self as mcp, AssistantClient, McpKey, McpStatus};
+use anser_core::mcp_setup::{self as mcp, AssistantClient, McpKey, McpStatus};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -73,7 +73,7 @@ fn web() -> bool {
 fn device_name() -> String {
     #[cfg(not(target_family = "wasm"))]
     {
-        finance_core::auth::default_device_name()
+        anser_core::auth::default_device_name()
     }
     #[cfg(target_family = "wasm")]
     {
@@ -113,7 +113,7 @@ impl Assistants {
                 this.name_edited = true;
             }
         })];
-        let aid = crate::app::dev_aid("FINANCE_DESKTOP_MCP").unwrap_or_default();
+        let aid = crate::app::dev_aid("ANSER_DESKTOP_MCP").unwrap_or_default();
         let mut a = Assistants {
             status: None,
             asked: false,
@@ -135,7 +135,7 @@ impl Assistants {
             if aid.starts_with("stub-fresh") {
                 a.fresh = Some(Fresh { client: if aid.ends_with("codex") { AssistantClient::Codex } else { AssistantClient::ClaudeCode },
                     name: "Claude Code on laptop".into(), token: "fin_mcp_3f9a1c7d52e84b06a1d9c0e7b25f8a34".into(),
-                    url: mcp::endpoint("https://finance.example.ts.net:8787"), copied: None });
+                    url: mcp::endpoint("https://anser.example.ts.net:8787"), copied: None });
             }
         }
         a
@@ -143,7 +143,7 @@ impl Assistants {
 
     /// Ask the server again (the tab was opened).
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if self.stub || finance_core::demo::active() {
+        if self.stub || anser_core::demo::active() {
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -221,7 +221,7 @@ impl Assistants {
         let client = self.client;
         self.note = None;
         self.test = Test::Idle;
-        let url = mcp::endpoint(&if self.stub { "https://finance.example.ts.net:8787".into() } else { finance_core::cache::server_url() });
+        let url = mcp::endpoint(&if self.stub { "https://anser.example.ts.net:8787".into() } else { anser_core::cache::server_url() });
         if self.stub {
             self.creating = false;
             self.fresh = Some(Fresh { client, name, token: "fin_mcp_3f9a1c7d52e84b06a1d9c0e7b25f8a34".into(), url, copied: None });
@@ -328,7 +328,7 @@ impl Assistants {
         {
             let (url, key) = (f.url.clone(), f.token.clone());
             self.test = Test::Running;
-            let job = cx.background_spawn(async move { finance_core::mcp_setup::test_connection(&url, &key) });
+            let job = cx.background_spawn(async move { anser_core::mcp_setup::test_connection(&url, &key) });
             cx.spawn(async move |this, cx| {
                 let r = job.await;
                 let _ = this.update(cx, |this, cx| {
@@ -365,7 +365,7 @@ impl Render for Assistants {
         };
 
         // no server (the demo): nothing to switch on
-        if !self.stub && finance_core::demo::active() {
+        if !self.stub && anser_core::demo::active() {
             return page(
                 v_flex().gap_2().child(ui::section("AI assistants", "MCP", cx)).child(ui::card(cx)
                     .child(ui::caption_wrap(lede, cx))

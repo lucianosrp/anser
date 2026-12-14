@@ -1,9 +1,9 @@
 //! Print the trips discovered in the local replica (a check for travel.rs):
-//!   cargo run -p finance-core --example trips [-- -v] [-- -r]   (-v rows, -r routes)
-use finance_core::{cache, travel, Ledger};
+//!   cargo run -p anser-core --example trips [-- -v] [-- -r]   (-v rows, -r routes)
+use anser_core::{cache, travel, Ledger};
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let verbose = std::env::args().any(|a| a == "-v");
     let routes = std::env::args().any(|a| a == "-r");
     let ledger = Ledger::load(&cache::db_path())?;

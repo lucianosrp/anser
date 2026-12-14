@@ -1,5 +1,5 @@
 //! Anser on NSH (nsh.dev): the desktop app's pages, ported from the GPUI app
-//! (desktop/app) one at a time, on the same data and logic (finance-core).
+//! (desktop/app) one at a time, on the same data and logic (anser-core).
 //!
 //! The shell: the sidebar (every page, grouped as in the GPUI app; the ones
 //! not ported yet say so), the header (title, the local copy's state,
@@ -67,7 +67,7 @@ impl Ui {
     /// Visible with what the server has (every page until the copy loads).
     fn visible(self, p: Page) -> bool {
         self.store.with(|s| match s {
-            Some(Ok(s)) => p.visible_with(&finance_core::capabilities::Capabilities::of(&s.bundle)),
+            Some(Ok(s)) => p.visible_with(&anser_core::capabilities::Capabilities::of(&s.bundle)),
             _ => true,
         })
     }
@@ -143,10 +143,10 @@ fn keys(ui: Ui) {
 
 fn sidebar(ui: Ui) -> View {
     let (title, who) = if store::demo() {
-        ("Anser".to_owned(), finance_core::demo::LABEL.to_owned())
+        ("Anser".to_owned(), anser_core::demo::LABEL.to_owned())
     } else {
-        let p = finance_core::profiles::active();
-        let host = finance_core::profiles::short_host(&p.url);
+        let p = anser_core::profiles::active();
+        let host = anser_core::profiles::short_host(&p.url);
         let title = if p.label.is_empty() { "Anser".to_owned() } else { p.label.clone() };
         (title, if host.is_empty() { "local-first".to_owned() } else { host.to_owned() })
     };
@@ -237,11 +237,11 @@ fn nav_item(ui: Ui, p: Page) -> View {
 
 fn header(ui: Ui, p: Page) -> View {
     let subtitle = match p {
-        Page::Investments => format!("Measured against the {}", finance_core::base::get().benchmark_label()),
+        Page::Investments => format!("Measured against the {}", anser_core::base::get().benchmark_label()),
         p => p.subtitle().to_owned(),
     };
     let status = ui.store.with_untracked(|s| match s {
-        _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
+        _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
             "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
         Some(Ok(s)) => match s.bundle.generated_at() {
             Some(ms) => {
@@ -345,7 +345,7 @@ fn not_ported(p: Page) -> View {
 fn missing(m: &Missing) -> View {
     let (title, body) = match m {
         Missing::Locked => ("The local copy is locked".to_owned(),
-            "It is encrypted with a passphrase. Unlock it in Anser, or start this app with FINANCE_DESKTOP_PASSPHRASE set.".to_owned()),
+            "It is encrypted with a passphrase. Unlock it in Anser, or start this app with ANSER_DESKTOP_PASSPHRASE set.".to_owned()),
         Missing::NoCopy(why) => ("No local copy yet".to_owned(),
             format!("Sign in and sync in Anser first, or try the demo household: anser-nsh --demo. ({why})")),
     };

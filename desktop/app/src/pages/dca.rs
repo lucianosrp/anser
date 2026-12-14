@@ -1,12 +1,12 @@
 //! Crypto › BTC DCA: is the dollar-cost averaging working? The numbers come
-//! from finance_core::dca (USD throughout, BTC's weekly candles); this page
+//! from anser_core::dca (USD throughout, BTC's weekly candles); this page
 //! lays them out: the verdict tiles, the price with what you paid on top,
 //! value against money in, the monthly rhythm, and every buy's result today.
 
 use std::rc::Rc;
 
-use finance_core::dca::{self, Dca, Scope};
-use finance_core::{Bundle, Ledger};
+use anser_core::dca::{self, Dca, Scope};
+use anser_core::{Bundle, Ledger};
 use gpui_kit::component::{ActiveTheme as _, chart::BarChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

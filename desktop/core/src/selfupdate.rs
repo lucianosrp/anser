@@ -16,9 +16,9 @@
 //! * [`relaunch`] starts the new binary with the same arguments.
 //!
 //! The setting that turns checks off lives in `updates.json`. Both files sit
-//! in `~/.config/finance-desktop` (`FINANCE_DESKTOP_UPDATE_DIR` moves them;
-//! `FINANCE_DESKTOP_UPDATE_API` asks another URL than GitHub and
-//! `FINANCE_DESKTOP_UPDATE_AS` pretends to be another version: dev aids).
+//! in `~/.config/anser` (`ANSER_DESKTOP_UPDATE_DIR` moves them;
+//! `ANSER_DESKTOP_UPDATE_API` asks another URL than GitHub and
+//! `ANSER_DESKTOP_UPDATE_AS` pretends to be another version: dev aids).
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -45,7 +45,7 @@ pub fn supported() -> bool {
 
 /// The version this build is, or the dev aid's.
 pub fn running() -> String {
-    std::env::var("FINANCE_DESKTOP_UPDATE_AS").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_string())
+    std::env::var("ANSER_DESKTOP_UPDATE_AS").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| crate::VERSION.to_string())
 }
 
 // ---------- versions ----------
@@ -126,9 +126,9 @@ pub fn offer<'a>(current: &str, latest: Option<&'a Release>) -> Option<&'a Relea
 // ---------- the setting and the cache ----------
 
 fn dir() -> PathBuf {
-    std::env::var_os("FINANCE_DESKTOP_UPDATE_DIR")
+    std::env::var_os("ANSER_DESKTOP_UPDATE_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("finance-desktop"))
+        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("anser"))
 }
 
 /// Whether to look for updates (default: yes).
@@ -196,7 +196,7 @@ fn host(url: &str) -> &str {
 /// Ask GitHub for the latest release now, and remember the answer.
 pub fn fetch() -> Result<Checked> {
     // another API URL is for tests and development builds only
-    let over = if cfg!(debug_assertions) { std::env::var("FINANCE_DESKTOP_UPDATE_API").ok().filter(|v| !v.is_empty()) } else { None };
+    let over = if cfg!(debug_assertions) { std::env::var("ANSER_DESKTOP_UPDATE_API").ok().filter(|v| !v.is_empty()) } else { None };
     let url = over.unwrap_or_else(|| API.to_string());
     let body = get(&agent(), &url, 4 << 20)?;
     let v: Value = serde_json::from_slice(&body).context("the release answer isn't JSON")?;
@@ -398,7 +398,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("finance-selfupdate-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("anser-selfupdate-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -501,10 +501,10 @@ mod tests {
     #[test]
     fn sums_file() {
         let h = "a".repeat(64);
-        let text = format!("{h}  finance-web-v1.tar.gz\n{}  *anser-server.tar.gz\nnot a line\n{h}\n", "B".repeat(64));
+        let text = format!("{h}  anser-web-v1.tar.gz\n{}  *anser-server.tar.gz\nnot a line\n{h}\n", "B".repeat(64));
         let m = parse_sums(&text);
         assert_eq!(m.len(), 2);
-        assert_eq!(m["finance-web-v1.tar.gz"], h);
+        assert_eq!(m["anser-web-v1.tar.gz"], h);
         assert_eq!(m["anser-server.tar.gz"], "b".repeat(64), "binary marker dropped, hex lowercased");
     }
 
@@ -557,7 +557,7 @@ mod tests {
     #[test]
     fn the_swap_on_temp_files() {
         let d = scratch("swap");
-        let exe = d.join("finance-desktop");
+        let exe = d.join("anser");
         std::fs::write(&exe, b"old").unwrap();
         assert!(writable(&exe));
         install(b"new binary", &exe).unwrap();
@@ -570,8 +570,8 @@ mod tests {
         let left: Vec<_> = std::fs::read_dir(&d).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(left.len(), 1, "no temp file left behind: {left:?}");
         // a directory that doesn't exist: an error, the old file untouched
-        assert!(install(b"x", &d.join("nope").join("finance-desktop")).is_err());
-        assert!(!writable(&d.join("nope").join("finance-desktop")));
+        assert!(install(b"x", &d.join("nope").join("anser")).is_err());
+        assert!(!writable(&d.join("nope").join("anser")));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -588,7 +588,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let d = scratch("ro");
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let exe = d.join("finance-desktop");
+        let exe = d.join("anser");
         // root ignores the mode bits
         if !std::fs::write(d.join("probe"), b"").is_ok() {
             assert!(!writable(&exe));

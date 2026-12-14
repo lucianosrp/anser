@@ -330,11 +330,11 @@ mod tests {
     }
 
     /// Manual smoke check against the PUBLIC endpoints (no keys):
-    /// `cargo test -p finance-engine public_endpoints -- --ignored --nocapture`
+    /// `cargo test -p anser-engine public_endpoints -- --ignored --nocapture`
     #[test]
     #[ignore]
     fn public_endpoints_smoke() {
-        std::env::remove_var("FINANCE_OFFLINE");
+        std::env::remove_var("ANSER_OFFLINE");
         let p = live_prices(&["BTC".into(), "ETH".into(), "USDT".into()]).unwrap();
         println!("live: {p:?}");
         assert!(p["BTC"] > 1000.0);

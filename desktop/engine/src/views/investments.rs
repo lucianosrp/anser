@@ -321,7 +321,9 @@ pub fn combined_history(ctx: &Ctx, include_crypto: bool, live: bool) -> Value {
                 _ => 0.0,
             };
             let c_val = values.get(h).map(|v| v[n - 1]).unwrap_or(c_in);
-            json!({"key": h, "label": h, "invested": num(r2(c_in)), "value": num(r2(c_val)),
+            // `valued_by: ibkr` names the broker's class whatever the account is called
+            json!({"key": h, "label": h, "valued_by": if *h == setup.ibkr_name() { "ibkr" } else { "" },
+                   "invested": num(r2(c_in)), "value": num(r2(c_val)),
                    "gain": num(r2(c_val - c_in)),
                    "roi_pct": num(if c_in > 0.0 { r2((c_val - c_in) / c_in * 100.0) } else { 0.0 }),
                    "share_pct": num(if value > 0.0 { round_n(c_val / value * 100.0, 1) } else { 0.0 })})

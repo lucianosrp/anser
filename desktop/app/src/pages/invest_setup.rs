@@ -12,7 +12,7 @@
 //! Reading is open; every change is an admin route (the server says so when
 //! this device isn't an admin's).
 
-use finance_core::client::Request;
+use anser_core::client::Request;
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -26,7 +26,7 @@ use gpui_kit::*;
 use serde_json::{json, Value};
 
 use super::sources::{call, json_of};
-use finance_core::categories::encode;
+use anser_core::categories::encode;
 use crate::fmt;
 use crate::ui::{self, ts};
 use crate::zoom::px;
@@ -99,7 +99,7 @@ impl InvestSetup {
     }
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        if finance_core::signin::needed() {
+        if anser_core::signin::needed() {
             return;
         }
         call(Request::new("GET", "/api/investments/setup"), cx, |this, r, _| match json_of(r) {

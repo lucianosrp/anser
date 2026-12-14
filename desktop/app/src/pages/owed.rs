@@ -3,7 +3,7 @@
 //! reimbursable spend shown as information. Shared by Overview (a tile) and
 //! Banks (the full card).
 
-use finance_core::Bundle;
+use anser_core::Bundle;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

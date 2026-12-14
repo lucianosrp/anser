@@ -2,22 +2,22 @@
 //! local copy, token and the app's settings go; the backup key stays when
 //! asked; nothing outside the app's own files is touched.
 
-use finance_core::{auth, profiles};
+use anser_core::{auth, profiles};
 
 #[test]
 fn delete_all_here_leaves_a_first_run() {
-    let root = std::env::temp_dir().join(format!("finance-wipe-local-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("anser-wipe-local-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (data, cfg) = (root.join("data"), root.join("config"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&cfg).unwrap();
-    std::env::set_var("FINANCE_DESKTOP_DATA", &data);
-    std::env::set_var("FINANCE_DESKTOP_SERVER_FILE", cfg.join("server"));
-    std::env::remove_var("FINANCE_TOKEN");
+    std::env::set_var("ANSER_DESKTOP_DATA", &data);
+    std::env::set_var("ANSER_DESKTOP_SERVER_FILE", cfg.join("server"));
+    std::env::remove_var("ANSER_TOKEN");
     std::fs::write(cfg.join("server"), "https://server.tail1234.ts.net\n").unwrap();
     let me = profiles::active();
     std::fs::create_dir_all(profiles::dir_of(&me.id)).unwrap();
-    std::fs::write(profiles::dir_of(&me.id).join("finance.db"), b"x").unwrap();
+    std::fs::write(profiles::dir_of(&me.id).join("anser.db"), b"x").unwrap();
     auth::save_token(&me.token_key, "tok").unwrap();
     for f in ["theme.toml", "invest.toml.enc", "backup-identity.txt", "unrelated.txt"] {
         std::fs::write(cfg.join(f), b"x").unwrap();
