@@ -437,15 +437,32 @@ fn test_source(req: &mut Request, key: &str) -> Result<Reply> {
 
 fn put_profile(req: &mut Request) -> Result<Reply> {
     let body = json_body(req, 16 * 1024)?;
+    let conn = db::open()?;
+    let Some(body) = profile_over(profile::bundle_profile(&conn), body) else {
+        return Ok(bad("not a profile: send a JSON object"));
+    };
     let p: profile::Profile = match serde_json::from_value(body) {
         Ok(p) => p,
         Err(e) => return Ok(bad(format!("not a profile: {e}"))),
     };
-    let conn = db::open()?;
     match profile::put(&conn, &p) {
         Ok(()) => Ok(Reply::json(&json!({"ok": true, "profile": profile::bundle_profile(&conn)}))),
         Err(e) => Ok(bad(e.to_string())),
     }
+}
+
+/// PUT /api/profile changes the fields it sends: one it leaves out keeps
+/// its value (`current`, `null` before the first save). A client that built
+/// its body before the profile had loaded once blanked a set-up account's
+/// name, aliases and home this way. To clear a field, send it empty.
+fn profile_over(current: Value, body: Value) -> Option<Value> {
+    let Value::Object(body) = body else { return None };
+    let mut p = match current {
+        Value::Object(o) => o,
+        _ => serde_json::Map::new(),
+    };
+    p.extend(body);
+    Some(Value::Object(p))
 }
 
 fn put_setting(req: &mut Request, key: &str) -> Result<Reply> {

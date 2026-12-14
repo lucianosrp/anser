@@ -38,6 +38,11 @@ pub fn pull() -> Result<SyncReport> {
     bail!("reload the page to fetch the latest data")
 }
 
+/// The web app's server is the page's origin: nothing to look for.
+pub fn find_server(_typed: &str) -> Result<String> {
+    bail!("the web app is connected to the server it was loaded from")
+}
+
 pub fn healthz(_server: &str) -> Result<Duration> {
     bail!("the web app is connected to the server it was loaded from")
 }

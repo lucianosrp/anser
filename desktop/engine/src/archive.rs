@@ -181,7 +181,7 @@ pub fn mem_db(bytes: &[u8], read_only: bool) -> Result<Connection> {
     Ok(c)
 }
 
-fn image(conn: &Connection, schema: &str) -> Result<Vec<u8>> {
+fn image(conn: &mut Connection, schema: &str) -> Result<Vec<u8>> {
     Ok(delete_mode(conn.serialize(schema)?.to_vec()))
 }
 
@@ -331,13 +331,13 @@ fn pack(manifest: &Manifest, entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
 pub fn build(tree: &Tree, opts: &ExportOpts) -> Result<(Manifest, Vec<u8>)> {
     anyhow::ensure!(tree.db.exists(), "no database at {}", tree.db.display());
     let snap = db::snapshot_bytes_of(&tree.db)?;
-    let conn = mem_db(&snap, false)?;
+    let mut conn = mem_db(&snap, false)?;
     let db_bytes = if opts.scope.is_full() {
         snap
     } else {
         apply_scope(&conn, &opts.scope)?;
         conn.execute_batch("VACUUM")?;
-        image(&conn, "main")?
+        image(&mut conn, "main")?
     };
     let mut entries: Vec<(String, Vec<u8>)> = vec![(DB_ENTRY.into(), db_bytes)];
     for (name, path) in originals(tree, &opts.scope, &conn)? {
@@ -803,10 +803,10 @@ fn rewrite_paths(conn: &Connection, schema: &str, from: &str, to: &Path) -> Resu
 
 /// The whole archive as this tree's database, atomically (fresh, replace).
 fn install_db(a: &Archive, tree: &Tree) -> Result<()> {
-    let conn = mem_db(a.db_bytes(), false)?;
+    let mut conn = mem_db(a.db_bytes(), false)?;
     db::apply_schema(&conn)?;
     rewrite_paths(&conn, "main", &a.manifest.transactions_dir, &tree.transactions)?;
-    let bytes = image(&conn, "main")?;
+    let bytes = image(&mut conn, "main")?;
     drop(conn);
     std::fs::create_dir_all(tree.data_dir())?;
     let tmp = tree.db.with_extension("db.import-tmp");

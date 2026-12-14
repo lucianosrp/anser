@@ -142,6 +142,13 @@ fn pairing_login_sources_settings() {
     let bundle = js(&b);
     assert_eq!(bundle["user_settings"]["budgets"]["monthly"]["Dining"], json!(2200.0));
     assert_eq!(bundle["profile"]["base_currency"], json!("EUR"));
+    // a save changes only the fields it sends: the rest keep their values
+    let (s, _, b) = call("PUT", "/api/profile", auth_h, Some(json!({"onboarding_step": "you"})));
+    assert_eq!(s, 200, "{}", String::from_utf8_lossy(&b));
+    let p = js(&b)["profile"].clone();
+    assert_eq!((p["name"].clone(), p["home_country"].clone(), p["base_currency"].clone()), (json!("Test"), json!("DE"), json!("EUR")), "{p}");
+    assert_eq!(p["onboarding_step"], json!("you"));
+    assert_eq!(call("PUT", "/api/profile", auth_h, Some(json!(["not", "a", "profile"]))).0, 400);
     assert_eq!(call("PUT", "/api/settings/secrets", auth_h, Some(json!({}))).0, 404);
 
     // sources: the catalog, a refused trading key, a saved read-only key

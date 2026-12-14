@@ -583,8 +583,9 @@ impl Wiz {
 
     #[cfg(not(target_family = "wasm"))]
     fn connect(self) {
-        // a bare address gets its likeliest scheme (find_server tries the other too)
-        let url = finance_core::sync::server_candidates(&Self::val(self.url)).into_iter().next().unwrap_or_default();
+        let typed = Self::val(self.url);
+        // the likeliest address, to tell whether this computer's own server is meant
+        let url = finance_core::sync::server_candidates(&typed).into_iter().next().unwrap_or_default();
         if url.is_empty() {
             self.note.set(Some((false, "Enter the server's address.".into())));
             return;
@@ -598,8 +599,8 @@ impl Wiz {
                 if local {
                     finance_core::local_server::ensure(&url, &finance_core::cache::dir().join("anser-server.log"))?;
                 }
-                // a bare host, or http:// to a server that only speaks https: the one that answers
-                let url = finance_core::sync::find_server(&url).map_err(|e| format!("{url} doesn't answer: {e:#}"))?;
+                // any scheme, port or tailnet short name: the address that answers
+                let url = finance_core::sync::find_server(if local { &url } else { &typed }).map_err(|e| format!("{e:#}"))?;
                 finance_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
                 finance_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
             })

@@ -631,7 +631,7 @@ mod tests {
     }
 
     fn db_image() -> Vec<u8> {
-        let c = Connection::open_in_memory().unwrap();
+        let mut c = Connection::open_in_memory().unwrap();
         c.execute_batch("CREATE TABLE ingested_files(path TEXT, file_hash TEXT); INSERT INTO ingested_files VALUES('/t/secret-bank.csv','h1');").unwrap();
         c.serialize("main").unwrap().to_vec()
     }
