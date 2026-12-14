@@ -1865,19 +1865,27 @@ impl FinanceApp {
     }
 
     /// GET {url}/healthz for the URL in the field, off the UI thread.
-    pub(crate) fn test_connection(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn test_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(self.conn_test, ConnTest::Running) {
             return;
         }
-        let url = self.server_input.read(cx).value().trim().to_string();
+        let typed = self.server_input.read(cx).value().trim().to_string();
         self.conn_test = ConnTest::Running;
         cx.notify();
-        let task = cx.background_spawn(async move { sync::healthz(&url).map(|d| (url, d)) });
-        cx.spawn(async move |this, cx| {
+        // any way of writing the address: the one that answers is the one to save
+        let task = cx.background_spawn(async move {
+            let url = sync::find_server(&typed)?;
+            sync::healthz(&url).map(|d| (typed, url, d))
+        });
+        cx.spawn_in(window, async move |this, cx| {
             let res = task.await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 this.conn_test = match res {
-                    Ok((url, d)) => ConnTest::Ok(format!("{url} answered in {} ms", d.as_millis())),
+                    Ok((typed, url, d)) if url != typed.trim_end_matches('/') => {
+                        this.server_input.update(cx, |i, cx| i.set_value(url.clone(), window, cx));
+                        ConnTest::Ok(format!("Found it at {url} ({} ms). Save to keep it.", d.as_millis()))
+                    }
+                    Ok((_, url, d)) => ConnTest::Ok(format!("{url} answered in {} ms", d.as_millis())),
                     Err(e) => ConnTest::Failed(format!("{e:#}")),
                 };
                 cx.notify();

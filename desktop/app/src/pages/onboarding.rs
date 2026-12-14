@@ -560,22 +560,25 @@ impl Onboarding {
     /// machine? Answered: on to the next card.
     #[cfg(not(target_family = "wasm"))]
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let url = Self::val(&self.url, cx).trim_end_matches('/').to_string();
-        if url.is_empty() {
+        let typed = Self::val(&self.url, cx);
+        // any way of writing the address: with or without http(s)://, a port
+        let Some(first) = finance_core::sync::server_candidates(&typed).into_iter().next() else {
             self.note = Some((false, "Enter the server's address.".into()));
             return;
-        }
+        };
         self.busy = true;
         // this machine's server: reused when it answers, else started (the app owns it)
-        let local = finance_core::local_server::is_loopback(&url);
-        self.note = local.then(|| (true, "Starting the local server…".to_string()));
+        let local = finance_core::local_server::is_loopback(&first);
+        self.note = Some((true, if local { "Starting the local server…" } else { "Looking for the server…" }.to_string()));
         let task = cx.background_spawn(async move {
-            if local {
-                finance_core::local_server::ensure(&url, &finance_core::cache::dir().join("anser-server.log"))?;
-            }
-            finance_core::sync::healthz(&url).map_err(|e| format!("{url} doesn't answer: {e:#}"))?;
+            let url = if local {
+                finance_core::local_server::ensure(&first, &finance_core::cache::dir().join("anser-server.log"))?;
+                first
+            } else {
+                finance_core::sync::find_server(&typed).map_err(|e| format!("{e:#}"))?
+            };
             finance_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
-            finance_core::auth::whoami(&url).map_err(|e| format!("{e:#}"))
+            finance_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
         });
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -584,11 +587,16 @@ impl Onboarding {
                 let _ = this.update(cx, |this, cx| {
                     this.busy = false;
                     match r {
-                        Ok(who) => {
+                        Ok((who, url)) => {
+                            // the address that answered, as it will be saved
+                            this.url.update(cx, |i, cx| i.set_value(url, window, cx));
+                            this.note = None;
                             let known = who.known() && !who.no_data_yet();
                             this.w.server_answered(known);
                             this.who = Some(who);
                             if known {
+                                // this machine is signed in already: a set-up account goes to its data
+                                this.close_when_set_up = true;
                                 signin::signed_in();
                                 this.load(cx);
                             }
@@ -644,7 +652,7 @@ impl Onboarding {
             this.busy = false;
             this.submit.answered();
             match r {
-                Ok(resp) if resp.ok() => this.signed_in(cx),
+                Ok(resp) if resp.ok() => this.code_signed_in(cx),
                 Ok(resp) => this.note = Some((false, signin::refusal(resp.status, &resp.json()))),
                 Err(e) => this.note = Some((false, format!("The server didn't answer: {e}"))),
             }
@@ -661,7 +669,7 @@ impl Onboarding {
                     this.busy = false;
                     this.submit.answered();
                     match r {
-                        Ok(_) => this.signed_in(cx),
+                        Ok(_) => this.code_signed_in(cx),
                         Err(e) => this.note = Some((false, e)),
                     }
                     cx.notify();
@@ -742,6 +750,13 @@ impl Onboarding {
             }));
             cx.notify();
         }
+    }
+
+    /// A pairing code is for an account that exists: when it is set up
+    /// already, straight to its data, not through its setup again.
+    fn code_signed_in(&mut self, cx: &mut Context<Self>) {
+        self.close_when_set_up = true;
+        self.signed_in(cx);
     }
 
     fn signed_in(&mut self, cx: &mut Context<Self>) {

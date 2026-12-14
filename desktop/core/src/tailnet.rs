@@ -113,6 +113,16 @@ pub fn decode_a(msg: &[u8], id: u16) -> Result<Vec<Ipv4Addr>> {
     Ok(out)
 }
 
+/// This machine's tailnet DNS suffix ("tail1234.ts.net"), from `tailscale
+/// status --json`, so a short name like "raspberrypi" becomes the full one
+/// its certificate is for. None without Tailscale.
+pub fn dns_suffix() -> Option<String> {
+    let out = std::process::Command::new("tailscale").args(["status", "--json"]).stderr(std::process::Stdio::null()).output().ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let s = v.get("MagicDNSSuffix")?.as_str()?.trim_matches('.');
+    (!s.is_empty()).then(|| s.to_string())
+}
+
 /// Ask a DNS server (MagicDNS by default) for `name`'s A records over UDP.
 pub fn query_a(server: SocketAddr, name: &str, timeout: Duration) -> Result<Vec<Ipv4Addr>> {
     let id = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(7)
