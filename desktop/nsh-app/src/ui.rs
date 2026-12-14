@@ -499,3 +499,18 @@ pub fn task(fut: impl std::future::Future<Output = ()> + 'static) {
         spawn(fut);
     });
 }
+
+/// `nsh_core::blocking` has no WebAssembly build (no threads): there, the
+/// work runs inline, which only the quick local jobs do (the desktop's slow
+/// ones, SQLite and HTTP, don't exist on the web).
+#[cfg(target_family = "wasm")]
+pub fn blocking<R>(f: impl FnOnce() -> R) -> impl std::future::Future<Output = Result<R, String>> {
+    async move { Ok(f()) }
+}
+
+/// A page, or a card, that only the desktop app has: a short note in place
+/// of it (the web build's stand-ins, `pages/*_web.rs`).
+#[cfg(target_family = "wasm")]
+pub fn desktop_only(title: &str, why: &str) -> View {
+    card().p(px(sp::XL)).gap(px(sp::XS)).max_w(px(760.0)).child(self::title(title.to_owned())).child(caption_wrap(why.to_owned()))
+}

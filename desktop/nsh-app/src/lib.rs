@@ -11,12 +11,18 @@
 //! The shell's chrome is in `shell` (the sidebar and its icon rail, the compact
 //! phone layout's tab bar) and `accounts_menu` (switching accounts).
 
+// the web build stubs out what only a desktop has (see web.rs)
+#![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports))]
+
+#[cfg_attr(target_family = "wasm", path = "accounts_menu_web.rs")]
 pub mod accounts_menu;
 pub mod category;
 pub mod charts;
 pub mod filterbar;
+#[cfg(not(target_family = "wasm"))]
 #[path = "../../app/src/downloads.rs"]
 pub mod downloads;
+#[cfg(not(target_family = "wasm"))]
 #[path = "../../app/src/formats.rs"]
 pub mod formats;
 pub mod fmt;
@@ -31,7 +37,10 @@ pub mod shell;
 pub mod store;
 pub mod theme;
 pub mod ui;
+#[cfg_attr(target_family = "wasm", path = "unlock_web.rs")]
 pub mod unlock;
+#[cfg(target_family = "wasm")]
+pub mod web;
 pub mod zoom;
 
 use crate::zoom::px;
@@ -43,6 +52,8 @@ use nsh_core::{element::desktop::window as app_window, prelude::*};
 use pages::{Page, projection::Growth};
 use store::{Missing, Store};
 use ui::{sp, ts};
+#[cfg(target_family = "wasm")]
+use crate::ui::blocking;
 
 #[native_module("anser/native")]
 fn native(registry: &mut Registry) {
@@ -218,6 +229,9 @@ impl Ui {
 
 #[component]
 pub fn App() -> impl IntoElement {
+    // the web build: fetch hooks and the origin as the server, before anything asks
+    #[cfg(target_family = "wasm")]
+    web::install();
     let cfg = theme::Config::load();
     zoom::set(cfg.zoom);
     theme::set_terminal(cfg.palette == "terminal");
@@ -360,7 +374,11 @@ fn apply_tokens(cfg: &theme::Config) {
 /// Reads the local copy off the UI thread, then shows it.
 fn load(ui: Ui) {
     ui::task(async move {
+        #[cfg(not(target_family = "wasm"))]
         let loaded = blocking(store::load).await;
+        // the page fetches its data in the browser (no threads, no SQLite)
+        #[cfg(target_family = "wasm")]
+        let loaded: Result<Result<Store, Missing>, String> = Ok(store::load_web().await);
         let s = match loaded {
             Ok(Ok(s)) => Ok(Rc::new(s)),
             Ok(Err(m)) => Err(m),
@@ -371,7 +389,8 @@ fn load(ui: Ui) {
             ui.cf.load(st.calendar.clone());
         }
         // a copy over an hour old (or none): pull a fresh one, once
-        let stale = match &s {
+        // (the web build fetched it just now: a sync there is a reload)
+        let stale = !cfg!(target_family = "wasm") && match &s {
             Ok(st) => st.bundle.generated_at().is_none_or(|ms| chrono::Utc::now().timestamp_millis() - ms > 3_600_000),
             Err(_) => true,
         };

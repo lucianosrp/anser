@@ -211,6 +211,7 @@ impl Adm {
                     return self.dz_note.set(Some((false, e)));
                 }
             }
+            #[cfg(not(target_family = "wasm"))]
             if dz.here {
                 let keep = dz.keep_backup_key;
                 if let Ok(Err(e)) = blocking(move || finance_core::profiles::wipe_local(keep).map_err(|e| format!("{e:#}"))).await {

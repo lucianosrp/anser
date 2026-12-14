@@ -5,7 +5,9 @@
 
 pub mod account;
 pub mod admin;
+#[cfg_attr(target_family = "wasm", path = "assistants_web.rs")]
 pub mod assistants;
+#[cfg_attr(target_family = "wasm", path = "backups_web.rs")]
 pub mod backups;
 pub mod banks;
 pub mod budgets;
@@ -14,7 +16,9 @@ pub mod cashflow;
 pub mod coverage;
 pub mod crypto;
 pub mod dca_view;
+#[cfg_attr(target_family = "wasm", path = "doctor_web.rs")]
 pub mod doctor;
+#[cfg_attr(target_family = "wasm", path = "downloads_web.rs")]
 pub mod downloads;
 pub mod home_setup;
 pub mod invest;
@@ -30,7 +34,9 @@ pub mod subscriptions;
 pub mod transactions;
 pub mod travel;
 pub mod supported;
+#[cfg_attr(target_family = "wasm", path = "upload_web.rs")]
 pub mod upload;
+#[cfg_attr(target_family = "wasm", path = "vault_web.rs")]
 pub mod vault;
 
 use finance_core::capabilities::Capabilities;

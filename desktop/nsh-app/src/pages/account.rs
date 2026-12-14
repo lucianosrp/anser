@@ -54,6 +54,8 @@ use super::settings::{field, row};
 use super::sources::{Json, json_of};
 use crate::ui::{self, Btn, sp, ts};
 use crate::zoom::px;
+#[cfg(target_family = "wasm")]
+use crate::ui::blocking;
 
 pub(super) type Note = Option<(bool, String)>;
 
@@ -129,7 +131,7 @@ impl Acct {
             who: signal(Who::Asking),
             loaded: signal(false),
             code: s(""),
-            device_name: signal(finance_core::auth::default_device_name()),
+            device_name: signal(default_device_name()),
             submit: signal(CodeSubmit::default()),
             pairing: signal(false),
             pair_note: signal(None),
@@ -191,6 +193,7 @@ impl Acct {
                 Ok(v) => {
                     let w: WhoAmI = serde_json::from_value(v).unwrap_or_default();
                     // the sidebar and the accounts on this computer name the account
+                    #[cfg(not(target_family = "wasm"))]
                     if !crate::store::demo() {
                         if let Some(u) = &w.user {
                             let _ = finance_core::profiles::set_identity(&u.name, Some(u.id));
@@ -251,6 +254,14 @@ impl Acct {
         let path = if refresh { "/api/profile/avatar?refresh=1" } else { "/api/profile/avatar" };
         ui::task(async move {
             match client::send(Request::new("GET", path)).await {
+                // the browser has no files: the picture it fetched with the data
+                // (finance_core::preload) is the one the avatar draws
+                #[cfg(target_family = "wasm")]
+                Ok(r) if r.status == 200 && r.body.starts_with(b"\x89PNG") => {
+                    finance_core::preload::set_avatar(Some(r.body));
+                    self.av_busy.set(false);
+                }
+                #[cfg(not(target_family = "wasm"))]
                 Ok(r) if r.status == 200 && r.body.starts_with(b"\x89PNG") => {
                     let stamp = self.spec().updated.unwrap_or(0);
                     let file = finance_core::cache::dir().join(format!("avatar-{stamp}.png"));
@@ -319,6 +330,18 @@ impl Acct {
         self.pairing.set(true);
         self.pair_note.set(None);
         ui::task(async move {
+            // the browser: a session cookie from the server it came from
+            #[cfg(target_family = "wasm")]
+            let r: Result<Result<WebDev, String>, String> = {
+                let _ = (&server, &name);
+                let body = json!({"code": code, "resume_key": finance_core::signin::resume_key()});
+                Ok(match client::send(Request::new("POST", "/api/login").json(&body)).await {
+                    Ok(resp) if resp.ok() => Ok(WebDev { name: "this browser".into() }),
+                    Ok(resp) => Err(finance_core::signin::refusal(resp.status, &resp.json())),
+                    Err(e) => Err(e),
+                })
+            };
+            #[cfg(not(target_family = "wasm"))]
             let r = blocking(move || finance_core::auth::pair(&server, &code, &name).map_err(|e| format!("{e:#}"))).await;
             self.pairing.set(false);
             let mut s = self.submit.get_untracked();
@@ -372,7 +395,16 @@ impl Acct {
         self.exit.set(Exit::Working);
         let server = finance_core::cache::server_url();
         ui::task(async move {
+            // the browser: the server ends the session, the page reloads on the sign-in screen
+            #[cfg(target_family = "wasm")]
+            {
+                let _ = (&server, good);
+                let _ = client::send(Request::new("POST", "/api/logout")).await;
+                return leave();
+            }
+            #[cfg(not(target_family = "wasm"))]
             let r = blocking(move || finance_core::auth::logout(&server, !good).map_err(|e| format!("{e:#}"))).await;
+            #[cfg(not(target_family = "wasm"))]
             match r {
                 Ok(Ok(Some(code))) => {
                     self.copied.set(false);
@@ -393,9 +425,12 @@ impl Acct {
         ui::task(async move {
             match json_of(client::send(Request::new("POST", "/api/me/delete").json(&json!({"purge": purge}))).await) {
                 Ok(_) => {
-                    let me = finance_core::profiles::active();
-                    if finance_core::profiles::remove(&me.id).is_err() {
-                        let _ = finance_core::auth::forget(&finance_core::cache::server_url());
+                    #[cfg(not(target_family = "wasm"))]
+                    {
+                        let me = finance_core::profiles::active();
+                        if finance_core::profiles::remove(&me.id).is_err() {
+                            let _ = finance_core::auth::forget(&finance_core::cache::server_url());
+                        }
                     }
                     relaunch();
                 }
@@ -539,6 +574,14 @@ impl Default for Acct {
 
 /// This computer lets go of the account: the token goes, and the account (or
 /// its local copy, when it is the only one), then the app starts again.
+#[cfg(target_family = "wasm")]
+pub(super) fn leave() {
+    // the session is the server's to end: the page again, on the sign-in screen
+    finance_core::signin::user_action();
+    relaunch()
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(super) fn leave() -> ! {
     let p = finance_core::profiles::active();
     let _ = finance_core::auth::forget_key(&p.token_key);
@@ -552,7 +595,15 @@ pub(super) fn leave() -> ! {
 
 /// Start this program again with the same arguments: the account in use
 /// changed, so every page and cache starts clean.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn relaunch() -> ! {
+    restart(&Restart::default())
+}
+
+/// The web: the page again (a navigation: the app that runs on is the old one
+/// until the browser swaps the document).
+#[cfg(target_family = "wasm")]
+pub(crate) fn relaunch() {
     restart(&Restart::default())
 }
 
@@ -569,6 +620,17 @@ pub(crate) struct Restart<'a> {
 }
 
 /// [`relaunch`], with changes (the accounts menu).
+#[cfg(target_family = "wasm")]
+pub(crate) fn restart(how: &Restart) {
+    // the page again: with `?demo=1` to try the demo, without to leave it
+    let _ = match how.demo {
+        Some(true) => finance_core::demo::enter_web(),
+        Some(false) => finance_core::demo::leave_web(),
+        None => finance_core::sync::pull().is_ok(),
+    };
+}
+
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn restart(how: &Restart) -> ! {
     // exec doesn't run Drop: stop the local server this app owns first
     finance_core::local_server::stop_owned();
@@ -904,7 +966,7 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
         _ => card,
     };
     sign_out_flow(a, card)
-        .child(row("Token kept in", ui::caption_wrap(finance_core::auth::store_label())))
+        .child(row("Token kept in", ui::caption_wrap(token_label())))
         .when_some(note(a.pair_note.get()), |d, n| d.child(n))
 }
 
@@ -972,4 +1034,27 @@ mod tests {
         assert_eq!(when_of(None, "%H:%M"), None);
         assert!(when_of(Some(1_700_000_000_000), "last seen %d %b %H:%M").unwrap().starts_with("last seen "));
     }
+}
+
+/// What this device is called to the server.
+fn default_device_name() -> String {
+    #[cfg(target_family = "wasm")]
+    return "this browser".into();
+    #[cfg(not(target_family = "wasm"))]
+    finance_core::auth::default_device_name()
+}
+
+/// Where this device keeps its sign-in.
+fn token_label() -> String {
+    #[cfg(target_family = "wasm")]
+    return "this browser's session cookie".into();
+    #[cfg(not(target_family = "wasm"))]
+    finance_core::auth::store_label()
+}
+
+/// What the browser's sign-in answers with (the desktop's is the device the
+/// server made).
+#[cfg(target_family = "wasm")]
+struct WebDev {
+    name: String,
 }

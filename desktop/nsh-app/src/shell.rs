@@ -112,15 +112,31 @@ fn tip(s: String) -> impl nsh_core::element::IntoTooltip {
         .border_color(current_theme().border).child(text(s).text_size(px(ts::CAPTION)))
 }
 
+/// The account's label and the server's short host, for the brand.
+#[cfg(not(target_family = "wasm"))]
+fn account_names() -> (String, String) {
+    let p = finance_core::profiles::active();
+    let host = finance_core::profiles::short_host(&p.url).to_owned();
+    (p.label, host)
+}
+
+/// The browser has no accounts list: the signed-in user's name (the profile
+/// the page fetched) over the server it was served from.
+#[cfg(target_family = "wasm")]
+fn account_names() -> (String, String) {
+    let url = finance_core::cache::server_url();
+    let host = url.split("://").nth(1).unwrap_or(&url).to_owned();
+    (String::new(), host)
+}
+
 /// The avatar tile and, when full, the name over the server.
 fn brand(ui: Ui, rail: bool) -> AnyElement {
     let (title, who) = if store::demo() {
         (finance_core::demo::NAME.to_owned(), finance_core::demo::LABEL.to_owned())
     } else {
-        let p = finance_core::profiles::active();
-        let host = finance_core::profiles::short_host(&p.url);
-        let title = if p.label.is_empty() { "Anser".to_owned() } else { p.label.clone() };
-        (title, if host.is_empty() { "local-first".to_owned() } else { host.to_owned() })
+        let (label, host) = account_names();
+        let title = if label.is_empty() { "Anser".to_owned() } else { label };
+        (title, if host.is_empty() { "local-first".to_owned() } else { host })
     };
     // initials, as the GPUI app's avatar: "Alex Demo" -> "AD"
     let initial: String = title.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
@@ -148,7 +164,7 @@ fn avatar_tile(initial: String, size: f32) -> View {
 
 /// The header's avatar on the phone layout: it opens the accounts menu.
 pub(crate) fn header_avatar(ui: Ui) -> AnyElement {
-    let name = if store::demo() { finance_core::demo::NAME.to_owned() } else { finance_core::profiles::active().label };
+    let name = if store::demo() { finance_core::demo::NAME.to_owned() } else { account_names().0 };
     let initial: String = name.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
     let initial = if initial.is_empty() { "A".to_owned() } else { initial };
     let acct = ui.set.acct;

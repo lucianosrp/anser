@@ -85,6 +85,12 @@ pub(crate) fn android() -> bool {
     cfg!(target_os = "android")
 }
 
+/// The browser: its server is the page's own origin (no "where" card, no
+/// local copy to protect), and it signs in with a session cookie.
+pub(crate) fn web() -> bool {
+    cfg!(target_family = "wasm")
+}
+
 /// Dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING opens the wizard at start;
 /// a step key (`money`, `protect`, ...) starts it there.
 pub fn dev_aid() -> Option<String> {
@@ -159,7 +165,7 @@ impl Wiz {
         let s = |v: &str| signal(v.to_string());
         Wiz {
             open: signal(false),
-            w: signal(Wizard::new(false)),
+            w: signal(Wizard::new(web())),
             closable: signal(false),
             close_when_set_up: signal(false),
             cancel: signal(false),
@@ -209,7 +215,7 @@ impl Wiz {
     /// The wizard from the start (the welcome card). `closable`: opened from
     /// the app, so its X leaves.
     pub fn open_fresh(self, closable: bool) {
-        self.begin(Wizard::new(false), false, closable);
+        self.begin(Wizard::new(web()), false, closable);
     }
 
     /// The server turned this device away: the sign-in step, first.
@@ -217,7 +223,7 @@ impl Wiz {
         if self.open.get_untracked() {
             return;
         }
-        self.begin(Wizard::signing_in(false), true, false);
+        self.begin(Wizard::signing_in(web()), true, false);
     }
 
     /// Open by itself, once per session: the empty-server case.
@@ -248,6 +254,7 @@ impl Wiz {
         self.w.set(w);
         self.closable.set(closable);
         self.close_when_set_up.set(close_when_set_up);
+        #[cfg(not(target_family = "wasm"))]
         self.cancel.set(finance_core::profiles::cancellable());
         let locale = finance_core::locale::detect();
         self.url.set(finance_core::cache::server_url());
@@ -277,9 +284,11 @@ impl Wiz {
         self.keyring.set(if android() { Some(false) } else { None });
         self.open.set(true);
         self.load();
-        if !android() {
+        // (no keyring in the browser: nothing to probe)
+        if !android() && !web() {
             // the keyring probe may wait on D-Bus: off the UI thread
             ui::task(async move {
+                #[cfg(not(target_family = "wasm"))]
                 if let Ok((ok, missing)) = blocking(|| (finance_core::replica::keyring_available(), finance_core::backups::identity().is_none())).await {
                     self.keyring.set(Some(ok));
                     self.key_missing.set(missing);
@@ -497,6 +506,7 @@ impl Wiz {
     /// The wizard is over: an added account that never signed in goes (and
     /// the app starts again on the one in use before); the rest closes.
     fn leave(self) {
+        #[cfg(not(target_family = "wasm"))]
         if finance_core::profiles::cancel_unfinished().unwrap_or(false) {
             crate::pages::account::relaunch();
         }
@@ -566,6 +576,12 @@ impl Wiz {
 
     /// Desktop "where": does the server answer, and does it know this
     /// machine? Answered: on to the next card.
+    #[cfg(target_family = "wasm")]
+    fn connect(self) {
+        // the browser has no "where" card: its server is the page's own
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     fn connect(self) {
         // a bare address gets its likeliest scheme (find_server tries the other too)
         let url = finance_core::sync::server_candidates(&Self::val(self.url)).into_iter().next().unwrap_or_default();
@@ -657,6 +673,17 @@ impl Wiz {
         self.note.set(None);
         let server = finance_core::cache::server_url();
         ui::task(async move {
+            // the browser: a session cookie from the server it came from
+            #[cfg(target_family = "wasm")]
+            let r = {
+                let _ = &server;
+                match client::send(Request::new("POST", "/api/login").json(&json!({"code": code, "resume_key": signin::resume_key()}))).await {
+                    Ok(resp) if resp.ok() => Ok(()),
+                    Ok(resp) => Err(signin::refusal(resp.status, &resp.json())),
+                    Err(e) => Err(format!("The server didn't answer: {e}")),
+                }
+            };
+            #[cfg(not(target_family = "wasm"))]
             let r = blocking(move || finance_core::auth::pair(&server, &code, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}")))
                 .await
                 .unwrap_or_else(|e| Err(format!("{e:?}")));
@@ -694,12 +721,26 @@ impl Wiz {
         self.note.set(None);
         let server = finance_core::cache::server_url();
         ui::task(async move {
-            let r = blocking(move || finance_core::auth::signup(&server, &name, &email, &invite, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}")))
+            // the browser: the account and its session cookie in one call
+            #[cfg(target_family = "wasm")]
+            let r = {
+                let _ = &server;
+                match client::send(Request::new("POST", "/api/signup/session").json(&json!({"name": name, "email": email, "invite": invite}))).await {
+                    Ok(resp) if resp.ok() => {
+                        let v = resp.json();
+                        Ok((v["data"].as_bool().unwrap_or(true), v["note"].as_str().map(String::from)))
+                    }
+                    Ok(resp) => Err(signin::refusal(resp.status, &resp.json())),
+                    Err(e) => Err(format!("The server didn't answer: {e}")),
+                }
+            };
+            #[cfg(not(target_family = "wasm"))]
+            let r = blocking(move || finance_core::auth::signup(&server, &name, &email, &invite, &finance_core::auth::default_device_name()).map(|a| (a.data, a.note)).map_err(|e| format!("{e:#}")))
                 .await
                 .unwrap_or_else(|e| Err(format!("{e:?}")));
             self.busy.set(false);
             match r {
-                Ok(a) => self.account_made(a.data, a.note),
+                Ok((data, note)) => self.account_made(data, note),
                 Err(e) => self.note.set(Some((false, e))),
             }
         });
@@ -769,6 +810,14 @@ impl Wiz {
     /// and for the admin make the nightly-backup key and hand it to the
     /// server. A key already there is kept: a new one would orphan the
     /// backups sealed to the old.
+    #[cfg(target_family = "wasm")]
+    fn protect(self) {
+        // the browser keeps no copy on disk (the card never shows)
+        self.protected.set(true);
+        self.advance();
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     fn protect(self) {
         use finance_core::{backups, replica};
         let want_enc = self.protect_on.get_untracked() && !self.sealed.get_untracked();

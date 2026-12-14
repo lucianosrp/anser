@@ -115,6 +115,13 @@ impl Set {
         self.conn.set(Conn::Running);
         ui::task(async move {
             // a bare host, or http:// to an https-only server: the address that answers
+            #[cfg(target_family = "wasm")]
+            let r: Result<Result<(String, std::time::Duration), String>, String> = {
+                // the browser's server is the page's own
+                let _ = &url;
+                Ok(finance_core::sync::healthz(&url).map(|d| (url.clone(), d)).map_err(|e| format!("{e:#}")))
+            };
+            #[cfg(not(target_family = "wasm"))]
             let r = blocking(move || {
                 let found = || -> anyhow::Result<_> {
                     let url = finance_core::sync::find_server(&url)?;

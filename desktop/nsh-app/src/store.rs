@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use chrono::NaiveDate;
-use finance_core::{Bundle, Ledger, cache, filter::Trips, recurring, search::Searcher};
+use finance_core::{Bundle, Ledger, filter::Trips, recurring, search::Searcher};
 use serde::Deserialize;
 
 static DEMO: AtomicBool = AtomicBool::new(false);
@@ -24,7 +24,10 @@ pub fn set_demo(on: bool) {
     DEMO.store(on, Ordering::Relaxed);
     // every request (client::send, sync, uploads) is the demo's: answered
     // locally, never sent to the real server
+    #[cfg(not(target_family = "wasm"))]
     finance_core::demo::force(on);
+    #[cfg(target_family = "wasm")]
+    finance_core::demo::set_active(on);
 }
 
 pub fn demo() -> bool {
@@ -68,6 +71,7 @@ pub enum Missing {
 }
 
 /// Load the local copy (blocking: call it off the UI thread).
+#[cfg(not(target_family = "wasm"))]
 pub fn load() -> Result<Store, Missing> {
     let dir = if demo() {
         let dir = finance_core::profiles::dir_of(finance_core::demo::ID);
@@ -79,13 +83,40 @@ pub fn load() -> Result<Store, Missing> {
         if finance_core::replica::unlock_for_tools().is_err() && finance_core::replica::locked() {
             return Err(Missing::Locked);
         }
-        cache::dir()
+        finance_core::cache::dir()
     };
     // never synced: nothing to explain
     if !dir.join("finance.db").exists() {
         return Err(Missing::NoCopy(String::new()));
     }
     read(dir).map_err(|e| Missing::NoCopy(format!("{e:#}")))
+}
+
+/// The web's copy: the ledger and the export bundle, fetched from the server
+/// that served the page (`/api/ledger.json`, `/api/export.json`; the demo's
+/// are `/api/demo/*`, no sign-in), parked in `finance_core::preload` where
+/// `Ledger::load` and `Bundle::load` find them, then read as on the desktop.
+/// A 401 is no copy yet (the sign-in screen), not an error.
+#[cfg(target_family = "wasm")]
+pub async fn load_web() -> Result<Store, Missing> {
+    let (lp, bp) = if demo() { ("/api/demo/ledger.json", "/api/demo/export.json") } else { ("/api/ledger.json", "/api/export.json") };
+    let ledger = crate::web::fetch_bytes(lp).await;
+    let bundle = crate::web::fetch_bytes(bp).await;
+    let (l, b) = match (ledger, bundle) {
+        (Ok(l), Ok(b)) => (l, b),
+        (Err(crate::web::Fetch::SignIn), _) | (_, Err(crate::web::Fetch::SignIn)) => return Err(Missing::NoCopy(String::new())),
+        (l, b) => return Err(Missing::NoCopy(l.err().or(b.err()).map(|e| e.to_string()).unwrap_or_default())),
+    };
+    finance_core::preload::set(&l, &b).map_err(|e| Missing::NoCopy(format!("{e:#}")))?;
+    // the avatar, best effort (404: initials; the demo has none)
+    if !demo() {
+        if let Ok(png) = crate::web::fetch_bytes("/api/profile/avatar").await {
+            if png.starts_with(b"\x89PNG") {
+                finance_core::preload::set_avatar(Some(png));
+            }
+        }
+    }
+    read(finance_core::cache::dir()).map_err(|e| Missing::NoCopy(format!("{e:#}")))
 }
 
 fn read(dir: PathBuf) -> Result<Store> {

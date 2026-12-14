@@ -641,7 +641,7 @@ fn protect_body(wiz: Wiz, w: &Wizard) -> View {
                 // its own scope: typing redraws the hint, not the fields
                 .child(dynamic(move || {
                     let (a, b) = (wiz.pass1.get(), wiz.pass2.get());
-                    let (_, hint) = finance_core::backups::strength(&a);
+                    let hint = passphrase_hint(&a);
                     vec![ui::caption(if b.is_empty() || a == b { hint.to_string() } else { "the two differ".into() }).into_element()]
                 })));
         }
@@ -669,7 +669,25 @@ fn done_body(wiz: Wiz) -> View {
     view().gap(px(12.0)).when(wiz.admin(), |d| d.child(owner)).child(phone_body(wiz))
 }
 
+#[cfg(not(target_family = "wasm"))]
+fn passphrase_hint(a: &str) -> &'static str {
+    finance_core::backups::strength(a).1
+}
+
+/// (No passphrase card in the browser.)
+#[cfg(target_family = "wasm")]
+fn passphrase_hint(_a: &str) -> &'static str {
+    ""
+}
+
 /// The phone's QR behind a small link (a server a phone can reach).
+#[cfg(target_family = "wasm")]
+fn phone_body(_wiz: Wiz) -> View {
+    // (it is already on a phone's browser, or it isn't: no QR here)
+    view()
+}
+
+#[cfg(not(target_family = "wasm"))]
 fn phone_body(wiz: Wiz) -> View {
     let t = theme();
     if android() {
