@@ -324,7 +324,7 @@ pub fn render(m: Model, account: AnyElement, cx: &mut Context<FinanceApp>) -> im
                 .on_click(cx.listener(|this, _, _, cx| this.save_server(cx))))
             .child(Button::new("server-test").small().outline().icon(IconName::Globe).label("Test connection")
                 .loading(matches!(m.conn, ConnTest::Running))
-                .on_click(cx.listener(|this, _, _, cx| this.test_connection(cx))))
+                .on_click(cx.listener(|this, _, window, cx| this.test_connection(window, cx))))
             .child(Button::new("server-doctor").small().ghost().label("Doctor…")
                 .tooltip("Every health check, with one-click fixes")
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(GoDoctor), cx)))
