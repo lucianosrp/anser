@@ -128,6 +128,14 @@ const ICONS: &[(&str, &str)] = &[
     ("triangle-alert", include_str!("../assets/icons/triangle-alert.svg")),
     ("file-text", include_str!("../assets/icons/file-text.svg")),
     ("zap", include_str!("../assets/icons/zap.svg")),
+    ("monitor", include_str!("../assets/icons/monitor.svg")),
+    ("server", include_str!("../assets/icons/server.svg")),
+    ("key-round", include_str!("../assets/icons/key-round.svg")),
+    ("user-plus", include_str!("../assets/icons/user-plus.svg")),
+    ("compass", include_str!("../assets/icons/compass.svg")),
+    ("shield-check", include_str!("../assets/icons/shield-check.svg")),
+    ("arrow-left", include_str!("../assets/icons/arrow-left.svg")),
+    ("arrow-right", include_str!("../assets/icons/arrow-right.svg")),
 ];
 
 /// The icon `name` (a Lucide file name), `size` px square. An unknown name

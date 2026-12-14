@@ -144,6 +144,25 @@ Build under the shared lock like every build here:
   or an exchange is called out (its transfers count twice until the
   statement is uploaded). A press opens a source's span, gaps and lag under
   its row (the GPUI page kept them in a tooltip).
+- **Setup wizard** (`src/onboarding/`): the GPUI first-run wizard over the
+  whole window (no sidebar, tab bar or banners). One centred card per step
+  with the shared rules of `finance_core::onboarding`: welcome ("Get
+  started" / "Just try it") → where (this machine's server, or another; on
+  Android only the address) → sign in (pairing code, or a new account) →
+  name → currency and home → picture (Settings, Account's editor) → your
+  money (logo chips) → one card per API key (Settings, Data sources' form)
+  → bank exports → protect this computer's copy (keyring or passphrase; on
+  Android always a passphrase) → first sync → done. It opens by itself on an
+  empty server and, with no local copy, when the sync fails; on the sign-in
+  step when the server answers 401; from Settings, Account ("Run setup
+  again", with an X); after "Add an account" (its X cancels the account);
+  and `FINANCE_DESKTOP_ONBOARDING=<step>` opens it at a step. Enter is the
+  primary button, Esc is Back; progress resumes from `onboarding_step`.
+  On the phone layout the card scrolls under a progress bar and the buttons
+  stack full width in a bar at the bottom. Changes: "Just try it" relaunches
+  on `--demo` (the demo here is a flag; the demo menu also has "Set up for
+  real"), the dotted watermark is still, and a refused key just stays on
+  its card with the server's words.
 - **Doctor:** the server (reachable, version, pairing), the tailnet, the
   replica, the sources, phone access with its QR code, the web app, the
   theme, the logos and the config files, each filling in as it lands, with

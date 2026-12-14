@@ -26,8 +26,8 @@
 //! * The eight "code slots" widget is a plain field that keeps only a code's
 //!   own characters, with a Paste button; the sending rule (once per code,
 //!   `finance_core::signin::CodeSubmit`) is the same.
-//! * "Run setup again" is not here: this app has no onboarding wizard
-//!   (the GPUI app keeps it).
+//! * "Run setup again" (by Save) opens the setup wizard (crate::onboarding)
+//!   over the whole window.
 //! * The demo: nobody is signed in, so there is nothing to sign out of,
 //!   pair or delete; the Device card says so and offers none of it.
 //! * One `Acct` of signals replaces the entities, the `fill_*` flags and the
@@ -167,7 +167,7 @@ impl Acct {
         self.profile.with(|p| Spec::from_profile(p.0.as_ref().unwrap_or(&Value::Null)))
     }
 
-    fn profile_map(self) -> serde_json::Map<String, Value> {
+    pub(crate) fn profile_map(self) -> serde_json::Map<String, Value> {
         self.profile.with_untracked(|p| p.0.as_ref().and_then(|p| p.as_object().cloned())).unwrap_or_default()
     }
 
@@ -220,7 +220,7 @@ impl Acct {
 
     /// A profile arrived (loaded or saved): keep it. `fill`: put it in the
     /// fields too (a load; a save leaves what is typed).
-    fn take_profile(self, p: Value, fill: bool) {
+    pub(crate) fn take_profile(self, p: Value, fill: bool) {
         let spec = Spec::from_profile(&p);
         if fill {
             let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
@@ -551,7 +551,7 @@ pub(super) fn leave() -> ! {
 
 /// Start this program again with the same arguments: the account in use
 /// changed, so every page and cache starts clean.
-pub(super) fn relaunch() -> ! {
+pub(crate) fn relaunch() -> ! {
     restart(&Restart::default())
 }
 
@@ -563,6 +563,8 @@ pub(crate) struct Restart<'a> {
     pub adding: Option<&'a str>,
     /// `--demo` goes (leaving the demo) or comes (trying it)
     pub demo: Option<bool>,
+    /// open the setup wizard at the next start (`FINANCE_DESKTOP_SETUP`)
+    pub setup: bool,
 }
 
 /// [`relaunch`], with changes (the accounts menu).
@@ -577,6 +579,11 @@ pub(crate) fn restart(how: &Restart) -> ! {
             args.push("--demo".into());
         }
         cmd.args(args);
+        if how.setup {
+            cmd.env(crate::accounts_menu::SETUP_ENV, "1");
+        } else {
+            cmd.env_remove(crate::accounts_menu::SETUP_ENV);
+        }
         match how.adding {
             Some(id) => cmd.env(crate::accounts_menu::ADDING_ENV, id),
             None => cmd.env_remove(crate::accounts_menu::ADDING_ENV),
@@ -731,7 +738,7 @@ pub(crate) fn avatar(a: Acct, side: f32) -> Option<View> {
     Some(frame.bg(bg).child(text(spec.letters()).text_size(px(side * 0.38)).font_weight(FontWeight::BOLD).text_color(ink)))
 }
 
-fn avatar_editor(a: Acct) -> View {
+pub(crate) fn avatar_editor(a: Acct) -> View {
     let kind = a.kind.get();
     let busy = a.av_busy.get();
     let caption = |s: &str| ui::caption_wrap(s.to_string());
@@ -781,7 +788,7 @@ fn labelled(label: &str, f: View, w: f32) -> View {
     view().gap(px(3.0)).child(ui::caption(label.to_string())).child(f.w(px(w)))
 }
 
-fn you(a: Acct) -> View {
+fn you(a: Acct, setup: Rc<dyn Fn()>) -> View {
     let locale = finance_core::locale::detect();
     ui::card().gap(px(10.0))
         .child(avatar_editor(a))
@@ -791,7 +798,9 @@ fn you(a: Acct) -> View {
             .child(labelled("Base currency", field(a.p_ccy, &locale.0, move || a.save_profile()), 90.0))
             .child(labelled("Home country", field(a.p_country, &locale.1, move || a.save_profile()), 90.0))
             .child(labelled("Home city", field(a.p_city, "City (optional)", move || a.save_profile()), 160.0)))
-        .child(view().flex_row().child(ui::button("Save", None, Btn::Outline, move || a.save_profile())))
+        .child(view().flex_row().gap(px(8.0))
+            .child(ui::button("Save", None, Btn::Outline, move || a.save_profile()))
+            .child(ui::button("Run setup again", None, Btn::Ghost, move || setup())))
         .child(ui::caption_wrap("The name helps recognise transfers between your own accounts. Amounts are shown in the base currency."))
         .when_some(note(a.profile_note.get()), |d, n| d.child(n))
 }
@@ -923,14 +932,14 @@ fn danger(a: Acct) -> Option<View> {
 }
 
 /// The tab. `signed` runs once this device signed in (the app syncs).
-pub fn render(a: Acct, signed: Rc<dyn Fn()>) -> View {
+pub fn render(a: Acct, signed: Rc<dyn Fn()>, setup: Rc<dyn Fn()>) -> View {
     if !a.loaded.get_untracked() {
         a.refresh();
     }
     let col = |w: f32| view().flex_1().min_w(px(w)).gap(px(sp::M));
     view().gap(px(sp::M))
         .child(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-            .child(col(420.0).child(ui::section("You", "profile, on the server")).child(you(a)))
+            .child(col(420.0).child(ui::section("You", "profile, on the server")).child(you(a, setup)))
             .child(col(360.0).child(ui::section("Device", "pairing with the server")).child(device(a, signed))))
         .when_some(danger(a), |d, z| d.child(view().gap(px(sp::M)).child(ui::section("Danger zone", "can't be undone")).child(z)))
 }

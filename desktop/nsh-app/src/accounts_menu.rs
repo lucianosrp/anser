@@ -8,10 +8,9 @@
 //!   (every page, cache and key starts clean, so nothing of one account's
 //!   data stays on screen for the next).
 //! * *Add an account…*: a server (this one by default), then the app starts
-//!   again on the new account, which has nothing yet: it opens Settings,
-//!   Account, where the pairing code goes (`ADDING_ENV` keeps the account
-//!   through the start's pruning of unfinished ones, main.rs). The GPUI
-//!   app's wizard is not here; the Account tab is the sign-in.
+//!   again on the new account, which has nothing yet: it opens the setup
+//!   wizard on its sign-in step (`ADDING_ENV` keeps the account through the
+//!   start's pruning of unfinished ones, main.rs; the wizard's X cancels it).
 //! * *Account and sign-out…* is that same tab (the sign-out with its code to
 //!   jump back in lives there once; the GPUI menu repeated it in dialogs).
 //! * The demo (`--demo`, a flag here, not a profile as in the GPUI app):
@@ -36,6 +35,10 @@ use crate::Ui;
 /// which the start's pruning of unfinished accounts keeps. Any later start
 /// that has not signed in drops it. The GPUI app's name for it.
 pub const ADDING_ENV: &str = "FINANCE_DESKTOP_ADDING";
+
+/// Set for the next start only by the demo's "Set up for real": it opens the
+/// setup wizard. The GPUI app's name for it.
+pub const SETUP_ENV: &str = "FINANCE_DESKTOP_SETUP";
 
 /// The add-an-account sheet's state.
 #[derive(Clone, Copy)]
@@ -98,6 +101,11 @@ pub(crate) fn leave_demo() {
     restart(&Restart { demo: Some(false), ..Default::default() })
 }
 
+/// Restart on the owner's own data, straight into the setup wizard.
+pub(crate) fn set_up_for_real() {
+    restart(&Restart { demo: Some(false), setup: true, ..Default::default() })
+}
+
 fn note(s: impl Into<SharedString>) -> View {
     view().px(px(8.0)).py(px(4.0)).max_w(px(300.0)).child(ui::caption_wrap(s))
 }
@@ -109,6 +117,7 @@ pub(crate) fn menu_on(ui: Ui, trigger: View) -> AnyElement {
         return m
             .child(note(finance_core::demo::NOTE))
             .child(menu_line())
+            .child(row("Set up for real", "arrow-right", set_up_for_real))
             .child(row("Leave the demo", "x", leave_demo))
             .into_element();
     }
@@ -195,12 +204,11 @@ pub(crate) fn add_sheet(ui: Ui) -> impl IntoElement {
     })
 }
 
-/// What the start shows: an account *Add an account…* made opens Settings,
-/// Account, the only place to sign it in.
+/// What the start shows: an account *Add an account…* made opens the setup
+/// wizard on its sign-in step (it has no token yet).
 pub(crate) fn adding_at_start(ui: Ui) {
     if !crate::store::demo() && std::env::var_os(ADDING_ENV).is_some() {
-        ui.set.tab.set(Tab::Account);
-        ui.page.set(Page::Settings);
+        ui.wiz.open_sign_in();
     }
 }
 

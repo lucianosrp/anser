@@ -23,6 +23,7 @@ pub mod fmt;
 pub mod icon;
 pub mod logo;
 pub mod map;
+pub mod onboarding;
 pub mod pages;
 pub mod palette;
 pub mod saved;
@@ -81,6 +82,8 @@ struct Ui {
     sync: Signal<Sync>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
+    /// the first-run setup wizard, over the whole window while it is open
+    wiz: onboarding::Wiz,
     dl: pages::downloads::Dl,
     /// bumps when the look changes in Settings (every page redraws)
     look: Signal<u32>,
@@ -125,11 +128,24 @@ impl Ui {
                     self.sync.set(Sync::Idle);
                     load(self);
                 }
-                Ok(Err(e)) => self.sync.set(Sync::Failed(e)),
-                Err(e) => self.sync.set(Sync::Failed(format!("{e:?}"))),
+                Ok(Err(e)) => self.sync_failed(e),
+                Err(e) => self.sync_failed(format!("{e:?}")),
             }
             self.doc.synced();
         });
+    }
+
+    /// A pull failed. With no copy to show, the wizard: on its sign-in step when
+    /// the server turned this device away, else from the welcome.
+    fn sync_failed(self, e: String) {
+        self.sync.set(Sync::Failed(e));
+        if matches!(self.store.get_untracked(), Some(Err(Missing::NoCopy(w))) if w.is_empty()) && !store::demo() {
+            if finance_core::signin::needed() {
+                self.wiz.open_sign_in();
+            } else {
+                self.wiz.open_once();
+            }
+        }
     }
 
     /// What the Upload page asks of the app.
@@ -217,6 +233,7 @@ pub fn App() -> impl IntoElement {
     logo::set_on(cfg.logos);
     let page = signal(Page::Overview);
     let zoom_signal = signal(zoom::get());
+    let set = pages::settings::Set::new();
     let ui = Ui {
         page,
         store: signal(None),
@@ -239,13 +256,34 @@ pub fn App() -> impl IntoElement {
         cats: pages::categories::Cats::new(),
         sync: signal(Sync::Idle),
         doc: pages::doctor::Doc::new(),
-        set: pages::settings::Set::new(),
+        set,
+        wiz: onboarding::Wiz::new(set.acct),
         dl: pages::downloads::Dl::new(),
         look: signal(0),
         palette: palette::Pal::new(),
         shell: shell::Shell::new(zoom_signal, cfg.sidebar_collapsed),
     };
+    onboarding::install(onboarding::Hooks {
+        synced: Rc::new(move || ui.sync_now()),
+        signed_in: Rc::new(move || {
+            ui.set.acct.refresh();
+            ui.sync_now();
+        }),
+        upload: Rc::new(move || ui.go(Page::Upload)),
+        closed: Rc::new(move || {
+            ui.set.acct.refresh();
+            // a copy the wizard's sync or sign-in brought: read it
+            if !matches!(ui.store.get_untracked(), Some(Ok(_))) {
+                load(ui);
+            }
+        }),
+    });
     accounts_menu::adding_at_start(ui);
+    // dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
+    // so does leaving the demo with "Set up for real"
+    if (onboarding::dev_aid().is_some() || std::env::var_os(accounts_menu::SETUP_ENV).is_some()) && !store::demo() {
+        ui.wiz.open_fresh(true);
+    }
     keys(ui);
     load(ui);
     // the profile, for the avatar in the sidebar (Settings › Account reuses it)
@@ -264,6 +302,13 @@ pub fn App() -> impl IntoElement {
                 let t = current_theme();
                 // the phone layout: a tab bar in place of the sidebar
                 let compact = ui.shell.compact.get();
+                // the setup wizard owns the whole window: no sidebar, tab bar or banners
+                if ui.wiz.is_open() {
+                    let _ = (ui.dark.get(), ui.look.get());
+                    ui::set_dark(ui.dark.get_untracked());
+                    return vec![view().flex_1().w_full().h_full().bg(t.background).text_color(t.foreground)
+                        .child(onboarding::render(ui.wiz)).into_element()];
+                }
                 vec![view()
                     .flex_1()
                     .w_full()
@@ -330,11 +375,27 @@ fn load(ui: Ui) {
             Ok(st) => st.bundle.generated_at().is_none_or(|ms| chrono::Utc::now().timestamp_millis() - ms > 3_600_000),
             Err(_) => true,
         };
+        // an empty server (no data, no configured source, onboarding not done): the wizard, once
+        if let Ok(st) = &s {
+            if !store::demo() && wizard_due(&st.bundle) {
+                ui.wiz.open_once();
+            }
+        }
         ui.store.set(Some(s));
         if stale && !STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             ui.sync_now();
         }
     });
+}
+
+/// Is the server empty, so the wizard opens by itself? (`should_run`: no
+/// data, nothing configured, onboarding not finished.)
+fn wizard_due(bundle: &finance_core::Bundle) -> bool {
+    let caps = finance_core::capabilities::Capabilities::of(bundle);
+    let has_data = caps.sources.iter().any(|s| s.has_data);
+    let configured = caps.sources.iter().any(|s| s.configured && s.kind != "bank" && s.kind != "card" && s.group != "funds" && s.kind != "crypto_wallet");
+    let step = bundle.str(&["profile", "onboarding_step"]);
+    caps.known && finance_core::onboarding::should_run(has_data, configured, step)
 }
 
 /// The start-up sync ran (a failed sync's reload must not start another).
@@ -348,7 +409,10 @@ fn keys(ui: Ui) {
     on_key("ctrl+r", move |_| ui.sync_now());
     on_key("ctrl+u", move |_| ui.go(Page::Upload));
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
-    on_key("ctrl+k", move |_| ui.palette.toggle(ui));
+    on_key("ctrl+k", move |_| if !ui.wiz.open.get_untracked() { ui.palette.toggle(ui) });
+    // the setup wizard's Enter (its primary button) and Esc (Back)
+    on_key("enter", move |_| if ui.wiz.open.get_untracked() { ui.wiz.primary() });
+    on_key("escape", move |_| if ui.wiz.open.get_untracked() { ui.wiz.go_back() });
     on_key("ctrl+h", move |_| ui.toggle_private());
     on_key("ctrl+t", move |_| ui.toggle_dark());
     on_key("ctrl+b", move |_| ui.shell.toggle_rail());
@@ -475,15 +539,7 @@ fn main(ui: Ui) -> View {
             None => vec![ui::caption("Loading the local copy…").into_element()],
             // a passphrase copy: its unlock screen in place of every page
             Some(Err(Missing::Locked)) => vec![unlock::render(ui.lock, Rc::new(move || load(ui)), Rc::new(move || { load(ui); ui.sync_now() })).into_element()],
-            Some(Err(m)) => {
-                let mut v = vec![missing(m).into_element()];
-                // no copy and nobody signed in (a new account): the pairing, here
-                // because Settings, where it lives, needs a copy to show
-                if matches!(m, Missing::NoCopy(w) if w.is_empty()) && !store::demo() {
-                    v.push(pages::account::render(ui.set.acct, Rc::new(move || ui.sync_now())).into_element());
-                }
-                v
-            }
+            Some(Err(m)) => vec![missing(m, ui).into_element()],
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), std::rc::Rc::new(move || {
                     ui.inv.tab.set(pages::invest::Tab::Habits);
@@ -503,6 +559,7 @@ fn main(ui: Ui) -> View {
                     paired: std::rc::Rc::new(move || ui.doc.stale()),
                     doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
+                    setup: std::rc::Rc::new(move || ui.wiz.open_fresh(true)),
                     store: s.clone(),
                     dl: ui.dl,
                     sync: ui.sync,
@@ -546,13 +603,19 @@ fn main(ui: Ui) -> View {
     }))
 }
 
-fn missing(m: &Missing) -> View {
+fn missing(m: &Missing, ui: Ui) -> View {
     let (title, body) = match m {
         Missing::Locked => ("The local copy is locked".to_owned(), String::new()),
         Missing::NoCopy(why) if why.is_empty() => ("No local copy yet".to_owned(),
-            "Sync it from your server (Ctrl+R, or the pill above), or try the demo household: anser-nsh --demo.".to_owned()),
+            format!("Sync once from {} and everything works offline afterwards.", finance_core::cache::server_url())),
         Missing::NoCopy(why) => ("The local copy couldn't be read".to_owned(),
             format!("Sync again to replace it (Ctrl+R), or open Doctor. ({why})")),
     };
+    let first = matches!(m, Missing::NoCopy(w) if w.is_empty()) && !store::demo();
     ui::card().p(px(28.0)).gap(px(8.0)).child(ui::title(title)).child(ui::caption_wrap(body))
+        .when(first, |d| d.child(view().flex_row().flex_wrap().gap(px(8.0)).pt(px(4.0))
+            .child(ui::button("Sync now", Some("rotate-cw"), ui::Btn::Primary, move || ui.sync_now()))
+            .child(ui::button("Set up a server", None, ui::Btn::Outline, move || ui.wiz.open_fresh(true)))
+            // look around first: made-up data, nothing sent anywhere
+            .child(ui::button("Just try it", None, ui::Btn::Ghost, move || ui.wiz.try_demo()))))
 }

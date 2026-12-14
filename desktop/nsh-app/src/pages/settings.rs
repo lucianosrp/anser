@@ -152,6 +152,8 @@ pub struct Hooks {
     pub paired: Rc<dyn Fn()>,
     pub doctor: Rc<dyn Fn()>,
     pub upload: Rc<dyn Fn()>,
+    /// "Run setup again": the wizard
+    pub setup: Rc<dyn Fn()>,
     pub store: Rc<crate::store::Store>,
     pub dl: super::downloads::Dl,
     pub(crate) sync: Signal<Sync>,
@@ -242,10 +244,11 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
         Tab::Account => {
             // signing in: sync, and Doctor's checks are stale
             let h = hooks.clone();
+            let setup = hooks.setup.clone();
             super::account::render(set.acct, Rc::new(move || {
                 (h.paired)();
                 (h.sync_now)();
-            }))
+            }), setup)
         }
         Tab::Data => view().gap(px(sp::M))
             .child(super::sources::render(set.src, hooks.sync_now.clone()))

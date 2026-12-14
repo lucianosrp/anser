@@ -382,7 +382,7 @@ fn status_color(s: Status) -> AdaptiveColor {
 
 /// The QR code, module by module: dark on white whatever the theme
 /// (scanners want that contrast), with the standard 4-module quiet zone.
-fn qr_view(qr: Rc<Qr>, side: f32) -> View {
+pub(crate) fn qr_view(qr: Rc<Qr>, side: f32) -> View {
     let s = side * crate::zoom::get();
     view().w(px(side)).h(px(side)).flex_shrink_0().child(canvas(move || {
         let n = qr.size + 8;

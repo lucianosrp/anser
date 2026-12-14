@@ -62,15 +62,52 @@ impl Src {
 
     pub fn refresh(self) {
         self.loaded.set(true);
-        ui::task(async move {
-            match json_of(client::send(Request::new("GET", "/api/sources/catalog")).await) {
-                Ok(v) => self.catalog.set(Json(Some(v))),
-                Err(e) => self.load_error.set(Some(e)),
+        ui::task(self.refresh_async());
+    }
+
+    /// [`Src::refresh`] as a future (the setup wizard goes on once it's in).
+    pub(crate) async fn refresh_async(self) {
+        self.loaded.set(true);
+        match json_of(client::send(Request::new("GET", "/api/sources/catalog")).await) {
+            Ok(v) => {
+                self.load_error.set(None);
+                self.catalog.set(Json(Some(v)))
             }
-            if let Ok(v) = json_of(client::send(Request::new("GET", "/api/sources")).await) {
-                self.status.set(Json(Some(v)));
-            }
-        });
+            Err(e) => self.load_error.set(Some(e)),
+        }
+        if let Ok(v) = json_of(client::send(Request::new("GET", "/api/sources")).await) {
+            self.status.set(Json(Some(v)));
+        }
+    }
+
+    /// The raw catalog answer, without asking for it (None until it came).
+    pub(crate) fn catalog_now(self) -> Option<Value> {
+        self.catalog.with_untracked(|c| c.0.clone())
+    }
+
+    /// The open form is saving or testing.
+    pub(crate) fn busy(self) -> bool {
+        self.busy.get()
+    }
+
+    /// Something is typed in the open form.
+    pub(crate) fn typed(self) -> bool {
+        self.fields.with(|f| f.iter().any(|(_, v)| !v.trim().is_empty()))
+    }
+
+    /// The server holds a key for `key` already.
+    pub(crate) fn configured(self, key: &str) -> bool {
+        self.state(key)["configured"] == json!(true)
+    }
+
+    /// The form's note: the last test, save or refusal.
+    pub(crate) fn note_now(self) -> Option<(bool, String)> {
+        self.note.get()
+    }
+
+    /// The source whose form is open.
+    pub(crate) fn editing_now(self) -> Option<String> {
+        self.editing.get_untracked()
     }
 
     /// The catalog, loading it on first use (Supported sources shares it).
@@ -139,7 +176,7 @@ impl Src {
     }
 
     /// Test, then save (the server tests again); `changed` once it's saved.
-    fn save(self, changed: Rc<dyn Fn()>) {
+    pub(crate) fn save(self, changed: Rc<dyn Fn()>) {
         let Some(key) = self.editing.get_untracked() else { return };
         self.busy.set(true);
         self.note.set(Some((true, "Testing, then saving…".into())));
@@ -226,10 +263,21 @@ fn status_line(st: &Value) -> Option<View> {
         .when_some(st["last_error"].as_str().map(String::from), |d, e| d.child(ui::caption_wrap(format!("Last fetch failed: {e}")).text_color(ui::money_out()))))
 }
 
-fn form(src: Src, entry: &Value, st: &Value, changed: Rc<dyn Fn()>) -> View {
+/// The open form's steps, what the server refuses and its fields, with no
+/// buttons: [`form`] adds Test / Save / Cancel; the setup wizard has its own.
+pub(crate) fn form_fields(src: Src, key: &str, input_h: f32) -> Option<View> {
+    let entry = src.entries().into_iter().find(|e| e["key"] == json!(key))?;
+    let st = src.state(key);
+    let (steps, inputs) = steps_and_inputs(src, &entry, &st, input_h);
+    Some(view().gap(px(8.0))
+        .child(view().gap(px(3.0)).children(steps))
+        .child(ui::caption_wrap(format!("Refused: {}.", entry["refuses"].as_str().unwrap_or(""))))
+        .children(inputs))
+}
+
+fn steps_and_inputs(src: Src, entry: &Value, st: &Value, h: f32) -> (Vec<Text>, Vec<View>) {
     let steps = entry["instructions"].as_array().cloned().unwrap_or_default();
     let specs = entry["fields"].as_array().cloned().unwrap_or_default();
-    let busy = src.busy.get();
     let inputs = specs.iter().enumerate().map(|(i, f)| {
         let fk = f["key"].as_str().unwrap_or("").to_string();
         let set = st["fields"].as_array().is_some_and(|a| a.iter().any(|x| x["key"] == json!(fk) && x["set"] == json!(true)));
@@ -238,14 +286,21 @@ fn form(src: Src, entry: &Value, st: &Value, changed: Rc<dyn Fn()>) -> View {
         let secret = f["secret"].as_bool().unwrap_or(false);
         view().gap(px(3.0))
             .child(text(label).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM))
-            .child(view().h(px(30.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
+            .child(view().h(px(h)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
                 .child(input().w_full().text_size(px(ts::BODY)).placeholder(ph).masked(secret)
                     .value(move || src.fields.with(|v| v.get(i).map(|x| x.1.clone()).unwrap_or_default()))
                     .on_change(move |v: &str| src.fields.update(|f| if let Some(x) = f.get_mut(i) { x.1 = v.to_owned() }))))
             .when_some(f["help"].as_str().filter(|h| !h.is_empty()).map(String::from), |d, h| d.child(ui::caption_wrap(h)))
     }).collect::<Vec<_>>();
+    let steps = steps.iter().enumerate().map(|(i, s)| ui::caption_wrap(format!("{}. {}", i + 1, s.as_str().unwrap_or(""))).text_color(theme().foreground)).collect();
+    (steps, inputs)
+}
+
+fn form(src: Src, entry: &Value, st: &Value, changed: Rc<dyn Fn()>) -> View {
+    let busy = src.busy.get();
+    let (steps, inputs) = steps_and_inputs(src, entry, st, 30.0);
     view().gap(px(8.0)).mt(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(theme().border)
-        .child(view().gap(px(3.0)).children(steps.iter().enumerate().map(|(i, s)| ui::caption_wrap(format!("{}. {}", i + 1, s.as_str().unwrap_or(""))).text_color(theme().foreground))))
+        .child(view().gap(px(3.0)).children(steps))
         .child(ui::caption_wrap(format!("Refused: {}.", entry["refuses"].as_str().unwrap_or(""))))
         .children(inputs)
         .child(view().flex_row().flex_wrap().gap(px(8.0))
