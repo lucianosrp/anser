@@ -412,29 +412,40 @@ impl Onboarding {
         i.read(cx).value().trim().to_string()
     }
 
-    /// Save the profile (with the step) on the server.
+    /// Save the profile (with the step) on the server: read it fresh first
+    /// and change only what the wizard filled in ([`merged_profile`]). The
+    /// copy the wizard loaded at its start may not have arrived yet (or have
+    /// failed), and a PUT replaces every field: building on it once blanked a
+    /// set-up account's name, home and currency.
     fn save_profile(&mut self, step: Step, cx: &mut Context<Self>) {
         if signin::needed() {
             return;
         }
-        let mut p = self.profile.as_object().cloned().unwrap_or_default();
-        let pr = &self.w.profile;
-        if !pr.base_currency.is_empty() {
-            p.insert("base_currency".into(), json!(pr.base_currency.to_uppercase()));
-        }
-        p.entry("base_currency").or_insert(json!(finance_core::locale::detect().0));
-        for (k, v) in [("name", &pr.name), ("home_country", &pr.home_country), ("home_city", &pr.home_city)] {
-            if !v.is_empty() {
-                p.insert(k.into(), json!(v));
-            }
-        }
-        p.insert("onboarding_step".into(), json!(step.key()));
-        call(Request::new("PUT", "/api/profile").json(&Value::Object(p)), cx, |this, r, cx| match json_of(r) {
-            Ok(v) => {
-                this.profile = v["profile"].clone();
-                crate::avatar::set_spec(&this.profile, cx);
-            }
-            Err(e) => this.note = Some((false, format!("Couldn't save the profile: {e}"))),
+        let pr = self.w.profile.clone();
+        // the currency field is never empty (it starts from the locale): it
+        // only says what the user chose once the server's value was in it
+        let seen = self.profile.is_object();
+        call(Request::new("GET", "/api/profile"), cx, move |this, r, cx| {
+            let base = match json_of(r) {
+                Ok(v) => v,
+                Err(e) => {
+                    this.note = Some((false, format!("Couldn't save the profile: {e}")));
+                    cx.notify();
+                    return;
+                }
+            };
+            let Some(p) = merged_profile(&base, &pr, step, seen) else {
+                this.note = Some((false, "Couldn't save the profile: the server sent something else than a profile".into()));
+                cx.notify();
+                return;
+            };
+            call(Request::new("PUT", "/api/profile").json(&p), cx, |this, r, cx| match json_of(r) {
+                Ok(v) => {
+                    this.profile = v["profile"].clone();
+                    crate::avatar::set_spec(&this.profile, cx);
+                }
+                Err(e) => this.note = Some((false, format!("Couldn't save the profile: {e}"))),
+            });
         });
     }
 
@@ -1477,5 +1488,65 @@ impl Render for Onboarding {
                         .when(compact, |b| b.large())
                         // before signing in there's nothing to save: the app drops the account
                         .on_click(cx.listener(move |this, _, _, cx| if gate { cx.emit(OnboardingEvent::Close) } else { this.close(cx) })))))
+    }
+}
+
+/// The profile to PUT: the server's (`null` on a new server), with the
+/// wizard's non-empty fields over it, a currency from the locale only when
+/// there is none, and the step, except that a finished setup stays finished
+/// when it is run again. `None` when the server's answer isn't a profile.
+/// `seen`: the wizard's fields were filled from the server's profile, so its
+/// currency is a choice, not the locale's default.
+fn merged_profile(server: &Value, pr: &onboarding::Profile, step: Step, seen: bool) -> Option<Value> {
+    let mut p = match server {
+        Value::Object(o) => o.clone(),
+        Value::Null => serde_json::Map::new(),
+        _ => return None,
+    };
+    let has_currency = p.get("base_currency").and_then(Value::as_str).is_some_and(|c| !c.is_empty());
+    if !pr.base_currency.is_empty() && (seen || !has_currency) {
+        p.insert("base_currency".into(), json!(pr.base_currency.to_uppercase()));
+    }
+    if !p.get("base_currency").and_then(Value::as_str).is_some_and(|c| !c.is_empty()) {
+        p.insert("base_currency".into(), json!(finance_core::locale::detect().0));
+    }
+    for (k, v) in [("name", &pr.name), ("home_country", &pr.home_country), ("home_city", &pr.home_city)] {
+        if !v.is_empty() {
+            p.insert(k.into(), json!(v));
+        }
+    }
+    if p.get("onboarding_step").and_then(Value::as_str) != Some(Step::Done.key()) || step == Step::Done {
+        p.insert("onboarding_step".into(), json!(step.key()));
+    }
+    Some(Value::Object(p))
+}
+
+#[cfg(test)]
+mod profile_save_tests {
+    use super::{merged_profile, onboarding, Step};
+    use serde_json::{json, Value};
+
+    #[test]
+    fn a_save_keeps_what_the_wizard_did_not_fill() {
+        let server = json!({"name": "Ada", "home_country": "HK", "home_city": "Hong Kong", "aliases": ["A. L."], "base_currency": "HKD", "onboarding_step": "done"});
+        let p = merged_profile(&server, &onboarding::Profile::default(), Step::You, false).unwrap();
+        assert_eq!(p["name"], "Ada");
+        assert_eq!(p["aliases"], json!(["A. L."]));
+        assert_eq!(p["home_city"], "Hong Kong");
+        assert_eq!(p["base_currency"], "HKD");
+        assert_eq!(p["onboarding_step"], "done", "a finished setup stays finished");
+        // once the server's profile was shown, a changed currency is a choice
+        let pr = onboarding::Profile { base_currency: "eur".into(), ..Default::default() };
+        assert_eq!(merged_profile(&server, &pr, Step::You, true).unwrap()["base_currency"], "EUR");
+    }
+
+    #[test]
+    fn typed_fields_win_and_a_new_server_starts_empty() {
+        let pr = onboarding::Profile { name: "Bo".into(), base_currency: "eur".into(), ..Default::default() };
+        let p = merged_profile(&Value::Null, &pr, Step::You, false).unwrap();
+        assert_eq!(p["name"], "Bo");
+        assert_eq!(p["base_currency"], "EUR");
+        assert_eq!(p["onboarding_step"], Step::You.key());
+        assert!(merged_profile(&json!("oops"), &pr, Step::You, false).is_none());
     }
 }
