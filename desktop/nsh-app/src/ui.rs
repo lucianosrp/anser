@@ -240,6 +240,10 @@ pub fn legend(color: AdaptiveColor, label: &str) -> View {
 /// Do key hints mean anything here? Not on the phone layout (no keyboard to
 /// speak of): every key cap, "← → to move" line and Keys card goes away.
 /// Like the GPUI app's `ui::show_shortcuts`.
+/// The browser build: words that name "this computer" or files on it say
+/// "this browser" there.
+pub const WEB: bool = cfg!(target_family = "wasm");
+
 pub fn show_shortcuts() -> bool {
     !crate::shell::compact()
 }

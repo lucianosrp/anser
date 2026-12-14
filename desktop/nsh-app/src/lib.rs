@@ -472,12 +472,12 @@ pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
                     Some(ms) => {
                         let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
                         let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
-                        (c, format!("Copy from {}", ago(ms)), "Press to sync (Ctrl+R).".to_owned())
+                        (c, format!("{} from {}", if ui::WEB { "Data" } else { "Copy" }, ago(ms)), "Press to sync (Ctrl+R).".to_owned())
                     }
                     None => (current_theme().muted_foreground, "Never synced".into(), "Press to sync (Ctrl+R).".into()),
                 },
                 Some(Err(Missing::Locked)) => (current_theme().muted_foreground, "Locked".into(), "Unlock the local copy first.".into()),
-                _ => (current_theme().muted_foreground, "No local copy".into(), "Press to sync (Ctrl+R).".into()),
+                _ => (current_theme().muted_foreground, if ui::WEB { "No data yet" } else { "No local copy" }.into(), "Press to sync (Ctrl+R).".into()),
             }),
     }
 }
@@ -560,7 +560,7 @@ fn main(ui: Ui) -> View {
         ui::set_dark(ui.dark.get());
         let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
-            None => vec![ui::caption("Loading the local copy…").into_element()],
+            None => vec![ui::caption(if ui::WEB { "Loading…" } else { "Loading the local copy…" }).into_element()],
             // a passphrase copy: its unlock screen in place of every page
             Some(Err(Missing::Locked)) => vec![unlock::render(ui.lock, Rc::new(move || load(ui)), Rc::new(move || { load(ui); ui.sync_now() })).into_element()],
             Some(Err(m)) => vec![missing(m, ui).into_element()],

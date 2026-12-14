@@ -294,14 +294,14 @@ NSH notes worth knowing:
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).
 
-## In a browser (web target, spike)
+## In a browser (web target)
 
 The same app builds for the browser with NSH's web runtime (`nsh component list` shows `web`):
 
 ```sh
 cd desktop/nsh-app
 CARGO_TARGET_DIR=~/repos/finance/desktop/target flock -o -w 3600 $CARGO_TARGET_DIR/.build.lock \
-  nsh package --target web -o /some/dir        # -> /some/dir/Anser (a static site, ~9.5 MB, wasm ~8 MB / 3.1 MB gzip)
+  nsh package --target web -o /some/dir        # -> /some/dir/Anser (a static site, ~10 MB, wasm ~8 MB / 3 MB gzip)
 ```
 
 It must be served from the server it talks to, same origin (the session cookie rides on `fetch`):
@@ -313,10 +313,16 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 * `Cargo.toml`: `finance-core` without `native`, and rusqlite, finance-engine, keyring only off wasm.
 * `src/web.rs`: `fetch()` hooks for `finance_core::client`, the resume key in localStorage, `?demo=1`.
   `store::load_web` fetches `/api/ledger.json` + `/api/export.json` into `finance_core::preload`.
-* `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Upload, Doctor, Backups,
+* `upload_web.rs`: the browser's file dialog, the server's dry run (`POST /api/preview`), then
+  `POST /upload`; a saved upload reloads the page. *Paste a message* as on the desktop. No column
+  mapper (that writes a format file on the desktop).
+* the look: `theme.toml`'s text kept in localStorage (`finance-theme`), one per browser.
+* `ui::WEB`: wording that says "this machine" or "the local copy" on the desktop; Settings hides
+  Sync & storage and Assistants (the origin is the server, nothing is kept on disk).
+* `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Doctor, Backups,
   Assistants, This computer's copy (vault), Downloads, the unlock screen, the accounts menu.
 * `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
   `/api/logout` then a reload, as the GPUI web build does. `ui::blocking` runs inline on wasm.
 
-Not done: Upload in the browser (file picker + `/api/preview`), the look is not persisted
-(theme.toml has no file; localStorage would do), Doctor's Sources check.
+Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
+and mapping an unknown bank's columns.

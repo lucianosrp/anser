@@ -252,9 +252,39 @@ pub fn path() -> PathBuf {
     dirs::config_dir().unwrap_or_default().join("finance-desktop").join("theme.toml")
 }
 
+/// theme.toml's text: the file on the desktop, localStorage in a browser
+/// (same TOML, under one key, so each browser keeps its own look).
+#[cfg(not(target_family = "wasm"))]
+fn read_text() -> Option<String> {
+    std::fs::read_to_string(path()).ok()
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn write_text(s: String) -> Result<(), String> {
+    let p = path();
+    if let Some(dir) = p.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    std::fs::write(&p, s).map_err(|e| format!("{}: {e}", p.display()))
+}
+
+#[cfg(target_family = "wasm")]
+const WEB_KEY: &str = "finance-theme";
+
+#[cfg(target_family = "wasm")]
+fn read_text() -> Option<String> {
+    crate::web::local_get(WEB_KEY)
+}
+
+#[cfg(target_family = "wasm")]
+fn write_text(s: String) -> Result<(), String> {
+    crate::web::local_set(WEB_KEY, &s);
+    Ok(())
+}
+
 impl Config {
     pub fn load() -> Self {
-        let Ok(s) = std::fs::read_to_string(path()) else { return Config::default() };
+        let Some(s) = read_text() else { return Config::default() };
         // a file without `mode` predates "system": it meant dark (as the GPUI app reads it)
         let mut c: Config = toml::from_str(&s).unwrap_or_default();
         if toml::from_str::<toml::Table>(&s).is_ok_and(|t| !t.contains_key("mode")) {
@@ -266,19 +296,15 @@ impl Config {
 
 /// Write one key of theme.toml, keeping the rest of the file's keys.
 pub fn save_key(key: &str, value: toml::Value) {
-    let p = path();
-    let mut table: toml::Table = std::fs::read_to_string(&p).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
+    let mut table: toml::Table = read_text().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
     // a file without `mode` reads as the old dark default: a new one keeps "system"
     if !table.contains_key("mode") && key != "mode" {
         table.insert("mode".into(), Config::load().mode.into());
     }
     table.insert(key.into(), value);
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Ok(s) = toml::to_string(&table) {
-        if let Err(e) = std::fs::write(&p, s) {
-            log::warn!("theme: couldn't save {key} to {}: {e}", p.display());
+        if let Err(e) = write_text(s) {
+            log::warn!("theme: couldn't save {key}: {e}");
         }
     }
 }

@@ -238,9 +238,11 @@ fn sidebar_now(ui: Ui, rail: bool) -> View {
         footer.px(px(10.0))
             .child(dynamic(move || {
                 let line = ui.store.with(|s| match s {
+                    Some(Ok(s)) if ui::WEB => format!("{} entries", fmt::count(s.ledger.entries.len() as f64)),
                     Some(Ok(s)) => format!("{} entries on this machine", fmt::count(s.ledger.entries.len() as f64)),
                     Some(Err(Missing::Locked)) => "the local copy is locked".into(),
                     Some(Err(_)) => "no local copy yet".into(),
+                    None if ui::WEB => "loading…".into(),
                     None => "loading the local copy…".into(),
                 });
                 vec![ui::caption(line).tabular_nums().into_element()]

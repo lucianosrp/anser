@@ -53,6 +53,12 @@ impl Tab {
         }
     }
 
+    /// In a browser the server is the page's origin and nothing is kept on
+    /// disk, so Sync & storage and the local Assistants have nothing to do.
+    pub fn on_this_build(self) -> bool {
+        !(crate::ui::WEB && matches!(self, Tab::Sync | Tab::Assistants))
+    }
+
     /// `FINANCE_DESKTOP_SETTINGS_TAB=sync` (dev and screenshot aid)
     fn from_env() -> Tab {
         let v = std::env::var("FINANCE_DESKTOP_SETTINGS_TAB").unwrap_or_default().to_lowercase();
@@ -252,7 +258,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
     }
     let bar = dynamic(move || {
         let admin = set.acct.admin();
-        let opts: Vec<(&str, Tab)> = Tab::ALL.iter().filter(|t| **t != Tab::Admin || admin).map(|t| (t.label(), *t)).collect();
+        let opts: Vec<(&str, Tab)> = Tab::ALL.iter().filter(|t| t.on_this_build() && (**t != Tab::Admin || admin)).map(|t| (t.label(), *t)).collect();
         // Admin is for admins: anyone else on it lands on General
         let on = if set.tab.get() == Tab::Admin && !admin { Tab::General } else { set.tab.get() };
         ui::segmented(&opts, on, move |t| {
@@ -283,6 +289,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: fin
             }),
             upload: hooks.upload.clone(),
         }),
+        t if !t.on_this_build() => general(set, &hooks, dark),
         Tab::Assistants => super::assistants::render(set.mcp),
         Tab::Home => super::home_setup::render(set.home, &hooks.store, hooks.sync_now.clone()),
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
@@ -412,9 +419,10 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
         .child(row("Theme", view().gap(px(6.0)).child(palettes).when_some(palette_note, |d, n| d.child(ui::caption_wrap(n)))))
         .child(row("Accent", accents))
         .child(row("Zoom", zoom))
-        .child(row("Desktop theme source", source_line))
+        // a browser can't read the desktop's colors.toml or matugen's JSON
+        .when(!ui::WEB, |d| d.child(row("Desktop theme source", source_line)))
         .child(row("Logos", logos_row))
-        .child(ui::caption_wrap("Applied live and saved to theme.toml. Money in and out stay green and red whatever the accent.").pt(px(6.0)));
+        .child(ui::caption_wrap(if ui::WEB { "Applied live and kept in this browser. Money in and out stay green and red whatever the accent." } else { "Applied live and saved to theme.toml. Money in and out stay green and red whatever the accent." }).pt(px(6.0)));
 
     let keys = ui::card().gap(px(2.0)).children(KEYS.iter().map(|(k, what)| {
         view().flex_row().items_start().gap(px(12.0)).py(px(3.0))
@@ -423,7 +431,7 @@ fn general(set: Set, hooks: &Rc<Hooks>, dark: bool) -> View {
     }));
 
     view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
-        .child(view().flex_1().min_w(crate::shell::fit(420.)).gap(px(sp::M)).child(ui::section("Appearance", "theme.toml")).child(appearance))
+        .child(view().flex_1().min_w(crate::shell::fit(420.)).gap(px(sp::M)).child(ui::section("Appearance", if ui::WEB { "this browser" } else { "theme.toml" })).child(appearance))
         .when(ui::show_shortcuts(), |d| d.child(view().flex_1().min_w(px(320.0)).gap(px(sp::M)).child(ui::section("Keys", "everything is reachable from the keyboard")).child(keys)))
 }
 

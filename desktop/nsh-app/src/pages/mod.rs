@@ -136,6 +136,7 @@ impl Page {
             Page::Crypto => "Exchanges and cold storage",
             Page::Broker => "Interactive Brokers positions and trades",
             Page::Upload => "Send new exports to the server",
+            Page::Settings if crate::ui::WEB => "Theme, account and sources",
             Page::Settings => "Theme, server and the local copy",
             Page::Subscriptions => "Every recurring charge, what it costs a year, what to look at",
             Page::CashFlow => "What's expected in and out, day by day",
