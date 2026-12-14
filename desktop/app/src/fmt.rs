@@ -84,7 +84,7 @@ pub fn dec2(v: f64) -> String {
 
 /// The base currency's code: the profile's (USD until a bundle names one).
 pub fn base_ccy() -> String {
-    finance_core::base::currency()
+    anser_core::base::currency()
 }
 
 /// A currency's symbol as the amounts show it: "HK$", "€", "£", "US$" ...
@@ -124,7 +124,7 @@ pub fn sym_space() -> String {
 /// "HKD" its code, "S&P 500" the benchmark's name. Unchanged for HKD and the
 /// default benchmark.
 pub fn local(text: &str) -> String {
-    let home = finance_core::base::get();
+    let home = anser_core::base::get();
     local_for(&home.currency, &home.benchmark_label(), text)
 }
 
@@ -145,7 +145,7 @@ pub fn local_static(text: &'static str) -> &'static str {
     use std::collections::HashMap;
     use std::sync::Mutex;
     static LEAKED: Mutex<Option<HashMap<(String, String, &'static str), &'static str>>> = Mutex::new(None);
-    let home = finance_core::base::get();
+    let home = anser_core::base::get();
     let (ccy, bench) = (home.currency.clone(), home.benchmark_label());
     let out = local_for(&ccy, &bench, text);
     if out == text {

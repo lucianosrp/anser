@@ -1,13 +1,13 @@
-//! finance-shots: README and website screenshots of the web app, on the
+//! anser-shots: README and website screenshots of the web app, on the
 //! made-up demo household only.
 //!
-//!   cargo run -p finance-shots --release -- [options]
+//!   cargo run -p anser-shots --release -- [options]
 //!
 //! 1. builds the web app (scripts/build-web.sh into target/shots/webapp),
 //!    or takes --webapp DIR;
 //! 2. starts anser-server on a free 127.0.0.1 port with a throwaway
-//!    FINANCE_HOME, FINANCE_OFFLINE=1 and the demo's today pinned
-//!    (FINANCE_DEMO_TODAY), serving that build;
+//!    ANSER_HOME, ANSER_OFFLINE=1 and the demo's today pinned
+//!    (ANSER_DEMO_TODAY), serving that build;
 //! 3. drives headless Chrome over CDP: `/app/?demo=1&page=...` per shot in
 //!    shots.toml, waits for the app's ready flag and a settled frame;
 //! 4. frames each capture (frame.rs) and writes PNGs to docs/screenshots/.
@@ -31,9 +31,9 @@ use anyhow::{bail, Context, Result};
 use spec::{Frame, Shot};
 
 const USAGE: &str = "\
-finance-shots: screenshots of the web app on the demo data
+anser-shots: screenshots of the web app on the demo data
 
-usage: cargo run -p finance-shots --release -- [options]
+usage: cargo run -p anser-shots --release -- [options]
 
   --out DIR         where the framed images go (default desktop/docs/screenshots)
   --list FILE       the shot list (default desktop/shots/shots.toml)
@@ -120,8 +120,8 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
 /// The web build to serve: --webapp, else build-web.sh into target/shots.
 fn webapp(o: &Opts) -> Result<PathBuf> {
     if let Some(d) = &o.webapp {
-        if !d.join("index.html").is_file() || !d.join("finance_web_bg.wasm").is_file() {
-            bail!("{}: not a web build (no index.html / finance_web_bg.wasm)", d.display());
+        if !d.join("index.html").is_file() || !d.join("anser_web_bg.wasm").is_file() {
+            bail!("{}: not a web build (no index.html / anser_web_bg.wasm)", d.display());
         }
         return Ok(d.clone());
     }
@@ -140,9 +140,9 @@ fn server_bin(o: &Opts) -> Result<PathBuf> {
     println!("building anser-server");
     run(
         Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .args(["build", "--release", "-q", "-p", "finance-server", "--bin", "anser-server"])
+            .args(["build", "--release", "-q", "-p", "anser-server", "--bin", "anser-server"])
             .current_dir(desktop_dir()),
-        "cargo build -p finance-server",
+        "cargo build -p anser-server",
     )?;
     Ok(target_dir().join("release/anser-server"))
 }
@@ -172,7 +172,7 @@ fn capture(cdp: &mut cdp::Cdp, origin: &str, shot: &Shot, mode: &str, base_ms: i
     let tab = capture::Tab::open(cdp, shot.size(), base_ms)?;
     let r = (|| -> Result<Vec<u8>> {
         tab.load(cdp, &url, timeout)?;
-        if std::env::var_os("FINANCE_SHOTS_PROBE").is_some() {
+        if std::env::var_os("ANSER_SHOTS_PROBE").is_some() {
             let v = cdp.eval(&tab.session, "(() => { const c = document.querySelector('canvas'); return JSON.stringify({dpr: devicePixelRatio, iw: innerWidth, ih: innerHeight, cw: c && c.width, ch: c && c.height, csw: c && c.getBoundingClientRect().width, vv: visualViewport && visualViewport.scale, coarse: matchMedia('(pointer: coarse)').matches}); })()")?;
             eprintln!("  probe {}: {v}", shot.name);
         }
@@ -188,7 +188,7 @@ fn capture(cdp: &mut cdp::Cdp, origin: &str, shot: &Shot, mode: &str, base_ms: i
 
 fn main() {
     if let Err(e) = real_main() {
-        eprintln!("finance-shots: {e:#}");
+        eprintln!("anser-shots: {e:#}");
         std::process::exit(1);
     }
 }

@@ -5,8 +5,8 @@
 //! is drawn with the theme's text color (`fill="currentColor"` is written
 //! into each SVG, as GPUI tints its single-colour mask).
 
-use finance_core::exposure::class::{self as class, AssetClass, BondKind, Classification, Issuer, Vehicle};
-use finance_core::{Entry, Kind};
+use anser_core::exposure::class::{self as class, AssetClass, BondKind, Classification, Issuer, Vehicle};
+use anser_core::{Entry, Kind};
 use nsh_base::theme;
 use nsh_core::{element::ImageSrc, prelude::*};
 

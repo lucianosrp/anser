@@ -3,9 +3,9 @@
 //! observes is seen by the very next call (no settle delay), and
 //! export::bundle_bytes equals a fresh serialization of export::bundle.
 
-use finance_engine::db::{self, NewBankTxn};
-use finance_engine::export;
-use finance_engine::views::{cache, Ctx};
+use anser_engine::db::{self, NewBankTxn};
+use anser_engine::export;
+use anser_engine::views::{cache, Ctx};
 use serde_json::Value;
 
 fn txn(date: &str, amount: f64, desc: &str, i: usize) -> NewBankTxn {
@@ -24,10 +24,10 @@ fn txn(date: &str, amount: f64, desc: &str, i: usize) -> NewBankTxn {
 }
 
 fn fresh_db(name: &str) -> (std::path::PathBuf, rusqlite::Connection) {
-    let dir = std::env::temp_dir().join(format!("finance-views-cache-{}-{name}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("anser-views-cache-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("finance.db");
+    let path = dir.join("anser.db");
     let conn = db::connect(&path).unwrap();
     let rows: Vec<NewBankTxn> = (0..40)
         .map(|i| txn(&format!("2026-{:02}-{:02}", 1 + i % 9, 1 + i % 27), -(10.0 + i as f64), &format!("SHOP {}", i % 7), i))
@@ -69,7 +69,7 @@ fn cached_views_follow_the_data() {
     assert_ne!(*after_recat, *after_insert);
 
     // another connection's write (a sync, the CLI) as well
-    let other = db::connect(&dir.join("finance.db")).unwrap();
+    let other = db::connect(&dir.join("anser.db")).unwrap();
     other.execute("DELETE FROM bank_transactions WHERE raw_hash='h99'", []).unwrap();
     drop(other);
     let after_delete = spend(&conn);
@@ -100,21 +100,21 @@ fn bundle_bytes_equal_the_bundle() {
 #[test]
 fn a_context_that_saw_a_write_caches_nothing_stale() {
     let (dir, conn) = fresh_db("midwrite");
-    finance_engine::invest_setup::ensure(&conn).unwrap();
+    anser_engine::invest_setup::ensure(&conn).unwrap();
     let _ = cache::costs(&Ctx::offline(&conn)); // settles the default rules' seed
     // a long request (the warm-up pass): reads the setup, then an admin edit
     // commits on another connection before it computes the costs
     let slow = Ctx::offline(&conn);
     assert!(slow.invest().platform().is_none());
-    let other = db::connect(&dir.join("finance.db")).unwrap();
-    let plan = finance_engine::invest_setup::Account {
+    let other = db::connect(&dir.join("anser.db")).unwrap();
+    let plan = anser_engine::invest_setup::Account {
         name: "Plan".into(),
         valued_by: "cost".into(),
         platform_flat_month: Some(5.0),
         platform_cliff: Some(0.0),
         ..Default::default()
     };
-    finance_engine::invest_setup::put_account(&other, None, &plan).unwrap();
+    anser_engine::invest_setup::put_account(&other, None, &plan).unwrap();
     drop(other);
     let stale = cache::costs(&slow).unwrap();
     assert!(stale["flexinvest"].is_null(), "it answers from what it read");

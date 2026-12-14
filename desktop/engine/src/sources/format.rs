@@ -7,7 +7,7 @@
 //! wins):
 //! * the directories set with [`set_dirs`]: the desktop app's config dir
 //!   (and its copy of the server's formats); on the server,
-//!   `$FINANCE_HOME/formats/` (or `$FINANCE_FORMATS_DIR`) by default
+//!   `$ANSER_HOME/formats/` (or `$ANSER_FORMATS_DIR`) by default
 //! * the built-in definitions compiled in (`engine/formats/*.toml`)
 //!
 //! The code sources (`sources/*.rs`) are always tried first; a definition
@@ -915,8 +915,8 @@ pub const BUILTIN: [(&str, &str); 2] = [
 static DIRS: RwLock<Option<Vec<PathBuf>>> = RwLock::new(None);
 
 /// Where user definitions live, in priority order (the first with an id
-/// wins). The desktop app sets its own; otherwise `$FINANCE_FORMATS_DIR`,
-/// else `$FINANCE_HOME/formats`.
+/// wins). The desktop app sets its own; otherwise `$ANSER_FORMATS_DIR`,
+/// else `$ANSER_HOME/formats`.
 pub fn set_dirs(dirs: Vec<PathBuf>) {
     *DIRS.write().unwrap_or_else(|p| p.into_inner()) = Some(dirs);
     invalidate();
@@ -930,7 +930,7 @@ pub fn dirs() -> Vec<PathBuf> {
 }
 
 /// The server's formats directory for the active tenant: the owner's
-/// `$FINANCE_FORMATS_DIR`, else `$FINANCE_HOME/formats`; another user's
+/// `$ANSER_FORMATS_DIR`, else `$ANSER_HOME/formats`; another user's
 /// `users/<uid>/formats`.
 pub fn default_dir() -> PathBuf {
     crate::tenant::active().formats.clone()
@@ -1086,7 +1086,7 @@ pub fn save_text(dir: &Path, id: &str, text: &str) -> Result<PathBuf> {
 
 fn header_comment(def: &FormatDef) -> String {
     format!(
-        "# {} export format (finance format definition; see desktop/docs/formats.md).\n# Made with the Upload page's column mapper; hand edits are fine.\n\n",
+        "# {} export format (Anser format definition; see desktop/docs/formats.md).\n# Made with the Upload page's column mapper; hand edits are fine.\n\n",
         def.label.trim()
     )
 }

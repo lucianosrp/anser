@@ -1,7 +1,7 @@
 //! `anser-server ingest`: load new transactions/*.{csv,xml,pdf,xlsx,xls} into
 //! sqlite (no network).
 
-use finance_engine::{db, ingest};
+use anser_engine::{db, ingest};
 
 pub fn run(args: &[String]) -> anyhow::Result<()> {
     super::args::no_args("ingest", args);

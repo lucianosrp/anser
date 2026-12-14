@@ -2,7 +2,7 @@
 //! versions of sha2 / hmac / md-5 / chacha20poly1305 that shipped before the
 //! major upgrades (synthetic data only). The vectors for the hashes were
 //! computed outside Rust (python hashlib/hmac); the sealed secrets file was
-//! written by the old code: `cargo test -p finance-engine --test compat_crypto
+//! written by the old code: `cargo test -p anser-engine --test compat_crypto
 //! -- --ignored write_secrets_fixture` regenerates it (new nonce; then the
 //! opening test must still pass against the old copy kept in git history).
 
@@ -20,7 +20,7 @@ const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/compa
 fn hash_vectors() {
     assert_eq!(hex::encode(Sha256::digest(MSG)), "cc57beb6ff64a49e1cb4a1b003977e1a29bd16e09e915357aaf54214060ba5dd");
     assert_eq!(hex::encode(Md5::digest(MSG)), "c3931402f6777dbb328d310177a598bf");
-    assert_eq!(finance_engine::archive::sha256_hex(MSG), "cc57beb6ff64a49e1cb4a1b003977e1a29bd16e09e915357aaf54214060ba5dd");
+    assert_eq!(anser_engine::archive::sha256_hex(MSG), "cc57beb6ff64a49e1cb4a1b003977e1a29bd16e09e915357aaf54214060ba5dd");
     // incremental md5 (core::upload::md5_file streams through io::copy)
     let mut h = Md5::new();
     h.update(&MSG[..5]);
@@ -32,7 +32,7 @@ fn hash_vectors() {
 fn hmac_vectors() {
     // the exchanges' request signatures
     assert_eq!(
-        finance_engine::fetch::okx::sign("secret", "1700000000000", "/api/v5/account/balance?ccy=BTC"),
+        anser_engine::fetch::okx::sign("secret", "1700000000000", "/api/v5/account/balance?ccy=BTC"),
         "SpJSD3AUk5UytxPqhkWWDWkuI4YQC6PTtECjPsN9VMA="
     );
     let mut mac = Hmac::<Sha256>::new_from_slice(b"secret").unwrap();
@@ -49,19 +49,19 @@ fn map() -> BTreeMap<String, String> {
 #[test]
 fn sealed_secrets_fixture_opens() {
     let bytes = std::fs::read(FIXTURE).expect("fixture");
-    assert_eq!(finance_engine::secrets::open_sealed(&KEY, 7, &bytes).unwrap(), map());
-    assert!(finance_engine::secrets::open_sealed(&KEY, 8, &bytes).is_err(), "bound to the user");
+    assert_eq!(anser_engine::secrets::open_sealed(&KEY, 7, &bytes).unwrap(), map());
+    assert!(anser_engine::secrets::open_sealed(&KEY, 8, &bytes).is_err(), "bound to the user");
     let mut other = KEY;
     other[0] ^= 1;
-    assert!(finance_engine::secrets::open_sealed(&other, 7, &bytes).is_err(), "bound to the key");
-    let fresh = finance_engine::secrets::seal(&KEY, 7, &map()).unwrap();
+    assert!(anser_engine::secrets::open_sealed(&other, 7, &bytes).is_err(), "bound to the key");
+    let fresh = anser_engine::secrets::seal(&KEY, 7, &map()).unwrap();
     assert_eq!(fresh.len(), bytes.len());
     assert_eq!(&fresh[..6], &bytes[..6], "same magic");
-    assert_eq!(finance_engine::secrets::open_sealed(&KEY, 7, &fresh).unwrap(), map());
+    assert_eq!(anser_engine::secrets::open_sealed(&KEY, 7, &fresh).unwrap(), map());
 }
 
 #[test]
 #[ignore = "writes the fixture"]
 fn write_secrets_fixture() {
-    std::fs::write(FIXTURE, finance_engine::secrets::seal(&KEY, 7, &map()).unwrap()).unwrap();
+    std::fs::write(FIXTURE, anser_engine::secrets::seal(&KEY, 7, &map()).unwrap()).unwrap();
 }

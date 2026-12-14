@@ -1,9 +1,9 @@
 //! Investments: money in per account against the plan, the income the
 //! investments paid, what investing costs, and the next milestones.
 
-use finance_core::jkb as sim;
-use finance_core::portfolio::{Account, MonthIn};
-use finance_core::Bundle;
+use anser_core::jkb as sim;
+use anser_core::portfolio::{Account, MonthIn};
+use anser_core::Bundle;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -58,7 +58,7 @@ pub fn contributions(m: &Model, cx: &App) -> Div {
             fmt::compact(l.total()), fmt::month_label(&l.month), fmt::compact(plan),
             if from_file { "" } else { " (the median of the last 3 months)" })).unwrap_or_default(),
         streaks.iter().map(|(a, s)| if s.missed.is_empty() {
-            format!("{} has had a buy every month since {}", a.label(), fmt::month_label(&sim::ym(finance_core::dca::month_index(today) - s.span as i64 + 1)))
+            format!("{} has had a buy every month since {}", a.label(), fmt::month_label(&sim::ym(anser_core::dca::month_index(today) - s.span as i64 + 1)))
         } else {
             format!("{} missed {} of {} months{}", a.label(), s.missed.len(), s.span,
                 s.longest_gap.as_ref().map(|g| format!(" (longest gap {} months, {}–{})", g.2, fmt::month_label(&g.0), fmt::month_label(&g.1))).unwrap_or_default())
@@ -187,8 +187,8 @@ pub fn costs(b: &Bundle, m: &Model, cx: &App) -> Div {
                 .when_some(color, |d, c| d.text_color(c)).child(format!("{} /yr", fmt::hkd(v))))
     };
     let hr = || div().h(px(1.)).bg(ui::hairline(cx));
-    // rows for platforms the server has (finance_core::capabilities)
-    let caps = finance_core::capabilities::Capabilities::of(b);
+    // rows for platforms the server has (anser_core::capabilities)
+    let caps = anser_core::capabilities::Capabilities::of(b);
     let (has_fund, has_broker) = (caps.has("fund_proxy"), caps.has("broker"));
     let fees_sub = if has_fund {
         format!("TER on each fund at today's value, FlexInvest platform ({:.2}%)", cost(&["running", "pct"]).unwrap_or(0.))

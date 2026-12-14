@@ -37,26 +37,26 @@ fi
 rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown \
   || { echo "missing target: rustup target add wasm32-unknown-unknown" >&2; exit 1; }
 
-# FINANCE_WEB_OPT: the wasm's opt-level (default s; 3 trades size for speed)
-( cd "$here" && RUSTC_BOOTSTRAP=wasm_thread CARGO_PROFILE_RELEASE_OPT_LEVEL="${FINANCE_WEB_OPT:-s}" \
-    cargo build -p finance-web --target wasm32-unknown-unknown --release --locked )
+# ANSER_WEB_OPT: the wasm's opt-level (default s; 3 trades size for speed)
+( cd "$here" && RUSTC_BOOTSTRAP=wasm_thread CARGO_PROFILE_RELEASE_OPT_LEVEL="${ANSER_WEB_OPT:-s}" \
+    cargo build -p anser-web --target wasm32-unknown-unknown --release --locked )
 
 rm -rf "$out"
 mkdir -p "$out"
 wasm-bindgen --target web --no-typescript --out-dir "$out" \
-  "$here/target/wasm32-unknown-unknown/release/finance_web.wasm"
+  "$here/target/wasm32-unknown-unknown/release/anser_web.wasm"
 # the installable-app files: manifest, icons (rendered once from icon.svg
 # with rsvg-convert and committed), and the service worker, whose cache is
 # named after this build so a phone picks up a new one (web/sw.js)
 cp "$here/web/index.html" "$here/web/manifest.webmanifest" "$here/web/icon.svg" "$here"/web/icons/*.png "$out/"
-build=$(cat "$out/finance_web_bg.wasm" "$out/finance_web.js" "$out/index.html" "$out/manifest.webmanifest" "$out/icon.svg" | sha256sum | cut -c1-12)
+build=$(cat "$out/anser_web_bg.wasm" "$out/anser_web.js" "$out/index.html" "$out/manifest.webmanifest" "$out/icon.svg" | sha256sum | cut -c1-12)
 sed "s/__BUILD__/$build/" "$here/web/sw.js" > "$out/sw.js"
 # the server sends the .gz to clients that accept gzip (all browsers)
-gzip -9 -k "$out/finance_web_bg.wasm"
-gzip -9 -k "$out/finance_web.js"
+gzip -9 -k "$out/anser_web_bg.wasm"
+gzip -9 -k "$out/anser_web.js"
 
-wasm=$(stat -c %s "$out/finance_web_bg.wasm")
-wgz=$(stat -c %s "$out/finance_web_bg.wasm.gz")
+wasm=$(stat -c %s "$out/anser_web_bg.wasm")
+wgz=$(stat -c %s "$out/anser_web_bg.wasm.gz")
 total=$(du -sb "$out" | cut -f1)
 mb() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1048576 }'; }
 echo "web app in $out (build $build)"
@@ -66,6 +66,6 @@ echo "  bundle $(mb "$total") MB on disk"
 if [[ -n "$install_url" ]]; then
   # anser-server, not curl: it resolves *.ts.net through MagicDNS when a VPN
   # (NordVPN) answers the system DNS with tailscale's public addresses
-  ( cd "$here" && cargo run -q --release -p finance-server --bin anser-server -- \
+  ( cd "$here" && cargo run -q --release -p anser-server --bin anser-server -- \
       install-webapp --dir "$out" --server "${install_url%/}" )
 fi

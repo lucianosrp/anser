@@ -7,7 +7,7 @@
 //! a single-colour mask), so they follow dark/light and the accent like the
 //! rest of the UI. A security without a brand logo gets an asset-class
 //! glyph (Lucide, ISC: ETF/fund, stock, T-bill or government bond, other
-//! bond, cash, coin, commodity) from `finance_core::exposure::class`; only
+//! bond, cash, coin, commodity) from `anser_core::exposure::class`; only
 //! what nothing classifies falls back to a monogram tile.
 //!
 //! Fund issuers: Simple Icons 16.33.0 (the pinned version) carries HSBC but
@@ -19,8 +19,8 @@
 
 use std::borrow::Cow;
 
-use finance_core::exposure::class::{self as class, AssetClass, BondKind, Classification, Issuer, Vehicle};
-use finance_core::{Entry, Kind};
+use anser_core::exposure::class::{self as class, AssetClass, BondKind, Classification, Issuer, Vehicle};
+use anser_core::{Entry, Kind};
 use gpui_kit::assets::{IconName as Lucide, icon_assets};
 use gpui_kit::component::{ActiveTheme as _, Icon};
 use gpui_kit::*;
@@ -345,7 +345,7 @@ pub fn tile(mark: Mark, size: f32, cx: &App) -> Option<AnyElement> {
 #[cfg(test)]
 mod tests {
     use super::{for_security, for_symbol, merchant_slug, monogram, Lucide, Mark};
-    use finance_core::exposure::class::{classify, Issuer};
+    use anser_core::exposure::class::{classify, Issuer};
 
     #[test]
     fn securities_get_a_logo_or_a_class_glyph() {

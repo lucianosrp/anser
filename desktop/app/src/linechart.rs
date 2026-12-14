@@ -195,8 +195,8 @@ fn paint(c: &Chart, b: Bounds<Pixels>, p: Palette, window: &mut Window, cx: &mut
     }
 
     // hover: crosshair, the series' points, a readout box
-    // (dev/screenshot aid: FINANCE_DESKTOP_HOVER=0.6, `?hover=0.6`, pins it at 60% of the width)
-    let pinned = crate::app::dev_aid("FINANCE_DESKTOP_HOVER").and_then(|v| v.parse::<f32>().ok());
+    // (dev/screenshot aid: ANSER_DESKTOP_HOVER=0.6, `?hover=0.6`, pins it at 60% of the width)
+    let pinned = crate::app::dev_aid("ANSER_DESKTOP_HOVER").and_then(|v| v.parse::<f32>().ok());
     let m = match pinned {
         Some(f) => point(x0 + w * f.clamp(0., 1.), y0 + h / 2.),
         None => window.mouse_position(),

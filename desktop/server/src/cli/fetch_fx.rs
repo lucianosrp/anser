@@ -4,7 +4,7 @@
 use anyhow::Result;
 use chrono::NaiveDate;
 
-use finance_engine::{config, fetch};
+use anser_engine::{config, fetch};
 
 use super::args::{month, Args};
 
@@ -18,7 +18,7 @@ pub fn run(rest: &[String]) -> Result<()> {
         Some(s) => month(&s)?,
         None => config::utc_today(),
     };
-    let conn = finance_engine::db::open()?;
+    let conn = anser_engine::db::open()?;
     let rows = fetch::fx::get_monthly_rates(&conn, lo, hi)?;
     println!("FX cache warmed: {} month(s) {}..{}.", rows.len(), lo.format("%Y-%m"), hi.format("%Y-%m"));
     Ok(())

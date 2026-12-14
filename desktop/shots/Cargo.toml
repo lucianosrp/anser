@@ -1,5 +1,5 @@
 [package]
-name = "finance-shots"
+name = "anser-shots"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
@@ -9,7 +9,7 @@ rust-version.workspace = true
 description = "README and website screenshots of the web app on the made-up demo household: a throwaway anser-server, headless Chrome over CDP, then framed in Rust. Opt-in: not a default workspace member."
 
 [[bin]]
-name = "finance-shots"
+name = "anser-shots"
 path = "src/main.rs"
 
 [dependencies]

@@ -4,17 +4,17 @@
 //! the user settings and avatar taken from each bundle (settings_sync,
 //! crate::avatar). Kept out of app.rs, which only calls in.
 //!
-//! Turned away (a 401 on the data, `finance_core::signin`): the wizard
+//! Turned away (a 401 on the data, `anser_core::signin`): the wizard
 //! opens on its sign-in step, in the browser always (it has no data
 //! without the server), on the desktop when there's no local copy to show.
 //! Nothing navigates or reloads; after signing in, the data is fetched
 //! once (the browser in the page, the desktop by a sync).
 
-use finance_core::capabilities::Capabilities;
-use finance_core::{signin, Bundle};
+use anser_core::capabilities::Capabilities;
+use anser_core::{signin, Bundle};
 use gpui_kit::*;
 
-use super::{FinanceApp, SyncNow};
+use super::{AnserApp, SyncNow};
 use crate::pages::{self, account::AccountEvent, backups::BackupsEvent, onboarding::OnboardingEvent, vault::VaultEvent, Page};
 
 pub struct Glue {
@@ -33,7 +33,7 @@ pub struct Glue {
 }
 
 impl Glue {
-    pub fn new(window: &mut Window, cx: &mut Context<FinanceApp>) -> (Glue, Vec<Subscription>) {
+    pub fn new(window: &mut Window, cx: &mut Context<AnserApp>) -> (Glue, Vec<Subscription>) {
         let account = cx.new(|cx| pages::account::Account::new(window, cx));
         let sub = cx.subscribe_in(&account, window, |this, _, ev: &AccountEvent, window, cx| match ev {
             AccountEvent::Resync => this.sync_now(&SyncNow, cx),
@@ -47,7 +47,7 @@ impl Glue {
             }
             AccountEvent::OpenUpload => this.go(Page::Upload, window, cx),
         });
-        // dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING=1 (the browser:
+        // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=1 (the browser:
         // ?onboarding=1) opens the wizard
         // ... and so does leaving the demo for real (accounts_menu::relaunch_with)
         let setup = std::env::var_os(super::accounts_menu::SETUP_ENV).is_some() && !super::demo::active();
@@ -74,7 +74,7 @@ impl Glue {
     }
 }
 
-impl FinanceApp {
+impl AnserApp {
     /// The wizard, over the whole window. `closable`: opened from the app
     /// (Settings, the no-data page), so its X leaves; by itself it has none.
     pub(super) fn open_onboarding(&mut self, closable: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -135,7 +135,7 @@ impl FinanceApp {
                 // closed before an added account signed in: it goes, and the
                 // app restarts on the account in use before
                 #[cfg(not(target_family = "wasm"))]
-                if finance_core::profiles::cancel_unfinished().unwrap_or(false) {
+                if anser_core::profiles::cancel_unfinished().unwrap_or(false) {
                     super::accounts_menu::relaunch();
                 }
                 this.acct.vault.update(cx, |v, cx| v.refresh(cx));
@@ -161,7 +161,7 @@ impl FinanceApp {
     /// turned away is what used to loop). At most once per user action.
     #[cfg(target_family = "wasm")]
     pub(super) fn refetch_web(&mut self, cx: &mut Context<Self>) {
-        use finance_core::client::{self, Request};
+        use anser_core::client::{self, Request};
         if !signin::may_request() {
             return;
         }
@@ -175,8 +175,8 @@ impl FinanceApp {
                     signin::note_status(200);
                     let a = client::send(Request::new("GET", "/api/profile/avatar")).await;
                     let pic = a.ok().filter(|a| a.status == 200 && a.body.starts_with(b"\x89PNG")).map(|a| a.body);
-                    let _ = finance_core::cache::set_avatar(pic.as_deref());
-                    finance_core::preload::set(&l.body, &b.body).map_err(|e| format!("{e:#}"))
+                    let _ = anser_core::cache::set_avatar(pic.as_deref());
+                    anser_core::preload::set(&l.body, &b.body).map_err(|e| format!("{e:#}"))
                 }
                 (Ok(l), Ok(b)) => {
                     let status = if l.ok() { b.status } else { l.status };
@@ -207,7 +207,7 @@ impl FinanceApp {
         let has_data = caps.sources.iter().any(|s| s.has_data);
         let configured = caps.sources.iter().any(|s| s.configured && s.kind != "bank" && s.kind != "card" && s.group != "funds" && s.kind != "crypto_wallet");
         let step = bundle.str(&["profile", "onboarding_step"]).map(String::from);
-        let run = caps.known && finance_core::onboarding::should_run(has_data, configured, step.as_deref());
+        let run = caps.known && anser_core::onboarding::should_run(has_data, configured, step.as_deref());
         if run && !std::mem::replace(&mut self.acct.auto_done, true) {
             // deferred, window and all: the first load runs while the window
             // is still being built (the browser's preloaded data), when

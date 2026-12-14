@@ -1,12 +1,12 @@
 //! Merchant and category deep dives, in a dialog (Esc closes): the numbers
-//! from `finance_core::dive`, a monthly chart, and the rows. A row opens the
+//! from `anser_core::dive`, a monthly chart, and the rows. A row opens the
 //! detail sheet; a category or a merchant inside hops to its own dive.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::filter::{Dim, Filter};
-use finance_core::{Ledger, dive, drill};
+use anser_core::filter::{Dim, Filter};
+use anser_core::{Ledger, dive, drill};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, WindowExt as _,

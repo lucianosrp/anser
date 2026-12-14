@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use finance_engine::{db, ingest};
+use anser_engine::{db, ingest};
 use rusqlite::Connection;
 
 pub fn repo_root() -> PathBuf {

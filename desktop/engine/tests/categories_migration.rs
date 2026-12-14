@@ -3,27 +3,27 @@
 //! categories::ensure gives the same category and share on every row, the
 //! category flags answer every question the hard-coded lists did, and a
 //! recategorize right after finds nothing to change. Needs personal data:
-//! reads $FINANCE_PARITY_DIR/prod.db, skips when absent.
+//! reads $ANSER_PARITY_DIR/prod.db, skips when absent.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use finance_engine::{categories, categorize, db, rules};
+use anser_engine::{categories, categorize, db, rules};
 
 fn prod_copy(tag: &str) -> Option<PathBuf> {
-    let dir = PathBuf::from(std::env::var_os("FINANCE_PARITY_DIR")?);
+    let dir = PathBuf::from(std::env::var_os("ANSER_PARITY_DIR")?);
     let src = dir.join("prod.db");
     if !src.exists() {
         return None;
     }
-    let tmp = std::env::temp_dir().join(format!("finance-cat-mig-{tag}-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("anser-cat-mig-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&tmp).unwrap();
-    let dst = tmp.join("finance.db");
+    let dst = tmp.join("anser.db");
     std::fs::copy(&src, &dst).unwrap();
     for ext in ["-wal", "-shm"] {
         let s = dir.join(format!("prod.db{ext}"));
         if s.is_file() {
-            std::fs::copy(&s, tmp.join(format!("finance.db{ext}"))).unwrap();
+            std::fs::copy(&s, tmp.join(format!("anser.db{ext}"))).unwrap();
         }
     }
     Some(dst)
@@ -39,7 +39,7 @@ fn snapshot(c: &rusqlite::Connection) -> Snap {
 #[test]
 fn the_migration_keeps_every_row_where_it_was() {
     let Some(path) = prod_copy("rows") else {
-        eprintln!("skipping: no FINANCE_PARITY_DIR/prod.db");
+        eprintln!("skipping: no ANSER_PARITY_DIR/prod.db");
         return;
     };
     let c = db::connect(&path).unwrap();

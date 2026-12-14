@@ -21,9 +21,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::categories::{self as cats, Category, Rule, Suggestions, TestResult};
-use finance_core::client::Request;
-use finance_core::Ledger;
+use anser_core::categories::{self as cats, Category, Rule, Suggestions, TestResult};
+use anser_core::client::Request;
+use anser_core::Ledger;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -52,10 +52,10 @@ pub enum Tab {
 }
 
 impl Tab {
-    /// FINANCE_DESKTOP_CATS_TAB=rules|suggest (dev and screenshots;
+    /// ANSER_DESKTOP_CATS_TAB=rules|suggest (dev and screenshots;
     /// `?cats_tab=` in the browser).
     fn from_env() -> Self {
-        match crate::app::dev_aid("FINANCE_DESKTOP_CATS_TAB").as_deref() {
+        match crate::app::dev_aid("ANSER_DESKTOP_CATS_TAB").as_deref() {
             Some("rules") => Tab::Rules,
             Some("suggest") | Some("other") => Tab::Suggest,
             _ => Tab::Categories,
@@ -171,7 +171,7 @@ impl CategoriesView {
             loading: false,
             _subs: subs,
         };
-        if let Ok(d) = std::env::var("FINANCE_DESKTOP_CATS_TEST") {
+        if let Ok(d) = std::env::var("ANSER_DESKTOP_CATS_TEST") {
             v.t_desc.update(cx, |s, cx| s.set_value(d, window, cx));
         }
         v
@@ -194,7 +194,7 @@ impl CategoriesView {
 
     /// What a tab needs from the server when it opens.
     fn on_tab(&mut self, cx: &mut Context<Self>) {
-        if finance_core::signin::needed() {
+        if anser_core::signin::needed() {
             return;
         }
         match self.tab {
@@ -202,7 +202,7 @@ impl CategoriesView {
             Tab::Suggest => self.load_suggestions(cx),
             Tab::Categories => {}
         }
-        if self.tab == Tab::Rules && std::env::var_os("FINANCE_DESKTOP_CATS_TEST").is_some() {
+        if self.tab == Tab::Rules && std::env::var_os("ANSER_DESKTOP_CATS_TEST").is_some() {
             self.run_test(cx);
         }
     }
@@ -251,7 +251,7 @@ impl CategoriesView {
     }
 
     /// Send a write; its reply goes to the app (and refreshes the open tab).
-    fn send(&mut self, what: &str, fut: finance_core::client::BoxFuture, cx: &mut Context<Self>) {
+    fn send(&mut self, what: &str, fut: anser_core::client::BoxFuture, cx: &mut Context<Self>) {
         self.busy = true;
         self.note = None;
         let what = what.to_string();
@@ -884,7 +884,7 @@ pub fn choose(title: String, names: Vec<String>, first: Option<String>, on_pick:
 pub fn icon_picker(name: String, on_pick: Rc<dyn Fn(Option<String>, &mut Window, &mut App)>, window: &mut Window, cx: &mut App) {
     window.open_dialog(cx, move |dialog, _, cx| {
         let t = cx.theme().clone();
-        let current = finance_core::categories::icon(&name);
+        let current = anser_core::categories::icon(&name);
         let tiles = category::NAMED.iter().enumerate().map(|(i, (n, icon))| {
             let on = current.as_deref() == Some(*n);
             let (pick, n2) = (on_pick.clone(), n.to_string());

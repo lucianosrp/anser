@@ -5,12 +5,12 @@
 //! token is kept per account (crate::profiles: the server URL for the first
 //! account on a server, as always; `URL#profile` for another one there):
 //!
-//! * `$FINANCE_TOKEN` wins (CI, e2e runs, a laptop server's `push`);
-//! * else the OS keyring (service `finance-desktop`, the URL as the user),
+//! * `$ANSER_TOKEN` wins (CI, e2e runs, a laptop server's `push`);
+//! * else the OS keyring (service `anser`, the URL as the user),
 //!   when built with the `keyring` feature (the desktop app);
 //! * else `tokens.json` next to the server file, mode 0600.
 //!
-//! With `$FINANCE_DESKTOP_SERVER_FILE` set (dev runs, screenshots) the
+//! With `$ANSER_DESKTOP_SERVER_FILE` set (dev runs, screenshots) the
 //! keyring is skipped, so a scratch config never touches the real one.
 //!
 //! Next to the tokens, in the same store, the resume key for each server
@@ -28,7 +28,7 @@ use crate::cache;
 pub use crate::client::{DeviceInfo, UserInfo, WhoAmI};
 
 #[cfg(feature = "keyring")]
-const SERVICE: &str = "finance-desktop";
+const SERVICE: &str = "anser";
 
 fn norm(server: &str) -> String {
     server.trim().trim_end_matches('/').to_string()
@@ -39,7 +39,7 @@ pub fn tokens_file() -> PathBuf {
 }
 
 fn use_keyring() -> bool {
-    cfg!(feature = "keyring") && std::env::var_os("FINANCE_DESKTOP_SERVER_FILE").is_none()
+    cfg!(feature = "keyring") && std::env::var_os("ANSER_DESKTOP_SERVER_FILE").is_none()
 }
 
 fn read_file() -> BTreeMap<String, String> {
@@ -75,7 +75,13 @@ fn write_file(map: &BTreeMap<String, String>) -> Result<()> {
 
 #[cfg(feature = "keyring")]
 fn keyring_get(server: &str) -> Option<String> {
-    keyring::Entry::new(SERVICE, server).ok()?.get_password().ok()
+    if let Some(t) = keyring::Entry::new(SERVICE, server).ok()?.get_password().ok() {
+        return Some(t);
+    }
+    // saved before the rename: kept under the new service from now on
+    let t = keyring::Entry::new(crate::legacy::DESKTOP_NAME, server).ok()?.get_password().ok()?;
+    keyring_set(server, Some(&t));
+    Some(t)
 }
 #[cfg(not(feature = "keyring"))]
 fn keyring_get(_server: &str) -> Option<String> {
@@ -88,7 +94,11 @@ fn keyring_set(server: &str, token: Option<&str>) -> bool {
     let Ok(e) = keyring::Entry::new(SERVICE, server) else { return false };
     match token {
         Some(t) => e.set_password(t).is_ok(),
-        None => e.delete_credential().is_ok(),
+        None => {
+            // and the copy from before the rename, or the next read finds it again
+            let _ = keyring::Entry::new(crate::legacy::DESKTOP_NAME, server).map(|o| o.delete_credential());
+            e.delete_credential().is_ok()
+        }
     }
 }
 #[cfg(not(feature = "keyring"))]
@@ -107,7 +117,7 @@ pub fn store_label() -> String {
 
 /// The token for `server`, if this machine is paired with it.
 pub fn token(server: &str) -> Option<String> {
-    if let Some(t) = std::env::var("FINANCE_TOKEN").ok().filter(|t| !t.trim().is_empty()) {
+    if let Some(t) = std::env::var("ANSER_TOKEN").ok().filter(|t| !t.trim().is_empty()) {
         return Some(t.trim().to_string());
     }
     let s = crate::profiles::token_key(server);
@@ -119,12 +129,12 @@ pub fn token(server: &str) -> Option<String> {
     read_file().get(&s).cloned()
 }
 
-/// Is a token kept under `key` (a profile's token_key)? `$FINANCE_TOKEN`
+/// Is a token kept under `key` (a profile's token_key)? `$ANSER_TOKEN`
 /// counts as one for every key, and so does a working keyring that can't
 /// read this entry (locked): only a sure "no" says no. With no keyring at
 /// all, tokens.json alone answers.
 pub fn has_token_key(key: &str) -> bool {
-    if std::env::var("FINANCE_TOKEN").is_ok_and(|t| !t.trim().is_empty()) {
+    if std::env::var("ANSER_TOKEN").is_ok_and(|t| !t.trim().is_empty()) {
         return true;
     }
     (use_keyring() && keyring_has(key)) || read_file().contains_key(key)
@@ -134,6 +144,7 @@ pub fn has_token_key(key: &str) -> bool {
 fn keyring_has(key: &str) -> bool {
     match keyring::Entry::new(SERVICE, key).map(|e| e.get_password()) {
         Ok(Ok(_)) => true,
+        Ok(Err(keyring::Error::NoEntry)) if keyring_get(key).is_some() => true,
         Ok(Err(keyring::Error::NoEntry)) => false,
         _ => crate::replica::keyring_available(),
     }
@@ -355,11 +366,11 @@ mod tests {
 
     #[test]
     fn file_store_round_trip_is_private() {
-        let dir = std::env::temp_dir().join(format!("finance-tokens-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-tokens-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        std::env::set_var("FINANCE_DESKTOP_SERVER_FILE", dir.join("server"));
-        std::env::remove_var("FINANCE_TOKEN");
+        std::env::set_var("ANSER_DESKTOP_SERVER_FILE", dir.join("server"));
+        std::env::remove_var("ANSER_TOKEN");
         assert_eq!(token("http://server:8787"), None);
         save_token("http://server:8787/", "fin_abc").unwrap();
         assert_eq!(token("http://server:8787").as_deref(), Some("fin_abc"));

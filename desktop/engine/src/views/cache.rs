@@ -51,7 +51,7 @@ const RACY: Duration = Duration::from_millis(500);
 pub struct Fingerprint {
     path: Arc<str>,
     today: NaiveDate,
-    /// the views ran through the cache-only feed (Ctx::offline / FINANCE_OFFLINE)
+    /// the views ran through the cache-only feed (Ctx::offline / ANSER_OFFLINE)
     offline_feed: bool,
     content: Arc<Vec<Sql>>,
 }

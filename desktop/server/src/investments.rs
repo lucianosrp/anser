@@ -20,8 +20,8 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use finance_engine::db;
-use finance_engine::invest_setup::{self as setup, Account, Instrument};
+use anser_engine::db;
+use anser_engine::invest_setup::{self as setup, Account, Instrument};
 
 use crate::categories::decode;
 use crate::log::log;
@@ -55,7 +55,7 @@ fn written(what: &str, f: impl FnOnce(&rusqlite::Connection) -> Result<()>) -> R
     let r = (|| -> Result<()> {
         let tx = conn.unchecked_transaction()?;
         f(&tx)?;
-        finance_engine::categories::bump(&tx)?;
+        anser_engine::categories::bump(&tx)?;
         tx.commit()?;
         Ok(())
     })();
@@ -65,7 +65,7 @@ fn written(what: &str, f: impl FnOnce(&rusqlite::Connection) -> Result<()>) -> R
             crate::server::warm_async();
             let mut v = setup_json(&conn);
             v["ok"] = json!(true);
-            v["data_rev"] = json!(finance_engine::categories::data_rev(&conn));
+            v["data_rev"] = json!(anser_engine::categories::data_rev(&conn));
             Ok(Reply::json(&v))
         }
         Err(e) => {

@@ -10,7 +10,7 @@
 //! placed once per map and size (memo.rs) clear of every dot and of each
 //! other; the readout sits beside the hovered stop and its label.
 
-use finance_core::geo::{self, LonLat};
+use anser_core::geo::{self, LonLat};
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::*;
 
@@ -280,8 +280,8 @@ fn paint(m: &Map, b: Bounds<Pixels>, p: &Palette, window: &mut Window, cx: &mut 
     }
 
     // hover: the nearest stop under the pointer
-    // (screenshot aid: FINANCE_DESKTOP_MAP_HOVER=2, `?map_hover=2`, pins the readout on dot 2)
-    let pinned = crate::app::dev_aid("FINANCE_DESKTOP_MAP_HOVER").and_then(|v| v.parse::<usize>().ok());
+    // (screenshot aid: ANSER_DESKTOP_MAP_HOVER=2, `?map_hover=2`, pins the readout on dot 2)
+    let pinned = crate::app::dev_aid("ANSER_DESKTOP_MAP_HOVER").and_then(|v| v.parse::<usize>().ok());
     let hit = match pinned {
         Some(i) if i < m.dots.len() => Some(i),
         Some(_) => None,

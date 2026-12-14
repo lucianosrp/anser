@@ -3,7 +3,7 @@
 //!
 //! * Desktop: a profile of its own (crate::profiles, id [`ID`], url
 //!   [`URL`]) whose replica the app builds on this machine
-//!   (finance_engine::demo, into `profiles/_demo/`). Its URL is not a
+//!   (anser_engine::demo, into `profiles/_demo/`). Its URL is not a
 //!   server: nothing here ever sends a request for it. It is never
 //!   encrypted, never synced, never uploaded; leaving it deletes it.
 //! * Browser: the page fetched `/api/demo/*` at boot (the server builds
@@ -27,7 +27,7 @@ use crate::client::{Request, Response};
 pub const ID: &str = "_demo";
 /// Its "server": not a URL any HTTP client takes.
 pub const URL: &str = "demo:";
-/// Whose data it is (finance_engine::demo::NAME).
+/// Whose data it is (anser_engine::demo::NAME).
 pub const NAME: &str = "Alex Demo";
 /// What the app calls it.
 pub const LABEL: &str = "Demo, made-up data";

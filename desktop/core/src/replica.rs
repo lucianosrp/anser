@@ -2,8 +2,8 @@
 //! Settings; off by default). The laptop has no full-disk encryption, so
 //! the copy of the owner's finances it keeps can be stored encrypted:
 //!
-//! * `finance.db` and `export.json` in the cache dir become
-//!   `finance.db.enc` and `export.json.enc`: XChaCha20-Poly1305 with a
+//! * `anser.db` and `export.json` in the cache dir become
+//!   `anser.db.enc` and `export.json.enc`: XChaCha20-Poly1305 with a
 //!   32-byte data key, one sealed blob per file (they are a few MB), a fresh
 //!   nonce per write, the file's name as associated data (so the two can't be
 //!   swapped). Writes go to an encrypted `.tmp` and are renamed: no plaintext
@@ -36,9 +36,12 @@ use crate::cache;
 
 const MAGIC: &[u8; 8] = b"FINREP1\n";
 pub const CONFIG_FILE: &str = "replica.json";
+/// Fixed labels inside the encryption (the check value and each file's
+/// binding): written into every sealed file, so they keep the name they were
+/// created with. Changing one makes every existing copy unreadable.
 const CHECK: &[u8] = b"finance-replica-check";
 #[cfg(feature = "keyring")]
-const SERVICE: &str = "finance-desktop";
+const SERVICE: &str = "anser";
 
 pub type Key = [u8; 32];
 
@@ -81,7 +84,7 @@ fn aad(name: &str) -> Vec<u8> {
     format!("finance-replica:{name}").into_bytes()
 }
 
-/// The name a sealed file is bound to: `finance.db` for `finance.db.enc`.
+/// The name a sealed file is bound to: `anser.db` for `anser.db.enc`.
 fn bound_name(p: &Path) -> String {
     let n = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     n.strip_suffix(".enc").unwrap_or(&n).to_string()
@@ -103,8 +106,11 @@ pub fn open_sealed(key: &Key, name: &str, bytes: &[u8]) -> Result<Vec<u8>> {
         bail!("{name}: not an encrypted replica file");
     }
     let cipher = XChaCha20Poly1305::new(key.into());
-    cipher
-        .decrypt(&XNonce::try_from(&bytes[MAGIC.len()..MAGIC.len() + 24]).expect("24 bytes"), Payload { msg: &bytes[MAGIC.len() + 24..], aad: &aad(name) })
+    let nonce = XNonce::try_from(&bytes[MAGIC.len()..MAGIC.len() + 24]).expect("24 bytes");
+    let open = |bound: &str| cipher.decrypt(&nonce, Payload { msg: &bytes[MAGIC.len() + 24..], aad: &aad(bound) });
+    open(name)
+        // sealed before the rename, as finance.db: the next seal binds the new name
+        .or_else(|e| if name == crate::legacy::DB_FILE { open(crate::legacy::OLD_DB_FILE) } else { Err(e) })
         .map_err(|_| anyhow::anyhow!("{name}: the key doesn't open it (wrong passphrase or another key)"))
 }
 
@@ -315,7 +321,7 @@ fn vault() -> Vault {
 }
 
 fn use_keyring() -> bool {
-    cfg!(feature = "keyring") && std::env::var_os("FINANCE_DESKTOP_SERVER_FILE").is_none()
+    cfg!(feature = "keyring") && std::env::var_os("ANSER_DESKTOP_SERVER_FILE").is_none()
 }
 
 #[cfg(feature = "keyring")]
@@ -523,20 +529,20 @@ pub fn forget(extra: &[PathBuf]) -> Result<()> {
 }
 
 /// For the examples and other dev tools: unlock from the keyring, else
-/// from `$FINANCE_DESKTOP_PASSPHRASE`. A plain replica needs nothing.
+/// from `$ANSER_DESKTOP_PASSPHRASE`. A plain replica needs nothing.
 pub fn unlock_for_tools() -> Result<()> {
     if auto_unlock() {
         return Ok(());
     }
-    match std::env::var("FINANCE_DESKTOP_PASSPHRASE") {
+    match std::env::var("ANSER_DESKTOP_PASSPHRASE") {
         Ok(p) => unlock(&p),
-        Err(_) => bail!("the local copy is encrypted with a passphrase: set FINANCE_DESKTOP_PASSPHRASE"),
+        Err(_) => bail!("the local copy is encrypted with a passphrase: set ANSER_DESKTOP_PASSPHRASE"),
     }
 }
 
 /// Unlock the copy kept in `dir` (any account's, not just the active one)
 /// for a process with no window (`anser mcp`): from the keyring,
-/// else from `$FINANCE_DESKTOP_PASSPHRASE`. A plain copy needs nothing.
+/// else from `$ANSER_DESKTOP_PASSPHRASE`. A plain copy needs nothing.
 /// Afterwards the readers open that folder's files.
 pub fn unlock_dir(dir: &Path) -> Result<()> {
     let v = Vault::new(dir);
@@ -556,8 +562,8 @@ pub fn unlock_dir(dir: &Path) -> Result<()> {
     if c.key == KeySource::Keyring {
         bail!("this copy is encrypted with a key in the OS keyring, and the keyring has none for it (is it locked?)");
     }
-    let Ok(p) = std::env::var("FINANCE_DESKTOP_PASSPHRASE") else {
-        bail!("this copy is encrypted with a passphrase: set FINANCE_DESKTOP_PASSPHRASE");
+    let Ok(p) = std::env::var("ANSER_DESKTOP_PASSPHRASE") else {
+        bail!("this copy is encrypted with a passphrase: set ANSER_DESKTOP_PASSPHRASE");
     };
     let k = derive(&p, &hex_decode(&c.salt)?, c.m_kib, c.t)?;
     v.check(&k)?;
@@ -624,7 +630,7 @@ mod tests {
     use super::*;
 
     fn tmp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("finance-replica-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("anser-replica-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -708,7 +714,7 @@ mod tests {
         assert!(v.disable(&bad, &[]).is_err());
         assert!(v.encrypted(), "still on after a failed disable");
         // a sealed file can't stand in for the other one
-        std::fs::copy(dir.join("export.json.enc"), dir.join("finance.db.enc")).unwrap();
+        std::fs::copy(dir.join("export.json.enc"), dir.join("anser.db.enc")).unwrap();
         assert!(v.read(&dir.join(cache::DB_FILE), Some(&k)).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -740,21 +746,21 @@ mod tests {
         assert_eq!(std::fs::read(dir.join(cache::BUNDLE_FILE)).unwrap(), BUNDLE);
         assert!(std::fs::read(dir.join(cache::DB_FILE)).unwrap().starts_with(b"SQLite format 3"));
         assert!(std::fs::read_to_string(&extra[0]).unwrap().contains("ibkr = 5000"));
-        assert!(!dir.join("finance.db.enc").exists() && !enc_path(&extra[0]).exists());
+        assert!(!dir.join("anser.db.enc").exists() && !enc_path(&extra[0]).exists());
 
         // on again, then the key is lost: forget leaves an empty cache
         v.enable(&k, KeySource::Keyring, &[], 0, 0, &extra).unwrap();
         v.forget(&extra).unwrap();
         assert!(!v.encrypted());
-        assert!(!dir.join("finance.db").exists() && !dir.join("finance.db.enc").exists());
+        assert!(!dir.join("anser.db").exists() && !dir.join("anser.db.enc").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
     fn plain_open_db_is_unchanged() {
         let dir = tmp("plain");
-        std::fs::write(dir.join("finance.db"), db_image()).unwrap();
-        let c = open_db(&dir.join("finance.db")).unwrap();
+        std::fs::write(dir.join("anser.db"), db_image()).unwrap();
+        let c = open_db(&dir.join("anser.db")).unwrap();
         let n: i64 = c.query_row("SELECT COUNT(*) FROM ingested_files", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 1);
         assert!(open_db(&dir.join("missing.db")).is_err());

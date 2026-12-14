@@ -1,9 +1,9 @@
 //! Print the BTC DCA summary from the local replica (a check for dca.rs):
-//!   cargo run -p finance-core --example dca
-use finance_core::{cache, dca, Ledger};
+//!   cargo run -p anser-core --example dca
+use anser_core::{cache, dca, Ledger};
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let ledger = Ledger::load(&cache::db_path())?;
     for scope in [dca::Scope::Plan, dca::Scope::All] {
         println!("== {}", scope.label());

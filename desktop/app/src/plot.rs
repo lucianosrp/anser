@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use finance_core::Ledger;
+use anser_core::Ledger;
 use gpui_kit::component::{ActiveTheme as _, WindowExt as _, chart::{AreaChart, BarChart}, h_flex, v_flex};
 use gpui_kit::*;
 

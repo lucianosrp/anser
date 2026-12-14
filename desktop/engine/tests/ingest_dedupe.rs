@@ -12,7 +12,7 @@ mod ingest_common;
 
 use std::path::{Path, PathBuf};
 
-use finance_engine::{db, ingest};
+use anser_engine::{db, ingest};
 use ingest_common::*;
 
 /// HSBC current-account export: rows given chronologically with the
@@ -26,7 +26,7 @@ fn hsbc_csv(rows: &[(&str, &str, f64, f64)]) -> String {
 }
 
 fn fmt_money(x: f64) -> String {
-    finance_engine::sources::textfmt::format_thousands(x, 2)
+    anser_engine::sources::textfmt::format_thousands(x, 2)
 }
 
 /// Chronological rows with a running balance from `open`.
@@ -160,7 +160,7 @@ fn setup(name: &str) -> (PathBuf, PathBuf, PathBuf) {
     let root = tmp_dir(name);
     let tx = root.join("tx");
     make_tree(&tx);
-    (root.clone(), tx, root.join("finance.db"))
+    (root.clone(), tx, root.join("anser.db"))
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn newest_first_export_keeps_a_second_identical_fare() {
     // (lower balance) before the re-exported one
     let root = tmp_dir("dd-hole");
     let tx = root.join("tx");
-    let dbp = root.join("finance.db");
+    let dbp = root.join("anser.db");
     let first = chain(100.0, &[("03/03/2026", "OVPAY FARE", -3.0)]);
     write(&tx, "TransactionHistory-a.csv", &hsbc_csv(&first));
     ingest(&dbp, &tx);
@@ -299,7 +299,7 @@ fn the_built_db_is_pinned() {
 /// up to the legacy statement's last day.
 #[test]
 fn revolut_new_skips_legacy_twins() {
-    use finance_engine::sources::{revolut::RevolutNewSource, FileSource};
+    use anser_engine::sources::{revolut::RevolutNewSource, FileSource};
     let d = tmp_dir("d-legacy");
     let tx = d.join("tx");
     write(

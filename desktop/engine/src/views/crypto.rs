@@ -188,7 +188,7 @@ pub struct Computed {
 /// Everything the crypto page renders. None for an
 /// empty ledger (`{"empty": true}`). `cur_month` is the running month (the
 /// wall clock's, not utc_today(); the same day
-/// unless FINANCE_TODAY pins another).
+/// unless ANSER_TODAY pins another).
 pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Option<Computed> {
     let assets: Vec<String> = ASSETS.iter().map(|a| a.to_string()).collect();
     let mut events: Vec<&Event> = export.events.iter().collect();

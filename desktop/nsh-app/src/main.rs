@@ -14,6 +14,10 @@ use nsh_platform_macos as platform;
 use nsh_platform_windows as platform;
 
 fn main() -> impl std::process::Termination {
+    // the names from before the rename (FINANCE_* variables, the
+    // finance-desktop folders), before any thread starts or path is read
+    anser_core::legacy::adopt_env();
+    anser_core::legacy::migrate_desktop();
     env_logger::init();
     anser_nsh::store::set_demo(std::env::args().any(|a| a == "--demo"));
     platform::run_app(

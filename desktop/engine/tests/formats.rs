@@ -11,10 +11,10 @@ mod ingest_common;
 use std::path::Path;
 use std::sync::Mutex;
 
-use finance_engine::ingest::{natural_key, raw_hash};
-use finance_engine::preview;
-use finance_engine::sources::format::{self, FormatDef};
-use finance_engine::sources::{self, BalanceMethod, BankRow, Parsed};
+use anser_engine::ingest::{natural_key, raw_hash};
+use anser_engine::preview;
+use anser_engine::sources::format::{self, FormatDef};
+use anser_engine::sources::{self, BalanceMethod, BankRow, Parsed};
 use ingest_common::*;
 
 static LOCK: Mutex<()> = Mutex::new(());
@@ -66,7 +66,7 @@ fn a_definition_ingests_dedupes_and_overlaps() {
     let d = tmp_dir("fmt-ingest");
     with_formats(&d.join("formats"));
     let tx = d.join("transactions");
-    let dbp = d.join("finance.db");
+    let dbp = d.join("anser.db");
 
     // the definition claims the file by its header (below a preamble)
     write(&tx, "export-march.csv", &format!("{HEAD}{R1}{R2}{R3}"));
@@ -111,7 +111,7 @@ fn a_definition_ingests_dedupes_and_overlaps() {
         assert_eq!(preview::dedupe(&replica, &pf, f).unwrap().added, 0, "{f}");
     }
     // and the views know the source by its definition
-    assert_eq!(finance_engine::views::spec("acme_bank").unwrap().label, "Acme Bank");
+    assert_eq!(anser_engine::views::spec("acme_bank").unwrap().label, "Acme Bank");
     format::set_dirs(vec![]);
 }
 
@@ -218,7 +218,7 @@ sheet = "Activity"
     let tx = d.join("transactions");
     std::fs::create_dir_all(&tx).unwrap();
     std::fs::copy(&path, tx.join("activity.xlsx")).unwrap();
-    let dbp = d.join("finance.db");
+    let dbp = d.join("anser.db");
     assert_eq!(ingest(&dbp, &tx), 3);
     assert_eq!(ingest(&dbp, &tx), 0);
 

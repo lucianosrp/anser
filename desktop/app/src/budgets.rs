@@ -1,12 +1,12 @@
 //! Monthly budgets per spending category, kept on this machine next to
 //! theme.toml:
 //!
-//!   ~/.config/finance-desktop/budgets.toml
+//!   ~/.config/anser/budgets.toml
 //!   [monthly]
 //!   Dining = 2200
 //!   "Utilities / Telecom" = 500
 //!
-//! `FINANCE_DESKTOP_BUDGETS=/path/budgets.toml` uses another file (dev and
+//! `ANSER_DESKTOP_BUDGETS=/path/budgets.toml` uses another file (dev and
 //! screenshots). The file is only written from the Budgets page. The numbers
 //! are a gpui Global, so any page (Overview's tile) can read them.
 
@@ -31,21 +31,21 @@ pub const KEY: &str = "budgets";
 
 /// Where saves go: "the server" or the file.
 pub fn saved_where() -> String {
-    if finance_core::user_settings::server_side() { "the server".into() } else { path().display().to_string() }
+    if anser_core::user_settings::server_side() { "the server".into() } else { path().display().to_string() }
 }
 
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_BUDGETS") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_BUDGETS") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("budgets.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("budgets.toml")
 }
 
 impl Budgets {
     /// The saved budgets: the server's (user_settings), else the local
     /// file; none when neither has any.
     pub fn load() -> Self {
-        if let Some(v) = finance_core::user_settings::get(KEY) {
+        if let Some(v) = anser_core::user_settings::get(KEY) {
             return serde_json::from_value(v).unwrap_or_default();
         }
         std::fs::read_to_string(path()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
@@ -54,7 +54,7 @@ impl Budgets {
     /// To the server when it keeps settings (shared by every device), else
     /// the local file.
     pub fn save(&self) -> anyhow::Result<()> {
-        if finance_core::user_settings::save(KEY, serde_json::to_value(self)?) {
+        if anser_core::user_settings::save(KEY, serde_json::to_value(self)?) {
             return Ok(());
         }
         let p = path();
@@ -67,9 +67,9 @@ impl Budgets {
 }
 
 /// Today, for the running month and the running year.
-/// `FINANCE_DESKTOP_TODAY=2026-09-18` pins it (dev and screenshots).
+/// `ANSER_DESKTOP_TODAY=2026-09-18` pins it (dev and screenshots).
 pub fn today() -> NaiveDate {
-    std::env::var("FINANCE_DESKTOP_TODAY").ok()
+    std::env::var("ANSER_DESKTOP_TODAY").ok()
         .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
         .unwrap_or_else(|| chrono::Local::now().date_naive())
 }

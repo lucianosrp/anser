@@ -6,7 +6,7 @@
 pub mod overview;
 pub mod projection;
 
-use finance_core::capabilities::Capabilities;
+use anser_core::capabilities::Capabilities;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Page {

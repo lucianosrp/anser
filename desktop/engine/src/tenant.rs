@@ -1,13 +1,13 @@
 //! Whose data: the tenant a piece of work runs for.
 //!
 //! A household server keeps one data tree per user. The owner's tree is
-//! the legacy layout, in place (user 1: `$FINANCE_HOME` itself, with every
-//! FINANCE_DB / FINANCE_DATA_DIR / FINANCE_TRANSACTIONS_DIR /
-//! FINANCE_FORMATS_DIR override still honoured); every other user's is
-//! `$FINANCE_HOME/users/<uid>/`:
+//! the legacy layout, in place (user 1: `$ANSER_HOME` itself, with every
+//! ANSER_DB / ANSER_DATA_DIR / ANSER_TRANSACTIONS_DIR /
+//! ANSER_FORMATS_DIR override still honoured); every other user's is
+//! `$ANSER_HOME/users/<uid>/`:
 //!
 //! ```text
-//! users/<uid>/data/finance.db   the db (fetch_status.json, sync.lock,
+//! users/<uid>/data/anser.db   the db (fetch_status.json, sync.lock,
 //!                               backups/ beside it)
 //! users/<uid>/transactions/     dropped and uploaded files
 //! users/<uid>/formats/          the user's format definitions
@@ -15,7 +15,7 @@
 //! ```
 //!
 //! and the secrets of every user sit side by side in the shared
-//! `$FINANCE_HOME/secrets/<uid>.json.enc` (one master key).
+//! `$ANSER_HOME/secrets/<uid>.json.enc` (one master key).
 //!
 //! **How the tenant travels.** [`Tenant::enter`] makes a tenant current on
 //! this thread for the length of a closure; [`crate::config`]'s tree paths
@@ -46,7 +46,7 @@ pub const OWNER_UID: i64 = 1;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tenant {
     pub uid: i64,
-    /// the tree's root ($FINANCE_HOME for the owner)
+    /// the tree's root ($ANSER_HOME for the owner)
     pub home: PathBuf,
     pub data_dir: PathBuf,
     pub db: PathBuf,
@@ -67,16 +67,16 @@ fn canon(p: &Path) -> PathBuf {
 }
 
 impl Tenant {
-    /// The owner's tree as configured now (FINANCE_HOME and the overrides;
+    /// The owner's tree as configured now (ANSER_HOME and the overrides;
     /// re-read every call, as config always did).
     pub fn owner() -> Tenant {
         let home = config::root_home();
         let data_dir = config::root_data_dir();
         Tenant {
             uid: OWNER_UID,
-            db: var("FINANCE_DB").unwrap_or_else(|| data_dir.join("finance.db")),
-            transactions: var("FINANCE_TRANSACTIONS_DIR").unwrap_or_else(|| home.join("transactions")),
-            formats: var("FINANCE_FORMATS_DIR").unwrap_or_else(|| home.join("formats")),
+            db: var("ANSER_DB").unwrap_or_else(|| anser_core::legacy::db_in(&data_dir)),
+            transactions: var("ANSER_TRANSACTIONS_DIR").unwrap_or_else(|| home.join("transactions")),
+            formats: var("ANSER_FORMATS_DIR").unwrap_or_else(|| home.join("formats")),
             avatar: data_dir.join("avatar"),
             data_dir,
             home,
@@ -84,7 +84,7 @@ impl Tenant {
         }
     }
 
-    /// Where user `uid`'s tree goes: `$FINANCE_HOME/users/<uid>`.
+    /// Where user `uid`'s tree goes: `$ANSER_HOME/users/<uid>`.
     pub fn default_home(uid: i64) -> PathBuf {
         config::root_home().join("users").join(uid.to_string())
     }
@@ -94,7 +94,7 @@ impl Tenant {
         let data_dir = home.join("data");
         Tenant {
             uid,
-            db: data_dir.join("finance.db"),
+            db: anser_core::legacy::db_in(&data_dir),
             transactions: home.join("transactions"),
             formats: home.join("formats"),
             avatar: home.join("avatar"),
@@ -106,7 +106,7 @@ impl Tenant {
 
     /// The tenant of server.db's user row (id, home). None when the user
     /// has no tree (an empty home). User 1 is the owner: the legacy tree,
-    /// wherever $FINANCE_HOME is now. Any other user's tree must be their
+    /// wherever $ANSER_HOME is now. Any other user's tree must be their
     /// users/<uid> directory of this server: a row pointing anywhere else
     /// (the owner's tree, another user's) is refused, so not even a
     /// tampered row can point one user at another's data.
@@ -224,7 +224,7 @@ mod tests {
     #[test]
     fn user_layout() {
         let t = Tenant::user_at(7, Path::new("/srv/f/users/7"));
-        assert_eq!(t.db, PathBuf::from("/srv/f/users/7/data/finance.db"));
+        assert_eq!(t.db, PathBuf::from("/srv/f/users/7/data/anser.db"));
         assert_eq!(t.transactions, PathBuf::from("/srv/f/users/7/transactions"));
         assert_eq!(t.formats, PathBuf::from("/srv/f/users/7/formats"));
         assert_eq!(t.avatar, PathBuf::from("/srv/f/users/7/avatar"));

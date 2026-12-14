@@ -7,7 +7,7 @@ The GPUI app keeps shipping until this one has every page; then the `anser`
 binary switches over.
 
 It reads the same data as the GPUI app: the local replica that app syncs
-(`finance_core::cache`), with the same `finance-core` logic, and the same
+(`anser_core::cache`), with the same `anser-core` logic, and the same
 `theme.toml`, `budgets.toml` and `calendar.toml`.
 
 ```sh
@@ -42,7 +42,7 @@ Every other page says it isn't here yet.
 
 Sync (this app reads the copy the GPUI app keeps current), the search
 palette, the unlock screen for a passphrase-encrypted copy (set
-`FINANCE_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
+`ANSER_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
 collapsed sidebar, the accounts menu, matugen / Omarchy accents and glass's
 transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
 of the crates' version (0.8.1).

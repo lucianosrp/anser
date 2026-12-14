@@ -16,7 +16,7 @@ pub struct Scratch(pub PathBuf);
 impl Scratch {
     pub fn new() -> Result<Scratch> {
         let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-        let p = std::env::temp_dir().join(format!("finance-shots-{}-{nanos}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("anser-shots-{}-{nanos}", std::process::id()));
         std::fs::create_dir_all(&p)?;
         Ok(Scratch(p))
     }
@@ -109,7 +109,7 @@ pub fn http_get(port: u16, path: &str, timeout: Duration) -> Result<u16> {
 /// `scratch`: nothing of this machine's setup is read (the environment is
 /// cleared, HOME and TMPDIR point inside the scratch folder too).
 pub fn server(bin: &Path, scratch: &Path, webapp: &Path, port: u16, today: &str) -> Result<Proc> {
-    let home = scratch.join("finance");
+    let home = scratch.join("anser");
     let data = home.join("data");
     std::fs::create_dir_all(&data)?;
     std::fs::create_dir_all(scratch.join("home"))?;
@@ -123,14 +123,14 @@ pub fn server(bin: &Path, scratch: &Path, webapp: &Path, port: u16, today: &str)
         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
         .env("HOME", scratch.join("home"))
         .env("TMPDIR", scratch.join("tmp"))
-        .env("FINANCE_HOME", &home)
-        .env("FINANCE_OFFLINE", "1")
-        .env("FINANCE_BIND", format!("127.0.0.1:{port}"))
-        .env("FINANCE_DEMO_TODAY", today)
+        .env("ANSER_HOME", &home)
+        .env("ANSER_OFFLINE", "1")
+        .env("ANSER_BIND", format!("127.0.0.1:{port}"))
+        .env("ANSER_DEMO_TODAY", today)
         .current_dir(scratch);
-    // FINANCE_DEMO_HOME=mortgage: the demo household owns (net worth shows the mortgage)
-    if let Some(v) = std::env::var_os("FINANCE_DEMO_HOME") {
-        cmd.env("FINANCE_DEMO_HOME", v);
+    // ANSER_DEMO_HOME=mortgage: the demo household owns (net worth shows the mortgage)
+    if let Some(v) = std::env::var_os("ANSER_DEMO_HOME") {
+        cmd.env("ANSER_DEMO_HOME", v);
     }
     let mut p = spawn("anser-server", cmd, scratch.join("server.log"))?;
     let deadline = Instant::now() + Duration::from_secs(30);

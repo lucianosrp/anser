@@ -1,9 +1,9 @@
 //! Paths, env loading, the clock.
 //!
-//! Env overrides: FINANCE_HOME (the data tree root; default: the repo root
-//! when run from a checkout, else ~/.local/share/finance), FINANCE_DB,
-//! FINANCE_DATA_DIR, FINANCE_TRANSACTIONS_DIR, FINANCE_TODAY (YYYY-MM-DD,
-//! freezes "today" for golden tests), FINANCE_OFFLINE=1 (fetchers serve
+//! Env overrides: ANSER_HOME (the data tree root; default: the repo root
+//! when run from a checkout, else ~/.local/share/anser-server), ANSER_DB,
+//! ANSER_DATA_DIR, ANSER_TRANSACTIONS_DIR, ANSER_TODAY (YYYY-MM-DD,
+//! freezes "today" for golden tests), ANSER_OFFLINE=1 (fetchers serve
 //! cached data only).
 
 use std::collections::HashMap;
@@ -28,26 +28,26 @@ fn var(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.is_empty())
 }
 
-/// Root of the server's tree: $FINANCE_HOME (holds the owner's data/,
+/// Root of the server's tree: $ANSER_HOME (holds the owner's data/,
 /// transactions/ and .env, the shared secrets/, and users/<uid>/). Never
 /// depends on a tenant: server.db, the web app and the secrets dir hang
 /// off it.
 pub fn root_home() -> PathBuf {
-    if let Some(h) = var("FINANCE_HOME") {
+    if let Some(h) = var("ANSER_HOME") {
         return PathBuf::from(h);
     }
     checkout_root(&PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-        .unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/finance"))
+        .unwrap_or_else(|| std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".local/share/anser-server"))
 }
 
-/// The server-wide data dir: FINANCE_DATA_DIR, else $FINANCE_HOME/data.
+/// The server-wide data dir: ANSER_DATA_DIR, else $ANSER_HOME/data.
 /// It is the owner's data dir too; server.db and the web app live here.
 pub fn root_data_dir() -> PathBuf {
-    var("FINANCE_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| root_home().join("data"))
+    var("ANSER_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| root_home().join("data"))
 }
 
 /// The active tenant's tree root (crate::tenant: the owner's is
-/// $FINANCE_HOME, another user's $FINANCE_HOME/users/<uid>).
+/// $ANSER_HOME, another user's $ANSER_HOME/users/<uid>).
 pub fn home() -> PathBuf {
     crate::tenant::active().home.clone()
 }
@@ -59,7 +59,7 @@ fn checkout_root(manifest_dir: &std::path::Path) -> Option<PathBuf> {
     repo.join("desktop/Cargo.toml").is_file().then(|| repo.canonicalize().unwrap_or(repo))
 }
 
-/// The active tenant's data dir (finance.db, fetch_status.json, sync.lock,
+/// The active tenant's data dir (anser.db, fetch_status.json, sync.lock,
 /// backups/).
 pub fn data_dir() -> PathBuf {
     crate::tenant::active().data_dir.clone()
@@ -81,13 +81,13 @@ pub fn env_path() -> PathBuf {
 
 /// True when fetchers must not touch the network (golden runs, tests).
 pub fn offline() -> bool {
-    var("FINANCE_OFFLINE").is_some_and(|v| v != "0")
+    var("ANSER_OFFLINE").is_some_and(|v| v != "0")
 }
 
 /// THE "today" for all data logic: the UTC date (every ledger timestamp is
-/// UTC), or FINANCE_TODAY when pinned.
+/// UTC), or ANSER_TODAY when pinned.
 pub fn utc_today() -> NaiveDate {
-    if let Some(d) = var("FINANCE_TODAY").and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()) {
+    if let Some(d) = var("ANSER_TODAY").and_then(|s| NaiveDate::parse_from_str(&s, "%Y-%m-%d").ok()) {
         return d;
     }
     chrono::Utc::now().date_naive()
@@ -158,7 +158,7 @@ mod tests {
 
     #[test]
     fn checkout_root_is_the_rust_workspace() {
-        let tmp = std::env::temp_dir().join(format!("finance-home-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("anser-home-{}", std::process::id()));
         let engine = tmp.join("desktop/engine");
         std::fs::create_dir_all(&engine).unwrap();
         assert_eq!(checkout_root(&engine), None, "no workspace: not a checkout");

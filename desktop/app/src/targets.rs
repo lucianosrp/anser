@@ -1,13 +1,13 @@
 //! Optional target weights for the broker holdings, and the contribution the
 //! rebalancing math splits, kept on this machine next to theme.toml:
 //!
-//!   ~/.config/finance-desktop/targets.toml
+//!   ~/.config/anser/targets.toml
 //!   contribution = 10000          # HKD, the default "next contribution"
 //!   [weights]                     # any numbers; they're normalized to 100%
 //!   VWRA = 60
 //!   EQQQ = 25
 //!
-//! `FINANCE_DESKTOP_TARGETS=/path/targets.toml` uses another file (dev and
+//! `ANSER_DESKTOP_TARGETS=/path/targets.toml` uses another file (dev and
 //! screenshots). Written only from Broker › Deep dive › Targets.
 
 use std::collections::BTreeMap;
@@ -25,10 +25,10 @@ pub struct Targets {
 }
 
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_TARGETS") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_TARGETS") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("targets.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("targets.toml")
 }
 
 const HEADER: &str = "# anser target weights (edited by the app; hand edits are fine).\n\
@@ -39,7 +39,7 @@ impl Targets {
     pub fn load() -> (Self, Option<String>) {
         let p = path();
         // sealed (.enc) while the local copy is encrypted
-        match finance_core::replica::read_text(&p) {
+        match anser_core::replica::read_text(&p) {
             Some(s) => match toml::from_str(&s) {
                 Ok(t) => (t, None),
                 Err(e) => (Targets::default(), Some(format!("{} has an error: {e}", p.display()))),
@@ -50,7 +50,7 @@ impl Targets {
 
     pub fn save(&self) -> anyhow::Result<PathBuf> {
         let p = path();
-        finance_core::replica::write_text(&p, &format!("{HEADER}{}", toml::to_string(self)?))?;
+        anser_core::replica::write_text(&p, &format!("{HEADER}{}", toml::to_string(self)?))?;
         Ok(p)
     }
 }

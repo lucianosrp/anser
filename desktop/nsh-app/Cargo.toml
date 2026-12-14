@@ -23,9 +23,9 @@ serde_json = "1"
 toml = "1"
 # the local replica (SQLite + export bundle) and the logic the pages share
 # with the GPUI app; the keyring unlocks an encrypted copy without asking
-finance-core = { path = "../core", features = ["keyring"] }
+anser-core = { path = "../core", features = ["keyring"] }
 # --demo: builds the demo household (made-up data), as the GPUI app's demo does
-finance-engine = { path = "../engine" }
+anser-engine = { path = "../engine" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.8.1", default-features = false, features = ["plot", "svg"] }

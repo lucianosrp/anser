@@ -1,5 +1,5 @@
 [package]
-name = "finance-web"
+name = "anser-web"
 version = "0.1.0"
 edition = "2024"
 publish.workspace = true
@@ -20,7 +20,7 @@ anyhow = "1"
 # wasmbind: Utc::now / Local::now through js Date (std's clock panics on wasm32)
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "wasmbind"] }
 dirs = "7"
-finance-core = { path = "../core", default-features = false }
+anser-core = { path = "../core", default-features = false }
 gpui-kit = "0.7.3"
 js-sys = "0.3"
 log = "0.4"

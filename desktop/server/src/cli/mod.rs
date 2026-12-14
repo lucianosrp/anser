@@ -46,7 +46,7 @@ pub fn run_main(prog: &str, args: &[String]) -> anyhow::Result<()> {
 }
 
 /// The data commands: they run on one user's tree, the owner's unless
-/// `--user NAME|ID` names another (finance_engine::tenant).
+/// `--user NAME|ID` names another (anser_engine::tenant).
 const PER_USER: [&str; 18] = [
     "ingest", "categorize", "txns", "override", "stats", "backup", "mcp", "mcp-key", "mcp-enable", "mcp-disable", "sync", "fetch-crypto", "fetch-fx", "refresh-prices", "report",
     "export", "import", "pair",
@@ -101,7 +101,7 @@ fn run(sub: &str, args: &[String]) -> anyhow::Result<()> {
         "push" => push::run(args),
         "install-webapp" => install_webapp::run(args),
         "--version" | "-V" | "version" => {
-            println!("{} {}", prog(), finance_core::VERSION);
+            println!("{} {}", prog(), anser_core::VERSION);
             Ok(())
         }
         "export" => archive::export(args),

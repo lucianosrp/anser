@@ -3,7 +3,7 @@
 //! start, off the UI thread.
 //!
 //! This app doesn't sync yet: it reads the copy the GPUI app keeps current
-//! (`finance_core::cache`). `--demo` builds the demo household (made-up data)
+//! (`anser_core::cache`). `--demo` builds the demo household (made-up data)
 //! into the demo profile's folder first, as the GPUI app's demo does.
 
 use std::collections::BTreeMap;
@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use chrono::NaiveDate;
-use finance_core::{Bundle, Ledger, cache, recurring};
+use anser_core::{Bundle, Ledger, cache, recurring};
 use serde::Deserialize;
 
 static DEMO: AtomicBool = AtomicBool::new(false);
@@ -55,13 +55,13 @@ pub enum Missing {
 /// Load the local copy (blocking: call it off the UI thread).
 pub fn load() -> Result<Store, Missing> {
     let dir = if demo() {
-        let dir = finance_core::profiles::dir_of(finance_core::demo::ID);
-        finance_engine::demo::write(&dir, today()).map_err(|e| Missing::NoCopy(format!("the demo couldn't be built: {e:#}")))?;
+        let dir = anser_core::profiles::dir_of(anser_core::demo::ID);
+        anser_engine::demo::write(&dir, today()).map_err(|e| Missing::NoCopy(format!("the demo couldn't be built: {e:#}")))?;
         dir
     } else {
         // a keyring-kept key unlocks at once; a passphrase copy needs
-        // FINANCE_DESKTOP_PASSPHRASE until this app has its unlock screen
-        if finance_core::replica::unlock_for_tools().is_err() && finance_core::replica::locked() {
+        // ANSER_DESKTOP_PASSPHRASE until this app has its unlock screen
+        if anser_core::replica::unlock_for_tools().is_err() && anser_core::replica::locked() {
             return Err(Missing::Locked);
         }
         cache::dir()
@@ -70,28 +70,28 @@ pub fn load() -> Result<Store, Missing> {
 }
 
 fn read(dir: PathBuf) -> Result<Store> {
-    let ledger = Ledger::load(&dir.join("finance.db")).context("reading the ledger")?;
+    let ledger = Ledger::load(&dir.join("anser.db")).context("reading the ledger")?;
     let bundle = Bundle::load(&dir.join("export.json")).context("reading the export bundle")?;
     // settings the server keeps (budgets, the calendar) ride in the bundle
-    finance_core::user_settings::set_from_bundle(&bundle);
+    anser_core::user_settings::set_from_bundle(&bundle);
     let series = recurring::detect(&ledger);
     Ok(Store { budgets: budgets(), calendar: Calendar::load(), bundle, ledger, series })
 }
 
-/// Today, for the running month. `FINANCE_DESKTOP_TODAY=2026-09-18` pins it
+/// Today, for the running month. `ANSER_DESKTOP_TODAY=2026-09-18` pins it
 /// (dev and screenshots), as in the GPUI app.
 pub fn today() -> NaiveDate {
-    std::env::var("FINANCE_DESKTOP_TODAY").ok()
+    std::env::var("ANSER_DESKTOP_TODAY").ok()
         .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
         .unwrap_or_else(|| chrono::Local::now().date_naive())
 }
 
 fn config_dir() -> PathBuf {
-    dirs::config_dir().unwrap_or_default().join("finance-desktop")
+    dirs::config_dir().unwrap_or_default().join("anser")
 }
 
 /// Monthly budgets per category: the server's (user_settings), else
-/// `budgets.toml` next to theme.toml (`FINANCE_DESKTOP_BUDGETS` moves it).
+/// `budgets.toml` next to theme.toml (`ANSER_DESKTOP_BUDGETS` moves it).
 /// Read only: the Budgets page (not ported yet) writes them.
 fn budgets() -> BTreeMap<String, f64> {
     #[derive(Default, Deserialize)]
@@ -99,10 +99,10 @@ fn budgets() -> BTreeMap<String, f64> {
     struct File {
         monthly: BTreeMap<String, f64>,
     }
-    if let Some(v) = finance_core::user_settings::get("budgets") {
+    if let Some(v) = anser_core::user_settings::get("budgets") {
         return serde_json::from_value::<File>(v).unwrap_or_default().monthly;
     }
-    let path = std::env::var_os("FINANCE_DESKTOP_BUDGETS").map(PathBuf::from).unwrap_or_else(|| config_dir().join("budgets.toml"));
+    let path = std::env::var_os("ANSER_DESKTOP_BUDGETS").map(PathBuf::from).unwrap_or_else(|| config_dir().join("budgets.toml"));
     std::fs::read_to_string(path).ok().and_then(|s| toml::from_str::<File>(&s).ok()).unwrap_or_default().monthly
 }
 
@@ -118,10 +118,10 @@ pub struct Calendar {
 
 impl Calendar {
     fn load() -> Self {
-        if let Some(v) = finance_core::user_settings::get("calendar") {
+        if let Some(v) = anser_core::user_settings::get("calendar") {
             return serde_json::from_value(v).unwrap_or_default();
         }
-        let path = std::env::var_os("FINANCE_DESKTOP_CALENDAR").map(PathBuf::from).unwrap_or_else(|| config_dir().join("calendar.toml"));
+        let path = std::env::var_os("ANSER_DESKTOP_CALENDAR").map(PathBuf::from).unwrap_or_else(|| config_dir().join("calendar.toml"));
         std::fs::read_to_string(path).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
     }
 }

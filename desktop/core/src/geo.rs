@@ -7,7 +7,7 @@
 //! * `assets/geo/cities.tsv`: GeoNames places with 100k+ people (CC BY 4.0),
 //!   biggest first: country, names, lat, lon.
 //!
-//! Both are built by `cargo run -p finance-core --example geo_assets`
+//! Both are built by `cargo run -p anser-core --example geo_assets`
 //! (examples/geo_assets.rs); see the LICENSE files beside
 //! them. Parsed once, on first use.
 

@@ -12,14 +12,14 @@ use gpui_kit::component::{
 use gpui_kit::*;
 use serde_json::Value;
 
-use super::FinanceApp;
+use super::AnserApp;
 use crate::catpicker::{CategoryPicker, PickerEvent};
 use crate::pages::categories::{CategoriesEvent, CategoriesView, Tab};
 use crate::pages::transactions::{OnChange, OnMark};
 use crate::pages::Page;
 use crate::zoom::px;
 
-impl FinanceApp {
+impl AnserApp {
     /// The Categories page's events: a write to apply, a suggestion to edit.
     pub(super) fn wire_categories(view: &Entity<CategoriesView>, window: &mut Window, cx: &mut Context<Self>) -> Subscription {
         cx.subscribe_in(view, window, |this, _, ev: &CategoriesEvent, window, cx| match ev {
@@ -57,7 +57,7 @@ impl FinanceApp {
     /// (an index into HOME_CATEGORIES) picked. The category is created only
     /// when the write is saved, and only if the ledger has none of that name.
     pub(super) fn open_picker_marked(&mut self, ix: usize, home: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(h) = finance_core::home::HOME_CATEGORIES.get(home) {
+        if let Some(h) = anser_core::home::HOME_CATEGORIES.get(home) {
             self.open_picker_on(ix, None, Some(h.name), window, cx);
         }
     }
@@ -72,7 +72,7 @@ impl FinanceApp {
         window.close_sheet(cx);
         window.close_dialog(cx);
         // every category counts, hidden ones too: a create would be refused
-        let create = mark.and_then(|n| finance_core::home::create_if_missing(n, ledger.categories.iter().map(|c| c.name.as_str()).chain(ledger.entries.iter().map(|e| e.category.as_str()))));
+        let create = mark.and_then(|n| anser_core::home::create_if_missing(n, ledger.categories.iter().map(|c| c.name.as_str()).chain(ledger.entries.iter().map(|e| e.category.as_str()))));
         let picker = cx.new(|cx| CategoryPicker::new(e, ledger, window, cx));
         if let Some(n) = mark {
             picker.update(cx, |p, _| p.start_mark(n, create));
@@ -141,7 +141,7 @@ impl FinanceApp {
     /// some bank or card rows have no category.
     pub(super) fn categorize_button(&self, id: &'static str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let store = self.store.as_ref()?;
-        let n = store.ledger.entries.iter().filter(|e| !e.raw_hash.is_empty() && e.category == finance_core::categories::OTHER).count();
+        let n = store.ledger.entries.iter().filter(|e| !e.raw_hash.is_empty() && e.category == anser_core::categories::OTHER).count();
         if n == 0 {
             return None;
         }
@@ -162,17 +162,17 @@ impl FinanceApp {
         })
     }
 
-    /// Dev and screenshot aid: FINANCE_DESKTOP_CHANGE=N opens the picker on
-    /// the N-th row of the current search (FINANCE_DESKTOP_PICK_ALL=1 on
-    /// "All like this"). FINANCE_DESKTOP_MARK_AS=Electricity opens it on the
+    /// Dev and screenshot aid: ANSER_DESKTOP_CHANGE=N opens the picker on
+    /// the N-th row of the current search (ANSER_DESKTOP_PICK_ALL=1 on
+    /// "All like this"). ANSER_DESKTOP_MARK_AS=Electricity opens it on the
     /// first row with that home category picked ("Mark as").
     pub(super) fn category_aids_on_load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(n) = std::env::var("FINANCE_DESKTOP_CHANGE").ok().and_then(|v| v.parse::<usize>().ok()) {
+        if let Some(n) = std::env::var("ANSER_DESKTOP_CHANGE").ok().and_then(|v| v.parse::<usize>().ok()) {
             if let Some(ix) = self.table.read(cx).delegate().entry_at(n) {
                 self.open_picker(ix, None, window, cx);
             }
         }
-        if let Some(i) = std::env::var("FINANCE_DESKTOP_MARK_AS").ok().and_then(|v| finance_core::home::HOME_CATEGORIES.iter().position(|c| c.name.eq_ignore_ascii_case(&v))) {
+        if let Some(i) = std::env::var("ANSER_DESKTOP_MARK_AS").ok().and_then(|v| anser_core::home::HOME_CATEGORIES.iter().position(|c| c.name.eq_ignore_ascii_case(&v))) {
             if let Some(ix) = self.table.read(cx).delegate().entry_at(0) {
                 self.open_picker_marked(ix, i, window, cx);
             }

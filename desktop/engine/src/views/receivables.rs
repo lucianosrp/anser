@@ -129,8 +129,8 @@ pub type Return = (String, String, String);
 /// The home setting's deposit one-offs that have a `returned_on`. Nothing
 /// without a setting, so the receivables are then what the rows say.
 pub fn returns(ctx: &Ctx) -> Vec<Return> {
-    let Ok(Some(v)) = crate::profile::setting(ctx.conn, finance_core::home::SETTING_KEY) else { return vec![] };
-    let Some(home) = finance_core::home::HomeSetup::parse(&v) else { return vec![] };
+    let Ok(Some(v)) = crate::profile::setting(ctx.conn, anser_core::home::SETTING_KEY) else { return vec![] };
+    let Some(home) = anser_core::home::HomeSetup::parse(&v) else { return vec![] };
     let base = super::fx::base_currency(ctx.conn);
     let ccy = home.currency.as_deref().map(str::trim).filter(|c| !c.is_empty()).unwrap_or(&base).to_uppercase();
     home.oneoffs
@@ -146,7 +146,7 @@ pub fn returns(ctx: &Ctx) -> Vec<Return> {
 pub fn without_returned(held: Vec<Deposit>, returned: &[Return], as_of: &str) -> Vec<Deposit> {
     let mut held = held;
     for (ccy, date, _) in returned.iter().filter(|r| r.2.as_str() <= as_of) {
-        if let Some(i) = held.iter().position(|d| d.currency.eq_ignore_ascii_case(ccy) && finance_core::home::near(&d.since, date)) {
+        if let Some(i) = held.iter().position(|d| d.currency.eq_ignore_ascii_case(ccy) && anser_core::home::near(&d.since, date)) {
             held.remove(i);
         }
     }

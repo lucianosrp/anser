@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use finance_server::{auth, server};
+use anser_server::{auth, server};
 use serde_json::{json, Value};
 
 struct Client {
@@ -79,16 +79,16 @@ fn rows() -> i64 {
 
 #[test]
 fn jump_back_in() {
-    let home = std::env::temp_dir().join(format!("finance-reconnect-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-reconnect-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::remove_var("FINANCE_AUTH");
-    std::env::remove_var("FINANCE_ALLOW_SIGNUP");
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::remove_var("ANSER_AUTH");
+    std::env::remove_var("ANSER_ALLOW_SIGNUP");
 
     auth::bootstrap().unwrap();
     let signed = auth::signup("Owner", None, None, "desk").unwrap();
@@ -195,7 +195,7 @@ fn jump_back_in() {
 
     // ---- a browser: the same, with its session cookie ----
     let kb = key(10);
-    let pre: &[(&str, &str)] = &[("X-Finance-Request", "1"), ("Origin", &base)];
+    let pre: &[(&str, &str)] = &[("X-Anser-Request", "1"), ("Origin", &base)];
     let (code, _) = auth::new_pair_code(1).unwrap();
     let (s, h, _) = c.call("POST", "/api/login", pre, Some(json!({"code": code, "resume_key": &kb})));
     assert_eq!(s, 200);

@@ -6,8 +6,8 @@ use md5::{Digest, Md5};
 
 #[test]
 fn token_hash_vector() {
-    assert_eq!(finance_server::auth::sha256_hex("fin_pair_token-123"), "5f691342d2376d2ced7c2f46b11a473fdabf7f503ed0778ca3fb85ec71d86481");
-    assert_eq!(finance_server::auth::sha256_hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    assert_eq!(anser_server::auth::sha256_hex("fin_pair_token-123"), "5f691342d2376d2ced7c2f46b11a473fdabf7f503ed0778ca3fb85ec71d86481");
+    assert_eq!(anser_server::auth::sha256_hex(""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
 }
 
 #[test]

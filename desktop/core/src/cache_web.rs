@@ -7,7 +7,7 @@ use std::sync::OnceLock;
 
 use anyhow::{bail, Result};
 
-pub const DB_FILE: &str = "finance.db";
+pub const DB_FILE: &str = "anser.db";
 pub const BUNDLE_FILE: &str = "export.json";
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8787";
 

@@ -242,7 +242,7 @@ impl CodeSubmit {
 pub enum Signup {
     /// no users yet: the first account becomes the admin
     First,
-    /// FINANCE_ALLOW_SIGNUP: no invite needed
+    /// ANSER_ALLOW_SIGNUP: no invite needed
     Open,
     Invite,
 }

@@ -3,8 +3,8 @@
 
 mod ingest_common;
 
-use finance_engine::ingest::{natural_key, raw_hash};
-use finance_engine::sources::{self, hsbc_card, mox, BankRow, CryptoRow, FileSource, FundRow, Parsed};
+use anser_engine::ingest::{natural_key, raw_hash};
+use anser_engine::sources::{self, hsbc_card, mox, BankRow, CryptoRow, FileSource, FundRow, Parsed};
 use ingest_common::{tmp_dir, write};
 
 fn bank(p: Parsed) -> Vec<BankRow> {
@@ -278,12 +278,12 @@ fn mox_pdf_matches() {
 
 #[test]
 fn mox_real_pdf_if_pointed_at() {
-    // local check: FINANCE_MOX_PDF=/path/to/statement.pdf. Never committed.
-    let Some(p) = std::env::var_os("FINANCE_MOX_PDF").map(std::path::PathBuf::from) else {
+    // local check: ANSER_MOX_PDF=/path/to/statement.pdf. Never committed.
+    let Some(p) = std::env::var_os("ANSER_MOX_PDF").map(std::path::PathBuf::from) else {
         return;
     };
     if !p.exists() {
-        panic!("FINANCE_MOX_PDF does not exist: {}", p.display());
+        panic!("ANSER_MOX_PDF does not exist: {}", p.display());
     }
     let src = sources::mox::MoxSource;
     assert!(src.matches(&p), "should claim {}", p.display());
@@ -632,7 +632,7 @@ fn hsbc_sms() {
 
 #[test]
 fn hsbc_sms_pasted_text_round_trip() {
-    use finance_core::paste;
+    use anser_core::paste;
     let d = tmp_dir("p-sms-paste");
     // two messages pasted together, one with characters that need escaping
     let text = "HSBC: 12.345 UNITS U50004 SUBSCRIBED AT HKD 20.1234 PER UNIT. P123456 \"Tom & Jerry\" <ok>\r\n\r\n\

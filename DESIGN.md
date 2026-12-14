@@ -22,10 +22,10 @@ each page does.
    data with a visible stale badge or sync state; a page always renders.
    The server answers from caches too: no page depends on the network.
 3. **The server computes, the client presents.** Anything that needs the
-   valuation model comes from the bundle (`finance_engine::export`); pages
+   valuation model comes from the bundle (`anser_engine::export`); pages
    never re-derive net worth or investment values. Cheap client-side
    computations (ledger scans, budgets, recurring, travel) live in
-   `finance-core`, UI-free and tested.
+   `anser-core`, UI-free and tested.
 4. **One design system, tokenized.** Colors come from the theme
    (`app/src/theme.rs`: a palette with dark and light variants, an accent
    source over it); sizes from the scales in `app/src/ui.rs` (`sp::*` for
@@ -85,7 +85,7 @@ each page does.
   page's render runs up to 60 times a second.
 - **Memoize computation.** Sums, sorts and ledger scans go through
   `memo::get(tag, &inputs, || ...)`: kept while the inputs are the same,
-  cleared on every new load. `FINANCE_DESKTOP_RENDER_TIMING=1` (web:
+  cleared on every new load. `ANSER_DESKTOP_RENDER_TIMING=1` (web:
   `?timing=1`) prints each page's build time.
 - **State is cheap view state.** Tabs, the month, a search, an open deep
   dive: kept on the page and recorded in the jump list (Ctrl+O / Ctrl+I),
@@ -100,7 +100,7 @@ each page does.
   nothing for is hidden (`pages::set_capabilities`), never shown empty by
   default; an empty state explains how to get data in.
 - **Dev aids, not clicks.** Every page, tab and dialog can be opened from
-  an environment variable (`FINANCE_DESKTOP_PAGE`, `..._TAB`, ...; the web
+  an environment variable (`ANSER_DESKTOP_PAGE`, `..._TAB`, ...; the web
   app takes the same as query parameters), so screenshots and checks never
   type into the window. Add one for anything new.
 
@@ -127,5 +127,5 @@ each page does.
 - [ ] Money colored by sign and meaning only; figures tabular.
 - [ ] Heavy work memoized; render timing checked on a big page.
 - [ ] A dev aid opens the new state; a screenshot of the demo shows it
-      (`desktop/scripts/shot.sh`, or `finance-shots` for the web build).
+      (`desktop/scripts/shot.sh`, or `anser-shots` for the web build).
 - [ ] No personal data in code, tests, docs or screenshots.

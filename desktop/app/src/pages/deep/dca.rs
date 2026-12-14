@@ -3,9 +3,9 @@
 
 use std::rc::Rc;
 
-use finance_core::dca::{bar_of, Buy, Dca};
-use finance_core::invest::HoldingPlan;
-use finance_core::Bar;
+use anser_core::dca::{bar_of, Buy, Dca};
+use anser_core::invest::HoldingPlan;
+use anser_core::Bar;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::BarChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

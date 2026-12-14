@@ -12,8 +12,8 @@
 //! sidebar, the header), and is told to the page that holds the editor
 //! ([`AvatarChanged`], with the profile the server answered).
 
-use finance_core::avatar::{Color, Kind, Spec, PRESETS};
-use finance_core::client::{self, Request};
+use anser_core::avatar::{Color, Kind, Spec, PRESETS};
+use anser_core::client::{self, Request};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -215,7 +215,7 @@ impl AvatarEdit {
             }
         };
         let mut p = self.profile.as_object().cloned().unwrap_or_default();
-        p.entry("base_currency").or_insert(json!(finance_core::locale::detect().0));
+        p.entry("base_currency").or_insert(json!(anser_core::locale::detect().0));
         p.insert("avatar_kind".into(), json!("initials"));
         p.insert("avatar_initials".into(), json!(letters));
         p.insert("avatar_color".into(), json!(color.map(Color::key).unwrap_or_default()));

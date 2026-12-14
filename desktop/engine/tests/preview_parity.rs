@@ -1,7 +1,7 @@
 //! The Upload page's dedupe preview on the owner's real exports: against a
 //! replica built from the parity db, every file must preview 0 new rows --
 //! each file on its own fresh copy, and all of them in turn on one copy.
-//! Reads $FINANCE_PARITY_DIR (e.g. <repo>/data/parity) and skips cleanly
+//! Reads $ANSER_PARITY_DIR (e.g. <repo>/data/parity) and skips cleanly
 //! when it is unset or absent. The parity dir is only read: the db
 //! is copied into the gitignored data/test-tmp/ first.
 
@@ -9,12 +9,12 @@ mod ingest_common;
 
 use std::path::PathBuf;
 
-use finance_engine::preview;
+use anser_engine::preview;
 use ingest_common::*;
 
 fn parity_dir() -> Option<PathBuf> {
-    let Some(d) = std::env::var_os("FINANCE_PARITY_DIR").map(PathBuf::from) else {
-        eprintln!("FINANCE_PARITY_DIR unset; skipping");
+    let Some(d) = std::env::var_os("ANSER_PARITY_DIR").map(PathBuf::from) else {
+        eprintln!("ANSER_PARITY_DIR unset; skipping");
         return None;
     };
     if d.join("transactions").is_dir() && d.join("prod.db").is_file() {
@@ -30,8 +30,8 @@ fn every_real_file_previews_zero_new() {
     let Some(p) = parity_dir() else { return };
     // the replica: a consistent single-file snapshot, like /api/db.sqlite
     let root = tmp_dir("preview-parity");
-    let replica = root.join("finance.db");
-    std::fs::write(&replica, finance_engine::db::snapshot_bytes_of(&p.join("prod.db")).unwrap()).unwrap();
+    let replica = root.join("anser.db");
+    std::fs::write(&replica, anser_engine::db::snapshot_bytes_of(&p.join("prod.db")).unwrap()).unwrap();
 
     let mut files: Vec<PathBuf> =
         std::fs::read_dir(p.join("transactions")).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();

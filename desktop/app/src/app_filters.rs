@@ -5,11 +5,11 @@
 
 use std::rc::Rc;
 
-use finance_core::filter::{Dim, Filter, Summary, Trips};
+use anser_core::filter::{Dim, Filter, Summary, Trips};
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 
-use super::FinanceApp;
+use super::AnserApp;
 use crate::dive::{self, Dive, Links, OnDive};
 use crate::filterbar::{self, Data, OnQuery};
 use crate::pages::spending::OnPick;
@@ -26,31 +26,31 @@ pub(crate) struct PageFilters {
 }
 
 impl PageFilters {
-    /// Dev and screenshot aids: FINANCE_DESKTOP_SPEND_FILTER, _SUBS_ACCOUNT,
+    /// Dev and screenshot aids: ANSER_DESKTOP_SPEND_FILTER, _SUBS_ACCOUNT,
     /// _SUBS_STATUS, _TRAVEL_YEAR.
     pub fn from_env() -> Self {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-        let status = match var("FINANCE_DESKTOP_SUBS_STATUS").as_deref() {
+        let status = match var("ANSER_DESKTOP_SUBS_STATUS").as_deref() {
             Some("active") => pages::subscriptions::Status::Active,
             Some("flagged") => pages::subscriptions::Status::Flagged,
             Some("ended") => pages::subscriptions::Status::Ended,
             _ => Default::default(),
         };
         PageFilters {
-            spend: var("FINANCE_DESKTOP_SPEND_FILTER").unwrap_or_default(),
-            subs: pages::subscriptions::View { account: var("FINANCE_DESKTOP_SUBS_ACCOUNT"), status },
-            travel_year: var("FINANCE_DESKTOP_TRAVEL_YEAR").and_then(|y| y.parse().ok()),
+            spend: var("ANSER_DESKTOP_SPEND_FILTER").unwrap_or_default(),
+            subs: pages::subscriptions::View { account: var("ANSER_DESKTOP_SUBS_ACCOUNT"), status },
+            travel_year: var("ANSER_DESKTOP_TRAVEL_YEAR").and_then(|y| y.parse().ok()),
         }
     }
 }
 
-impl FinanceApp {
+impl AnserApp {
     /// What the filter bars read their options from.
     pub(super) fn filter_data(&self) -> Option<Data> {
         self.store.as_ref().map(|s| Data { ledger: s.ledger.clone(), trips: s.trip_index.clone() })
     }
 
-    pub(super) fn trip_index(trips: &[finance_core::travel::Trip]) -> Trips {
+    pub(super) fn trip_index(trips: &[anser_core::travel::Trip]) -> Trips {
         Trips::from_trips(trips)
     }
 
@@ -62,7 +62,7 @@ impl FinanceApp {
 
     pub(super) fn summarize(&mut self, rows: &[usize]) {
         self.search_summary = match &self.store {
-            Some(s) => finance_core::filter::summarize(&s.ledger, rows),
+            Some(s) => anser_core::filter::summarize(&s.ledger, rows),
             None => Summary::default(),
         };
     }
@@ -139,7 +139,7 @@ impl FinanceApp {
 
     fn row_action(&mut self, a: RowAction, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(e) = self.store.as_ref().and_then(|s| s.ledger.entries.get(ix)).cloned() else { return };
-        let key = finance_core::drill::merchant_key(&e.description);
+        let key = anser_core::drill::merchant_key(&e.description);
         let mut f = Filter::parse(&self.search.read(cx).value());
         match a {
             RowAction::Detail => return self.open_detail(ix, window, cx),
@@ -171,13 +171,13 @@ impl FinanceApp {
         Some(gpui_kit::component::v_flex().gap_2().child(bar).child(filterbar::summary(&self.search_summary, Some(plot), cx)))
     }
 
-    /// Dev and screenshot aids once the data is in: FINANCE_DESKTOP_DIVE
+    /// Dev and screenshot aids once the data is in: ANSER_DESKTOP_DIVE
     /// ("merchant:sushiro", "category:Dining") opens a deep dive,
-    /// FINANCE_DESKTOP_PICKER ("category", "merchant", "account", …) the
-    /// Transactions picker for that dimension, FINANCE_DESKTOP_SAVED=1 the
+    /// ANSER_DESKTOP_PICKER ("category", "merchant", "account", …) the
+    /// Transactions picker for that dimension, ANSER_DESKTOP_SAVED=1 the
     /// saved-filters dialog.
     pub(super) fn filter_aids_on_load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Ok(d) = std::env::var("FINANCE_DESKTOP_DIVE") {
+        if let Ok(d) = std::env::var("ANSER_DESKTOP_DIVE") {
             let d = match d.split_once(':') {
                 Some(("merchant", k)) => Some(Dive::Merchant(k.to_lowercase())),
                 Some(("category", c)) => Some(Dive::Category(c.to_string())),
@@ -188,7 +188,7 @@ impl FinanceApp {
             }
         }
         let q = self.search.read(cx).value().to_string();
-        if let (Ok(p), Some(data)) = (std::env::var("FINANCE_DESKTOP_PICKER"), self.filter_data()) {
+        if let (Ok(p), Some(data)) = (std::env::var("ANSER_DESKTOP_PICKER"), self.filter_data()) {
             let dim = Dim::ALL.into_iter().find(|d| d.label().eq_ignore_ascii_case(&p) || d.key() == p);
             if let Some(dim) = dim {
                 let dims = if dim == Dim::Account { vec![Dim::Account, Dim::Source] } else { vec![dim] };
@@ -198,7 +198,7 @@ impl FinanceApp {
             }
         }
         self.category_aids_on_load(window, cx);
-        if std::env::var_os("FINANCE_DESKTOP_SAVED").is_some() {
+        if std::env::var_os("ANSER_DESKTOP_SAVED").is_some() {
             let on_query = self.on_query(cx);
             filterbar::open_saved(q, on_query, window, cx);
         }

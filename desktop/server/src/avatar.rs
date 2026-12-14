@@ -1,5 +1,5 @@
 //! The profile picture: files in the user's data dir (`data/avatar/`),
-//! never in finance.db, so it stays out of the replica and the backups'
+//! never in anser.db, so it stays out of the replica and the backups'
 //! db copies.
 //!
 //! * upload: a PNG, JPEG or WebP of at most [`MAX_UPLOAD`] bytes, decoded
@@ -22,7 +22,7 @@ use anyhow::{bail, Context, Result};
 use image::{imageops::FilterType, ImageFormat, ImageReader, Limits};
 use serde_json::{json, Value};
 
-use finance_engine::{config, db, secrets};
+use anser_engine::{config, db, secrets};
 
 pub const MAX_UPLOAD: usize = 5 << 20;
 pub const SIDE: u32 = 256;
@@ -31,7 +31,7 @@ const MAX_FETCH: u64 = 2 << 20;
 const REFRESH_MS: i64 = 24 * 3600 * 1000;
 
 pub fn dir() -> PathBuf {
-    finance_engine::tenant::active().avatar.clone()
+    anser_engine::tenant::active().avatar.clone()
 }
 
 fn upload_path() -> PathBuf {
@@ -127,7 +127,7 @@ pub fn set_fetcher(f: Fetcher) {
 
 fn http_get(url: &str) -> Result<(u16, Vec<u8>)> {
     if config::offline() {
-        bail!("the server is offline (FINANCE_OFFLINE): it can't reach Gravatar");
+        bail!("the server is offline (ANSER_OFFLINE): it can't reach Gravatar");
     }
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(8)))
@@ -192,7 +192,7 @@ fn refresh_in_background(email: String) {
         }
     };
     let done2 = done.clone();
-    let spawned = finance_engine::tenant::spawn("gravatar", move || {
+    let spawned = anser_engine::tenant::spawn("gravatar", move || {
         if let Err(e) = fetch_gravatar(&email) {
             crate::log::log(&format!("[avatar] Gravatar refresh failed: {e:#}"));
         }

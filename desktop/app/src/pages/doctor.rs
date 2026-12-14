@@ -8,9 +8,9 @@
 //!
 //! Its own view (an entity): every check runs on the background executor
 //! and its row fills in as it lands. Each run first takes stock of the
-//! machine (`finance_core::tools::detect`: VPNs, package manager, Hyprland,
+//! machine (`anser_core::tools::detect`: VPNs, package manager, Hyprland,
 //! OS) and shows only the checks that apply (`CheckId::applies`). The verdicts live in
-//! `finance_core::doctor` (with tests); this file gathers what only the app
+//! `anser_core::doctor` (with tests); this file gathers what only the app
 //! knows (the theme, the icon, the logos, its config types) and draws.
 //!
 //! Fixes are one click when they stay inside the app's own files: install or
@@ -18,7 +18,7 @@
 //! Anything that changes system settings (DNS, packages, the compositor) is
 //! shown as a command to copy, never run.
 //!
-//! Dev aid: `FINANCE_DESKTOP_PAGE=doctor`.
+//! Dev aid: `ANSER_DESKTOP_PAGE=doctor`.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -26,10 +26,10 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use finance_core::doctor::{self as dr, Action, Check, CheckId, Fix, InstallKind, Installer, Status};
-use finance_core::tools::{self, Env};
-use finance_core::local_server::{self, Ensured};
-use finance_core::{cache, qr::Qr, webapp};
+use anser_core::doctor::{self as dr, Action, Check, CheckId, Fix, InstallKind, Installer, Status};
+use anser_core::tools::{self, Env};
+use anser_core::local_server::{self, Ensured};
+use anser_core::{cache, qr::Qr, webapp};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -127,8 +127,8 @@ fn local_checks(env: Arc<Env>) -> Vec<(CheckId, Box<dyn FnOnce() -> Check + Send
     vec![
         (CheckId::Replica, Box::new(|| dr::replica(&cache::db_path(), &cache::bundle_path()))),
         (CheckId::Sources, Box::new(|| {
-            match finance_core::Bundle::load(&cache::bundle_path()) {
-                Ok(b) => dr::sources_check(&finance_core::capabilities::Capabilities::of(&b), chrono::Utc::now().timestamp_millis()),
+            match anser_core::Bundle::load(&cache::bundle_path()) {
+                Ok(b) => dr::sources_check(&anser_core::capabilities::Capabilities::of(&b), chrono::Utc::now().timestamp_millis()),
                 Err(_) => Check::new(CheckId::Sources, Status::Missing, "No local copy yet: sync once to see what the server has.")
                     .fix(Fix::Action(Action::SyncNow)),
             }
@@ -189,8 +189,8 @@ impl Doctor {
         })];
         let pair_code = cx.new(|cx| InputState::new(window, cx).placeholder("Pairing code, ABCD-EFGH"));
         Doctor {
-            // dev/screenshot aid: FINANCE_DESKTOP_PAIR=1 opens the pairing form
-            pair_open: std::env::var_os("FINANCE_DESKTOP_PAIR").is_some(),
+            // dev/screenshot aid: ANSER_DESKTOP_PAIR=1 opens the pairing form
+            pair_open: std::env::var_os("ANSER_DESKTOP_PAIR").is_some(),
             pair_code,
             pairing: false,
             pair_note: None,
@@ -253,7 +253,7 @@ impl Doctor {
                 Err(_) => Err("the server doesn't answer".to_string()),
             };
             // what the server thinks of this device: paired as X, or not
-            let who = probe.as_ref().ok().map(|_| finance_core::auth::whoami(&probe_url).map_err(|e| format!("{e:#}")));
+            let who = probe.as_ref().ok().map(|_| anser_core::auth::whoami(&probe_url).map_err(|e| format!("{e:#}")));
             let now = chrono::Utc::now().timestamp_millis();
             let unused = dr::unused_api_checks(&sources);
             let checks = vec![
@@ -435,7 +435,7 @@ impl Doctor {
         match cache::save_server_url(&url) {
             Err(e) => self.setup_note = Some((false, format!("Couldn't save: {e:#}"))),
             Ok(()) => {
-                let env = std::env::var("FINANCE_SERVER").ok().map(|e| format!(" $FINANCE_SERVER ({e}) still wins for this session.")).unwrap_or_default();
+                let env = std::env::var("ANSER_SERVER").ok().map(|e| format!(" $ANSER_SERVER ({e}) still wins for this session.")).unwrap_or_default();
                 self.setup_note = Some((true, format!("Saved to {}. Testing…{env}", cache::server_file().display())));
                 self.run(cx);
             }
@@ -519,7 +519,7 @@ impl Doctor {
                         Action::StartLocalServer => ("Start a local server", false, matches!(self.local, Some(LocalServer::Starting)), false, None),
                         Action::OpenUpload => ("Open Upload", true, false, false, None),
                         Action::Pair => (if self.pair_open { "Hide pairing" } else { "Pair this device" }, !self.pair_open, false, false, None),
-                        Action::LockReads => ("Lock reads (FINANCE_AUTH=all)", false, false, false, None),
+                        Action::LockReads => ("Lock reads (ANSER_AUTH=all)", false, false, false, None),
                         Action::Install(kind) => {
                             let inst = installer(kind, &theme_now(), self.webapp_missing.as_ref());
                             let running = self.installs.get(&kind).is_some_and(|r| r.done.is_none());
@@ -583,7 +583,7 @@ impl Doctor {
         let server = cache::server_url();
         self.pairing = true;
         let task = cx.background_spawn(async move {
-            finance_core::auth::pair(&server, &code, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))
+            anser_core::auth::pair(&server, &code, &anser_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -605,8 +605,8 @@ impl Doctor {
     }
 
     fn lock_reads(&mut self, cx: &mut Context<Self>) {
-        let req = finance_core::client::Request::new("POST", "/api/admin/auth-mode").json(&serde_json::json!({"mode": "all"}));
-        let fut = finance_core::client::send(req);
+        let req = anser_core::client::Request::new("POST", "/api/admin/auth-mode").json(&serde_json::json!({"mode": "all"}));
+        let fut = anser_core::client::send(req);
         cx.spawn(async move |this, cx| {
             let r = fut.await;
             let _ = this.update(cx, |this, cx| {
@@ -640,7 +640,7 @@ impl Doctor {
             .border_1()
             .border_color(ui::hairline(cx))
             .child(div().text_size(px(ts::BODY)).font_semibold().child("Server setup"))
-            .child(ui::caption("1. The URL of the finance server: your server's tailnet address, or a local one.", cx))
+            .child(ui::caption("1. The URL of the Anser server: your server's tailnet address, or a local one.", cx))
             .child(h_flex().gap_2().flex_wrap().items_center()
                 .child(div().flex_1().min_w(px(220.)).child(Input::new(&self.server_input).small()))
                 .child(Button::new("setup-save").small().primary().label("Save and test")
@@ -696,10 +696,10 @@ impl Doctor {
     }
 }
 
-/// Dev aid: `FINANCE_DESKTOP_DOCTOR=gpu,theme` shows only those rows (by
+/// Dev aid: `ANSER_DESKTOP_DOCTOR=gpu,theme` shows only those rows (by
 /// title prefix), so a screenshot reaches the bottom of the page.
 fn shown(id: &CheckId) -> bool {
-    match std::env::var("FINANCE_DESKTOP_DOCTOR") {
+    match std::env::var("ANSER_DESKTOP_DOCTOR") {
         Ok(only) => only.split(',').any(|w| !w.trim().is_empty() && id.title().to_lowercase().starts_with(&w.trim().to_lowercase())),
         Err(_) => true,
     }

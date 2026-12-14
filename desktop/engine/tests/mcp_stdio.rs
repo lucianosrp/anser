@@ -2,13 +2,13 @@
 //! `anser mcp`) on a small made-up db opened read-only, as a
 //! replica is: initialize, tools/list and a tools/call are answered, and a
 //! line that isn't JSON gets a JSON-RPC error without ending the session.
-//! (Every tool on the demo household: finance-server's tests/mcp.rs.)
+//! (Every tool on the demo household: anser-server's tests/mcp.rs.)
 
 use std::sync::Arc;
 
 use anyhow::{bail, Result};
-use finance_engine::mcp::{self, Source};
-use finance_engine::views::{MarketFeed, Offline};
+use anser_engine::mcp::{self, Source};
+use anser_engine::views::{MarketFeed, Offline};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
@@ -23,25 +23,25 @@ impl Source for Replica {
     fn feed(&self) -> &dyn MarketFeed {
         &Offline
     }
-    fn ledger(&self) -> Result<Arc<finance_core::Ledger>> {
+    fn ledger(&self) -> Result<Arc<anser_core::Ledger>> {
         bail!("no ledger in this test")
     }
 }
 
 #[test]
 fn the_stdio_loop_serves_a_read_only_copy() {
-    let dir = std::env::temp_dir().join(format!("finance-mcp-stdio-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("anser-mcp-stdio-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // an empty home of its own: nothing of any real tree is read
-    std::env::set_var("FINANCE_HOME", dir.join("home"));
-    for k in ["FINANCE_DATA_DIR", "FINANCE_DB", "FINANCE_TRANSACTIONS_DIR", "FINANCE_FORMATS_DIR"] {
+    std::env::set_var("ANSER_HOME", dir.join("home"));
+    for k in ["ANSER_DATA_DIR", "ANSER_DB", "ANSER_TRANSACTIONS_DIR", "ANSER_FORMATS_DIR"] {
         std::env::remove_var(k);
     }
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::set_var("FINANCE_TODAY", "2026-09-20");
-    finance_engine::demo::write(&dir, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
-    let conn = Connection::open_with_flags(dir.join("finance.db"), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::set_var("ANSER_TODAY", "2026-09-20");
+    anser_engine::demo::write(&dir, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
+    let conn = Connection::open_with_flags(dir.join("anser.db"), OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
 
     let session = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}

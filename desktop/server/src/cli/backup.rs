@@ -3,7 +3,7 @@
 //! backup recipient set (server.db; Settings, Backups in the desktop app), also
 //! an age archive into data/backups/archives/ (backups.rs).
 
-use finance_engine::db;
+use anser_engine::db;
 
 const USAGE: &str = "backup [-h] [--keep KEEP]";
 
@@ -24,7 +24,7 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     // --user: that tree only; else the owner's (as always), then every
     // other user's, each into its own data/backups/ and sealed to its own
     // backup key
-    if finance_engine::tenant::current().is_some() {
+    if anser_engine::tenant::current().is_some() {
         return one(keep);
     }
     let mut result = one(keep);

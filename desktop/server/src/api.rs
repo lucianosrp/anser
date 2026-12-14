@@ -27,8 +27,8 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use finance_engine::fetch::verify::{self, Verdict};
-use finance_engine::{catalog, config, db, preview, profile, secrets};
+use anser_engine::fetch::verify::{self, Verdict};
+use anser_engine::{catalog, config, db, preview, profile, secrets};
 
 use crate::auth::{self, Mode};
 use crate::gate::{self, Who};
@@ -206,7 +206,7 @@ fn logout(req: &mut Request, who: &Who) -> Result<Reply> {
         }
     }
     let mut r = Reply::json(&out);
-    r.headers.push(("Set-Cookie", gate::clear_cookie()));
+    r.headers.extend(gate::clear_cookies());
     Ok(r)
 }
 
@@ -222,7 +222,7 @@ fn auth_mode(req: &mut Request) -> Result<Reply> {
         return Ok(bad("mode must be off, writes or all"));
     };
     if auth::mode_from_env() {
-        return Ok(bad("FINANCE_AUTH is set in the server's environment and wins: change it there"));
+        return Ok(bad("ANSER_AUTH is set in the server's environment and wins: change it there"));
     }
     auth::set_mode(m)?;
     log(&format!("[auth] mode set to {}", m.as_str()));
@@ -272,7 +272,7 @@ fn users_json() -> Vec<Value> {
         .into_iter()
         .map(|u| {
             json!({"id": u.id, "name": u.name, "role": u.role, "email": u.email, "created": u.created,
-                "devices": u.devices, "data": !u.home.is_empty(), "owner": u.id == finance_engine::tenant::OWNER_UID})
+                "devices": u.devices, "data": !u.home.is_empty(), "owner": u.id == anser_engine::tenant::OWNER_UID})
         })
         .collect()
 }
@@ -299,7 +299,7 @@ fn remove_user(id: &str, who: &Who) -> Result<Reply> {
 /// the server is theirs, and Delete all is how it goes.
 fn delete_me(req: &mut Request, who: &Who) -> Result<Reply> {
     let Some(uid) = who.device().map(|d| d.user_id) else { return Ok(bad("sign in first")) };
-    if uid == finance_engine::tenant::OWNER_UID {
+    if uid == anser_engine::tenant::OWNER_UID {
         return Ok(bad("you own this server: your account goes only with Delete all (Settings, Admin)"));
     }
     let purge = json_body(req, 1024)?.get("purge").and_then(Value::as_bool).unwrap_or(false);
@@ -307,7 +307,7 @@ fn delete_me(req: &mut Request, who: &Who) -> Result<Reply> {
         Ok(r) => {
             log(&format!("[users] user {uid} deleted their account ({} device(s)); data {}", r.devices, if r.purged { "deleted" } else { "kept" }));
             let mut reply = Reply::json(&json!({"ok": true, "purged": r.purged}));
-            reply.headers.push(("Set-Cookie", gate::clear_cookie()));
+            reply.headers.extend(gate::clear_cookies());
             Ok(reply)
         }
         Err(e) => Ok(bad(e.to_string())),
@@ -494,7 +494,7 @@ fn preview_upload(req: &mut Request) -> Result<Reply> {
         let store = preview::replica_copy(&config::db_path())?;
         let mut out = Vec::new();
         for p in &parts {
-            let name = finance_core::upload::upload_name(&p.filename);
+            let name = anser_core::upload::upload_name(&p.filename);
             let path = scratch.join(&name);
             std::fs::write(&path, &p.data)?;
             let v = match preview::parse_file(&path) {
@@ -518,9 +518,10 @@ fn preview_upload(req: &mut Request) -> Result<Reply> {
 /// The plain browser login, a fallback only: the web app signs in on its
 /// own first screen (the onboarding wizard's sign-in step) and never comes
 /// here. Kept for a browser the web app can't run in (no WebGPU or WebGL2).
-/// Plain HTML; the one script posts the code with the X-Finance-Request
+/// Plain HTML; the one script posts the code with the X-Anser-Request
 /// header the server wants, and the resume key the web app keeps in this
-/// origin's localStorage (`finance-resume-key`), if any.
+/// origin's localStorage (`anser-resume-key`, or `finance-resume-key` saved
+/// before the rename), if any.
 const LOGIN_PAGE: &str = r#"<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <title>Anser: pair this browser</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:28em;margin:3em auto;padding:0 1em;color:#1f2328;background:#fff}
@@ -533,9 +534,9 @@ button{font:inherit;padding:.5em 1.2em;margin-left:.5em;border-radius:6px;border
 <form id=f><input id=c autocomplete=one-time-code maxlength=9 autofocus required><button>Pair</button></form>
 <div id=msg></div>
 <script>
-function rk(){try{return localStorage.getItem('finance-resume-key')||undefined}catch(x){}}
+function rk(){try{return localStorage.getItem('anser-resume-key')||localStorage.getItem('finance-resume-key')||undefined}catch(x){}}
 document.getElementById('f').onsubmit=async e=>{e.preventDefault();const m=document.getElementById('msg');m.textContent='Pairing…';
-try{const r=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Finance-Request':'1'},
+try{const r=await fetch('/api/login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','X-Anser-Request':'1'},
 body:JSON.stringify({code:document.getElementById('c').value,resume_key:rk()})});const j=await r.json().catch(()=>({}));
 if(r.ok){m.textContent='Paired. Opening…';location.replace('/');}else{m.textContent=j.error||('HTTP '+r.status);}}catch(x){m.textContent=String(x);}};
 </script>"#;

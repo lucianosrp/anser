@@ -8,8 +8,8 @@
 
 use std::path::PathBuf;
 
-use finance_core::capabilities::Capabilities;
-use finance_core::client;
+use anser_core::capabilities::Capabilities;
+use anser_core::client;
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -108,7 +108,7 @@ impl Uploader {
     /// SMS backup file and sent through /upload like a chosen file.
     fn add_pasted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.paste.read(cx).value().to_string();
-        let msgs = finance_core::paste::confirmations_in(&text);
+        let msgs = anser_core::paste::confirmations_in(&text);
         if msgs.is_empty() {
             self.paste_note = Some(Err("No HSBC FlexInvest confirmation found in that text.".into()));
             cx.notify();
@@ -119,8 +119,8 @@ impl Uploader {
             cx.notify();
             return;
         };
-        let name = finance_core::paste::file_name();
-        let fut = client::send(finance_core::paste::upload_request(&name, &finance_core::paste::sms_xml(&msgs, date)));
+        let name = anser_core::paste::file_name();
+        let fut = client::send(anser_core::paste::upload_request(&name, &anser_core::paste::sms_xml(&msgs, date)));
         self.busy = true;
         self.paste_note = None;
         cx.spawn_in(window, async move |this, cx| {

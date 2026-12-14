@@ -7,7 +7,7 @@
 //!   without blocking the UI;
 //! * web: the entry point registers [`set_fetch_hook`], a `fetch()` on the
 //!   page's own origin that sends the session cookie and the
-//!   `X-Finance-Request` header the server wants from a browser.
+//!   `X-Anser-Request` header the server wants from a browser.
 //!
 //! Also here: the shapes of `/api/whoami` (shared by both builds).
 

@@ -2,8 +2,8 @@
 //! worst falls (over the whole bar history and since the first buy), and a
 //! correlation heatmap of daily returns, with the FlexInvest fund's proxy.
 
-use finance_core::risk::{self, Risk};
-use finance_core::Bar;
+use anser_core::risk::{self, Risk};
+use anser_core::Bar;
 use gpui_kit::component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit::*;
 
@@ -27,7 +27,7 @@ pub fn render(d: &Data, cx: &App) -> Div {
         risk::risk(&h.symbol, d.ledger.bars.get(&h.symbol)?, h.dca.buys.first().map(|b| b.date.as_str()))
     }).collect();
     if risks.is_empty() {
-        return v_flex().child(ui::empty("No daily prices for the holdings yet — run finance refresh-prices on the server, then sync", cx));
+        return v_flex().child(ui::empty("No daily prices for the holdings yet — run anser-server refresh-prices on the server, then sync", cx));
     }
 
     let mut series: Vec<(String, &[Bar])> = held.iter().filter_map(|h| Some((h.symbol.clone(), d.ledger.bars.get(&h.symbol)?.as_slice()))).collect();

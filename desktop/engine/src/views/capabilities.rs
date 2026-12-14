@@ -136,7 +136,7 @@ pub fn capabilities(ctx: &Ctx) -> Value {
         }
     }
     let mut out = Map::new();
-    out.insert("server".into(), json!({"kind": "anser-server", "version": finance_core::VERSION}));
+    out.insert("server".into(), json!({"kind": "anser-server", "version": anser_core::VERSION}));
     // moves on every write through the category APIs: a device whose copy
     // carries an older one is behind
     out.insert("data_rev".into(), json!(crate::categories::data_rev(ctx.conn)));

@@ -157,7 +157,7 @@ pub fn decode_form(s: &str) -> String {
 
 fn boundary() -> String {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    format!("finance-upload-{nanos:x}")
+    format!("anser-upload-{nanos:x}")
 }
 
 /// `POST {server}/upload` with `files` (name, bytes) in one request; the
@@ -212,8 +212,8 @@ pub fn server_hashes(agent: &ureq::Agent, server: &str) -> Result<Option<BTreeSe
 pub fn put_format(agent: &ureq::Agent, server: &str, id: &str, toml: &str) -> Result<()> {
     crate::demo::refuse(server)?;
     let url = format!("{}/api/formats/{id}", server.trim_end_matches('/'));
-    // a write: the server wants this device's token (FINANCE_AUTH)
-    let mut req = agent.put(&url).header("X-Finance-Format", "1").header("Content-Type", "application/toml");
+    // a write: the server wants this device's token (ANSER_AUTH)
+    let mut req = agent.put(&url).header("X-Anser-Format", "1").header("Content-Type", "application/toml");
     if let Some(b) = crate::auth::bearer(server) {
         req = req.header("Authorization", &b);
     }
@@ -243,7 +243,7 @@ pub struct RemoteFormat {
 pub fn server_formats(agent: &ureq::Agent, server: &str) -> Result<Option<Vec<RemoteFormat>>> {
     crate::demo::refuse(server)?;
     let url = format!("{}/api/formats", server.trim_end_matches('/'));
-    // a read: a token only matters under FINANCE_AUTH=all
+    // a read: a token only matters under ANSER_AUTH=all
     let mut req = agent.get(&url);
     if let Some(b) = crate::auth::bearer(server) {
         req = req.header("Authorization", &b);
@@ -351,10 +351,10 @@ mod tests {
 
     #[test]
     fn replica_reads() {
-        let dir = std::env::temp_dir().join(format!("finance-core-upload-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-core-upload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let db = dir.join("finance.db");
+        let db = dir.join("anser.db");
         Connection::open(&db)
             .unwrap()
             .execute_batch(

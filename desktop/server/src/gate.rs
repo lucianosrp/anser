@@ -5,9 +5,9 @@
 //! * Host: an unknown Host header is refused (DNS rebinding: a page on an
 //!   attacker's name that resolves to this server). Allowed: localhost, any
 //!   IP literal, `*.ts.net`, this machine's hostname (and `.local`), and
-//!   `FINANCE_ALLOWED_HOSTS` (comma-separated).
+//!   `ANSER_ALLOWED_HOSTS` (comma-separated).
 //! * Non-GET: an Origin, when sent, must name this host; a cookie session
-//!   must also send `X-Finance-Request` (a header a cross-site form can't
+//!   must also send `X-Anser-Request` (a header a cross-site form can't
 //!   set without a preflight, which this server never answers).
 //! * `/mcp` (the MCP endpoint, mcp.rs) takes a bearer token and nothing else:
 //!   no cookie session, no anonymous call in any mode. Its Host must be on
@@ -28,7 +28,7 @@
 //!   owner's.
 //!
 //! Whose data a request touches is not decided here: server.rs runs every
-//! admitted request as its device's user (finance_engine::tenant), so a
+//! admitted request as its device's user (anser_engine::tenant), so a
 //! route only ever sees its caller's tree. Admin routes manage accounts;
 //! none of them reads another user's data.
 
@@ -150,7 +150,7 @@ pub fn machine_hostname() -> Option<String> {
 
 /// The names this server answers to besides the built-in ones.
 pub fn extra_hosts() -> Vec<String> {
-    let mut v: Vec<String> = std::env::var("FINANCE_ALLOWED_HOSTS")
+    let mut v: Vec<String> = std::env::var("ANSER_ALLOWED_HOSTS")
         .unwrap_or_default()
         .split(',')
         .map(host_name)
@@ -183,7 +183,7 @@ pub struct Facts<'a> {
     /// X-Forwarded-Host, trusted only from a loopback peer (tailscale serve)
     pub forwarded_host: Option<&'a str>,
     pub origin: Option<&'a str>,
-    pub x_finance_request: bool,
+    pub x_anser_request: bool,
     pub peer_loopback: bool,
     pub tls: bool,
 }
@@ -197,12 +197,12 @@ pub type Refusal = (u16, &'static str);
 pub const NO_DATA_YET: &str = "your account has no data tree on this server yet: ask the admin to restart it";
 
 /// Paths a browser posts to with its cookie session (or to get one): they
-/// need `X-Finance-Request`.
+/// need `X-Anser-Request`.
 fn browser_path(path: &str) -> bool {
     matches!(path, "/api/login" | "/api/signup/session")
 }
 
-const UNKNOWN_HOST: &str = "unknown Host: add it to FINANCE_ALLOWED_HOSTS if this server should answer to it";
+const UNKNOWN_HOST: &str = "unknown Host: add it to ANSER_ALLOWED_HOSTS if this server should answer to it";
 
 /// `/mcp`: a bearer key, from a Host (and Origin, if any) this server knows.
 fn check_mcp(f: &Facts, who: &Who, extra_hosts: &[String]) -> Result<Class, Refusal> {
@@ -243,8 +243,8 @@ pub fn check(f: &Facts, who: &Who, mode: Mode, extra_hosts: &[String]) -> Result
             }
         }
         let browser_call = matches!(who, Who::Cookie(_)) || browser_path(f.path);
-        if browser_call && !f.x_finance_request {
-            return Err((403, "missing X-Finance-Request header"));
+        if browser_call && !f.x_anser_request {
+            return Err((403, "missing X-Anser-Request header"));
         }
     }
     if who.device().is_some_and(|d| !d.has_data) && class != Class::Public {
@@ -268,19 +268,27 @@ pub fn check(f: &Facts, who: &Who, mode: Mode, extra_hosts: &[String]) -> Result
     }
 }
 
-/// `finance_session=<token>` from a Cookie header.
+/// `anser_session=<token>` from a Cookie header (or the session cookie's
+/// name from before the rename, in a browser signed in before it).
 pub fn session_cookie(cookie: &str) -> Option<&str> {
-    cookie.split(';').map(str::trim).find_map(|kv| kv.strip_prefix("finance_session=")).filter(|v| !v.is_empty())
+    let named = |name: &str| {
+        let prefix = format!("{name}=");
+        cookie.split(';').map(str::trim).find_map(|kv| kv.strip_prefix(prefix.as_str())).filter(|v| !v.is_empty())
+    };
+    named("anser_session").or_else(|| named(anser_core::legacy::OLD_COOKIE))
 }
 
 pub const COOKIE_MAX_AGE: i64 = 400 * 24 * 3600;
 
 pub fn set_cookie(token: &str) -> String {
-    format!("finance_session={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={COOKIE_MAX_AGE}")
+    format!("anser_session={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={COOKIE_MAX_AGE}")
 }
 
-pub fn clear_cookie() -> String {
-    "finance_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0".into()
+/// The Set-Cookie headers that sign a browser out: the session cookie, and
+/// its name from before the rename (else that one signs it back in).
+pub fn clear_cookies() -> [(&'static str, String); 2] {
+    let clear = |name: &str| format!("{name}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0");
+    [("Set-Cookie", clear("anser_session")), ("Set-Cookie", clear(anser_core::legacy::OLD_COOKIE))]
 }
 
 #[cfg(test)]
@@ -292,12 +300,12 @@ mod tests {
     }
 
     fn facts<'a>(method: &'a str, path: &'a str) -> Facts<'a> {
-        Facts { method, path, host: Some("127.0.0.1:8787"), forwarded_host: None, origin: None, x_finance_request: false, peer_loopback: true, tls: false }
+        Facts { method, path, host: Some("127.0.0.1:8787"), forwarded_host: None, origin: None, x_anser_request: false, peer_loopback: true, tls: false }
     }
 
     #[test]
     fn classes() {
-        assert_eq!(classify("GET", "/app/finance.wasm"), Class::Public);
+        assert_eq!(classify("GET", "/app/anser.wasm"), Class::Public);
         assert_eq!(classify("GET", "/sw.js"), Class::Public);
         assert_eq!(classify("PUT", "/api/formats/acme"), Class::Write);
         assert_eq!(classify("GET", "/api/export.json"), Class::Read);
@@ -353,7 +361,7 @@ mod tests {
         // a browser session needs the custom header for them too
         let mut f = facts("PATCH", "/api/rules/12");
         assert_eq!(check(&f, &Who::Cookie(dev("user")), Mode::Writes, &[]).unwrap_err().0, 403);
-        f.x_finance_request = true;
+        f.x_anser_request = true;
         assert!(check(&f, &Who::Cookie(dev("user")), Mode::Writes, &[]).is_ok());
     }
 
@@ -464,8 +472,8 @@ mod tests {
         assert!(check(&facts("GET", "/api/mcp"), &Who::Bearer(dev("user")), Mode::All, &[]).is_ok());
         assert!(check(&facts("POST", "/api/mcp/keys"), &Who::Bearer(dev("user")), Mode::All, &[]).is_ok());
         let mut browser_write = facts("PUT", "/api/mcp");
-        assert_eq!(check(&browser_write, &Who::Cookie(dev("user")), Mode::All, &[]).unwrap_err().0, 403, "a cookie write needs X-Finance-Request");
-        browser_write.x_finance_request = true;
+        assert_eq!(check(&browser_write, &Who::Cookie(dev("user")), Mode::All, &[]).unwrap_err().0, 403, "a cookie write needs X-Anser-Request");
+        browser_write.x_anser_request = true;
         assert!(check(&browser_write, &Who::Cookie(dev("user")), Mode::All, &[]).is_ok());
         // minting a key shows a secret: loopback or TLS only
         let mut remote = facts("POST", "/api/mcp/keys");
@@ -520,18 +528,20 @@ mod tests {
         let browser = Who::Cookie(dev("admin"));
         let mut f = facts("POST", "/upload");
         assert_eq!(check(&f, &browser, Mode::Writes, &[]).unwrap_err().0, 403);
-        f.x_finance_request = true;
+        f.x_anser_request = true;
         assert!(check(&f, &browser, Mode::Writes, &[]).is_ok());
         for path in ["/api/login", "/api/signup/session"] {
             let mut f = facts("POST", path);
             assert_eq!(check(&f, &Who::Nobody, Mode::All, &[]).unwrap_err().0, 403, "{path}");
-            f.x_finance_request = true;
+            f.x_anser_request = true;
             assert!(check(&f, &Who::Nobody, Mode::All, &[]).is_ok());
         }
         // a device signing up (the desktop) sends a bearer, not a cookie
         assert!(check(&facts("POST", "/api/signup"), &Who::Nobody, Mode::All, &[]).is_ok());
         assert!(check(&facts("GET", "/api/export.json"), &browser, Mode::All, &[]).is_ok());
-        assert_eq!(session_cookie("a=b; finance_session=fin_x; c=d"), Some("fin_x"));
+        assert_eq!(session_cookie("a=b; anser_session=fin_x; c=d"), Some("fin_x"));
+        assert_eq!(session_cookie("finance_session=fin_old"), Some("fin_old"), "a browser signed in before the rename");
+        assert_eq!(session_cookie("finance_session=fin_old; anser_session=fin_new"), Some("fin_new"));
         assert_eq!(session_cookie("a=b"), None);
         assert!(set_cookie("t").contains("HttpOnly; Secure; SameSite=Strict"));
     }

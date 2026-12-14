@@ -1,4 +1,4 @@
-//! finance-server as a library: the HTTP server, the background sync, the
+//! anser-server as a library: the HTTP server, the background sync, the
 //! push contract, the web app's hosting and the MCP endpoint. The CLI
 //! ([`cli`], one subcommand per file in src/cli/) is a thin layer over
 //! these; both `anser-server` and the desktop app's `anser server` run it.

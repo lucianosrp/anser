@@ -152,13 +152,13 @@ struct HomeNetWorth {
 }
 
 fn home_net_worth(ctx: &Ctx, base: &str, rate_now: &dyn Fn(&str) -> Option<f64>) -> Option<HomeNetWorth> {
-    let raw = crate::profile::setting(ctx.conn, finance_core::home::SETTING_KEY).ok().flatten()?;
-    let setup = finance_core::home::HomeSetup::parse(&raw)?;
+    let raw = crate::profile::setting(ctx.conn, anser_core::home::SETTING_KEY).ok().flatten()?;
+    let setup = anser_core::home::HomeSetup::parse(&raw)?;
     let loan = setup.loan()?;
     let ccy = setup.currency.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(str::to_uppercase).unwrap_or_else(|| base.to_string());
     let rate = rate_now(&ccy);
-    let rows = finance_core::mortgage::schedule(&loan);
-    let balance = finance_core::mortgage::balance_on(&loan, &rows, ctx.today);
+    let rows = anser_core::mortgage::schedule(&loan);
+    let balance = anser_core::mortgage::balance_on(&loan, &rows, ctx.today);
     let value = setup.mortgage.home_value.filter(|v| *v > 0.);
     let mut sources = Vec::new();
     let mut src = |key: &str, label: &str, kind: &'static str, native: f64| {

@@ -1,13 +1,13 @@
 //! Spending's Home tab: what living costs, worked out from the ledger
-//! (finance_core::home): the headline, the breakdown by group, twelve
+//! (anser_core::home): the headline, the breakdown by group, twelve
 //! stacked months, and the bills that come back. Rows drill into the
 //! category's deep dive.
 
 use chrono::NaiveDate;
 use std::rc::Rc;
 
-use finance_core::home::{self, Bill, DepositStatus, HomeSetup, Line, LeaseState, LivingCosts};
-use finance_core::{Bundle, Ledger};
+use anser_core::home::{self, Bill, DepositStatus, HomeSetup, Line, LeaseState, LivingCosts};
+use anser_core::{Bundle, Ledger};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _, button::{Button, ButtonVariants as _}, h_flex, input::InputState, tooltip::Tooltip, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -20,11 +20,11 @@ use crate::zoom::px;
 
 const CHART_H: f32 = 150.;
 
-/// Dev and screenshot aid: `FINANCE_DESKTOP_HOME_DEMO=mortgage` (the
+/// Dev and screenshot aid: `ANSER_DESKTOP_HOME_DEMO=mortgage` (the
 /// browser: `?home_demo=mortgage`) swaps the saved setup for a made-up
 /// mortgage, so the mortgage pages can be shot on the rent-mode demo.
 fn demo_mortgage() -> Option<HomeSetup> {
-    (crate::app::dev_aid("FINANCE_DESKTOP_HOME_DEMO").as_deref() == Some("mortgage")).then(|| {
+    (crate::app::dev_aid("ANSER_DESKTOP_HOME_DEMO").as_deref() == Some("mortgage")).then(|| {
         let today = chrono::Utc::now().date_naive();
         let start = today.checked_sub_months(chrono::Months::new(26)).unwrap_or(today);
         let d = |d: NaiveDate| Some(d.format("%Y-%m-%d").to_string());
@@ -45,17 +45,17 @@ fn demo_mortgage() -> Option<HomeSetup> {
 /// The saved home setup, or the dev aid's made-up one (unparsed, so the
 /// Settings form can show it too).
 pub fn saved() -> Option<HomeSetup> {
-    // dev aid: FINANCE_DESKTOP_HOME_SETUP=empty (?home_setup=empty) ignores the saved setup
-    if crate::app::dev_aid("FINANCE_DESKTOP_HOME_SETUP").as_deref() == Some("empty") {
+    // dev aid: ANSER_DESKTOP_HOME_SETUP=empty (?home_setup=empty) ignores the saved setup
+    if crate::app::dev_aid("ANSER_DESKTOP_HOME_SETUP").as_deref() == Some("empty") {
         return None;
     }
-    demo_mortgage().or_else(|| finance_core::user_settings::get(home::SETTING_KEY).as_ref().and_then(HomeSetup::parse))
+    demo_mortgage().or_else(|| anser_core::user_settings::get(home::SETTING_KEY).as_ref().and_then(HomeSetup::parse))
 }
 
 /// The saved home setup (Settings › Home), parsed once per change.
 pub fn setup() -> Rc<Option<HomeSetup>> {
-    let raw = finance_core::user_settings::get(home::SETTING_KEY);
-    let aid = (crate::app::dev_aid("FINANCE_DESKTOP_HOME_DEMO"), crate::app::dev_aid("FINANCE_DESKTOP_HOME_SETUP"));
+    let raw = anser_core::user_settings::get(home::SETTING_KEY);
+    let aid = (crate::app::dev_aid("ANSER_DESKTOP_HOME_DEMO"), crate::app::dev_aid("ANSER_DESKTOP_HOME_SETUP"));
     crate::memo::get("home.setup", &(raw.as_ref().map(|v| v.to_string()), aid), saved)
 }
 

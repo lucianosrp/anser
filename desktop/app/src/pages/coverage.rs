@@ -1,19 +1,19 @@
 //! App → Source tracking: a timeline of every data source, one bar per
-//! source from its first row to its last (finance_core::coverage). A hole
+//! source from its first row to its last (anser_core::coverage). A hole
 //! in a bar is a statement gap; a bank behind the broker or an exchange is
 //! called out above the chart, since its missing transfers count twice in
 //! net worth until the statement is uploaded.
 //!
 //! The same page on the desktop and in the browser; the range (last 12
-//! months or all time) is the app's view state. `FINANCE_DESKTOP_COVERAGE=all`
+//! months or all time) is the app's view state. `ANSER_DESKTOP_COVERAGE=all`
 //! opens it on all time.
 
 use std::rc::Rc;
 
 use chrono::{Datelike, Duration, NaiveDate};
-use finance_core::capabilities::Capabilities;
-use finance_core::coverage::{self, Lag, Track};
-use finance_core::{Bundle, Ledger};
+use anser_core::capabilities::Capabilities;
+use anser_core::coverage::{self, Lag, Track};
+use anser_core::{Bundle, Ledger};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},

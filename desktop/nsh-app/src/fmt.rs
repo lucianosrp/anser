@@ -46,7 +46,7 @@ pub fn int(v: f64) -> String {
 
 /// The base currency's code: the profile's.
 pub fn base_ccy() -> String {
-    finance_core::base::currency()
+    anser_core::base::currency()
 }
 
 /// A currency's symbol as the amounts show it: "HK$", "€", "£", "US$" ...

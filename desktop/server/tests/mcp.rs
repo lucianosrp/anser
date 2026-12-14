@@ -1,4 +1,4 @@
-//! The MCP server (finance_engine::mcp): protocol behaviour through a
+//! The MCP server (anser_engine::mcp): protocol behaviour through a
 //! scripted stdio session, and every tool on the demo household (the
 //! made-up Alex Demo of engine/src/demo.rs, offline, today pinned): shapes,
 //! validation errors, and the totals that must tie out across tools.
@@ -10,26 +10,26 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use anyhow::Result;
-use finance_engine::mcp::{self, Source};
-use finance_engine::views::{cache, Ctx, MarketFeed, Offline};
+use anser_engine::mcp::{self, Source};
+use anser_engine::views::{cache, Ctx, MarketFeed, Offline};
 use serde_json::{json, Map, Value};
 
 /// The demo household's db, built once for the whole file.
 fn demo_db() -> PathBuf {
     static DB: OnceLock<PathBuf> = OnceLock::new();
     DB.get_or_init(|| {
-        let dir = std::env::temp_dir().join(format!("finance-mcp-tests-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-mcp-tests-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         // an empty home of its own: nothing of any real tree is read
-        std::env::set_var("FINANCE_HOME", dir.join("home"));
-        for k in ["FINANCE_DATA_DIR", "FINANCE_DB", "FINANCE_TRANSACTIONS_DIR", "FINANCE_FORMATS_DIR"] {
+        std::env::set_var("ANSER_HOME", dir.join("home"));
+        for k in ["ANSER_DATA_DIR", "ANSER_DB", "ANSER_TRANSACTIONS_DIR", "ANSER_FORMATS_DIR"] {
             std::env::remove_var(k);
         }
-        std::env::set_var("FINANCE_OFFLINE", "1");
-        std::env::set_var("FINANCE_TODAY", "2026-09-20");
-        finance_engine::demo::write(&dir, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
-        dir.join("finance.db")
+        std::env::set_var("ANSER_OFFLINE", "1");
+        std::env::set_var("ANSER_TODAY", "2026-09-20");
+        anser_engine::demo::write(&dir, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
+        dir.join("anser.db")
     })
     .clone()
 }
@@ -55,8 +55,8 @@ impl Source for Demo {
     fn feed(&self) -> &dyn MarketFeed {
         &Offline
     }
-    fn ledger(&self) -> Result<Arc<finance_core::Ledger>> {
-        Ok(Arc::new(finance_core::Ledger::load(&self.path)?))
+    fn ledger(&self) -> Result<Arc<anser_core::Ledger>> {
+        Ok(Arc::new(anser_core::Ledger::load(&self.path)?))
     }
 }
 
@@ -527,12 +527,12 @@ fn activity_is_the_investment_ledger() {
 #[test]
 fn an_empty_household_answers_every_tool() {
     // a db with nothing in it: no errors, nothing invented
-    let dir = std::env::temp_dir().join(format!("finance-mcp-empty-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("anser-mcp-empty-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     demo_db(); // the env of the file
-    let path = dir.join("finance.db");
-    drop(finance_engine::db::connect(&path).unwrap());
+    let path = dir.join("anser.db");
+    drop(anser_engine::db::connect(&path).unwrap());
     let s = Demo { conn: rusqlite::Connection::open(&path).unwrap(), path };
     for (name, args) in [
         ("summary", json!({})),

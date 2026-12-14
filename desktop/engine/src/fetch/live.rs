@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn offline_sweep_is_not_ok_and_fast() {
-        std::env::set_var("FINANCE_OFFLINE", "1");
+        std::env::set_var("ANSER_OFFLINE", "1");
         let t = Instant::now();
         let s = sweep(Duration::from_secs(3));
         assert!(!s.ok);

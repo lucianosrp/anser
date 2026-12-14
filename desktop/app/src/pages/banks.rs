@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, Local, NaiveDate};
-use finance_core::Bundle;
+use anser_core::Bundle;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::{BarChart, LineChart}, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -351,7 +351,7 @@ pub fn render(b: &Bundle, cx: &App) -> ui::Sections {
                 .child(v_flex().flex_1().min_w(px(300.)).gap_2()
                     .child(ui::section("Currency mix", &fmt::local("share of cash, HKD value"), cx))
                     .child(ui::card(cx).child(mix_rows))
-                    .when_some(super::owed::card(b, cx).filter(|_| finance_core::capabilities::Capabilities::of(b).has("receivables")), |d, c| d.child(div().h(px(ui::sp::S))).child(c))),
+                    .when_some(super::owed::card(b, cx).filter(|_| anser_core::capabilities::Capabilities::of(b).has("receivables")), |d, c| d.child(div().h(px(ui::sp::S))).child(c))),
         )
         .child(
             h_flex()

@@ -1,11 +1,11 @@
-//! The archive at the owner's scale: a scratch copy of $FINANCE_PARITY_DIR
+//! The archive at the owner's scale: a scratch copy of $ANSER_PARITY_DIR
 //! (prod.db + transactions/) exported, verified, imported fresh into an
 //! empty tree and compared (per-table counts and every bundle section), then
 //! merged back over both trees (0 rows added). Skips without the data.
 
 use std::path::{Path, PathBuf};
 
-use finance_engine::archive::{self, ExportOpts, ImportOpts, Mode, Seal, Tree, Unseal};
+use anser_engine::archive::{self, ExportOpts, ImportOpts, Mode, Seal, Tree, Unseal};
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -18,8 +18,8 @@ fn copy_dir(from: &Path, to: &Path) {
 
 fn bundle(db: &Path) -> serde_json::Value {
     let conn = rusqlite::Connection::open(db).unwrap();
-    let ctx = finance_engine::views::Ctx::offline(&conn);
-    let mut b = finance_engine::export::bundle(&ctx, None);
+    let ctx = anser_engine::views::Ctx::offline(&conn);
+    let mut b = anser_engine::export::bundle(&ctx, None);
     let o = b.as_object_mut().unwrap();
     o.remove("generated_at");
     o.remove("net_worth"); // its as_of is "now"
@@ -31,25 +31,25 @@ fn bundle(db: &Path) -> serde_json::Value {
 
 #[test]
 fn archive_at_parity_scale() {
-    let Some(dir) = std::env::var_os("FINANCE_PARITY_DIR").map(PathBuf::from) else {
-        eprintln!("skipping: FINANCE_PARITY_DIR unset");
+    let Some(dir) = std::env::var_os("ANSER_PARITY_DIR").map(PathBuf::from) else {
+        eprintln!("skipping: ANSER_PARITY_DIR unset");
         return;
     };
     if !dir.join("prod.db").exists() {
         eprintln!("skipping: no parity data");
         return;
     }
-    std::env::set_var("FINANCE_TODAY", "2026-10-03");
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    let root = std::env::temp_dir().join(format!("finance-archive-parity-{}", std::process::id()));
+    std::env::set_var("ANSER_TODAY", "2026-10-03");
+    std::env::set_var("ANSER_OFFLINE", "1");
+    let root = std::env::temp_dir().join(format!("anser-archive-parity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
-    let src = Tree { db: root.join("a/data/finance.db"), transactions: root.join("a/transactions"), formats: root.join("a/formats") };
+    let src = Tree { db: root.join("a/data/anser.db"), transactions: root.join("a/transactions"), formats: root.join("a/formats") };
     std::fs::create_dir_all(root.join("a/data")).unwrap();
     std::fs::copy(dir.join("prod.db"), &src.db).unwrap();
     copy_dir(&dir.join("transactions"), &src.transactions);
 
     let t = std::time::Instant::now();
-    let out = root.join("parity.finance");
+    let out = root.join("parity.anser");
     let seal = Seal::Passphrase { passphrase: "parity pass".into(), work_factor: Some(12) };
     let m = archive::export_file(&src, &ExportOpts::default(), &seal, &out).unwrap();
     let size = std::fs::metadata(&out).unwrap().len();
@@ -61,7 +61,7 @@ fn archive_at_parity_scale() {
     eprintln!("{}", rep.summary());
 
     let a = archive::open(std::fs::File::open(&out).unwrap(), &unseal).unwrap();
-    let dst = Tree { db: root.join("b/data/finance.db"), transactions: root.join("b/transactions"), formats: root.join("b/formats") };
+    let dst = Tree { db: root.join("b/data/anser.db"), transactions: root.join("b/transactions"), formats: root.join("b/formats") };
     archive::import(&a, &dst, ImportOpts { mode: Mode::Fresh, dry_run: false, prefer_archive: false }).unwrap();
     let counts = |db: &Path| archive::row_counts(&rusqlite::Connection::open(db).unwrap(), "main").unwrap();
     let (ca, cb) = (counts(&src.db), counts(&dst.db));

@@ -11,7 +11,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
-use finance_engine::config;
+use anser_engine::config;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Keep {
@@ -23,7 +23,7 @@ pub struct Keep {
 pub fn plan(home: &Path, data: &Path, keep: Keep) -> Result<Vec<PathBuf>> {
     let home_c = home.canonicalize().with_context(|| format!("{}", home.display()))?;
     if home_c.parent().is_none() || dirs_home().is_some_and(|h| h == home_c) {
-        bail!("refusing to wipe {}: not a finance tree", home_c.display());
+        bail!("refusing to wipe {}: not an Anser tree", home_c.display());
     }
     let mut out = vec![];
     if let Ok(rd) = std::fs::read_dir(data) {
@@ -72,13 +72,13 @@ mod tests {
     use super::*;
 
     fn tree(tag: &str) -> PathBuf {
-        let h = std::env::temp_dir().join(format!("finance-wipe-{tag}-{}", std::process::id()));
+        let h = std::env::temp_dir().join(format!("anser-wipe-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&h);
         let h = h.as_path();
         for d in ["data/backups", "data/webapp", "data/avatar", "transactions/n26", "users/2/data", "secrets", "desktop/src"] {
             std::fs::create_dir_all(h.join(d)).unwrap();
         }
-        for f in ["data/finance.db", "data/server.db", "data/backups/a.finance", "data/webapp/index.html",
+        for f in ["data/anser.db", "data/server.db", "data/backups/a.anser", "data/webapp/index.html",
                   "transactions/n26/x.csv", "secrets/master.key", "desktop/src/main.rs", "README.md"] {
             std::fs::write(h.join(f), "x").unwrap();
         }
@@ -90,7 +90,7 @@ mod tests {
         let t = tree("all");
         let h = t.as_path();
         run(h, &h.join("data"), Keep::default()).unwrap();
-        for gone in ["data/finance.db", "data/server.db", "data/avatar", "data/backups", "transactions", "users", "secrets"] {
+        for gone in ["data/anser.db", "data/server.db", "data/avatar", "data/backups", "transactions", "users", "secrets"] {
             assert!(!h.join(gone).exists(), "{gone} should be gone");
         }
         for kept in ["data/webapp/index.html", "desktop/src/main.rs", "README.md"] {
@@ -104,9 +104,9 @@ mod tests {
         let t = tree("keep");
         let h = t.as_path();
         run(h, &h.join("data"), Keep { backups: true, keys: true }).unwrap();
-        assert!(h.join("data/backups/a.finance").exists());
+        assert!(h.join("data/backups/a.anser").exists());
         assert!(h.join("secrets/master.key").exists());
-        assert!(!h.join("data/finance.db").exists());
+        assert!(!h.join("data/anser.db").exists());
         let _ = std::fs::remove_dir_all(h);
     }
 }

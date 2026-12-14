@@ -1,5 +1,5 @@
 //! Year in review: one calendar year told as a story, with big numbers and
-//! small charts (finance_core::review). Opens on the last complete year; the
+//! small charts (anser_core::review). Opens on the last complete year; the
 //! switcher (or ← →) picks another, and the running year reads "to date".
 //!
 //! Its own view, so the review is computed once per year and data load
@@ -8,9 +8,9 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::review::{self, Review};
-use finance_core::travel::Trip;
-use finance_core::{Bundle, Ledger, drill};
+use anser_core::review::{self, Review};
+use anser_core::travel::Trip;
+use anser_core::{Bundle, Ledger, drill};
 use gpui_kit::component::{ActiveTheme as _, Icon, StyledExt as _, h_flex, tooltip::Tooltip, v_flex};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -41,7 +41,7 @@ impl ReviewView {
     pub fn new(on_pick: OnPick, on_search: OnSearch, _cx: &mut Context<Self>) -> Self {
         ReviewView {
             data: None,
-            year: std::env::var("FINANCE_DESKTOP_YEAR").ok().and_then(|y| y.parse().ok()), // dev/screenshot aid
+            year: std::env::var("ANSER_DESKTOP_YEAR").ok().and_then(|y| y.parse().ok()), // dev/screenshot aid
             cache: None,
             on_pick,
             on_search,

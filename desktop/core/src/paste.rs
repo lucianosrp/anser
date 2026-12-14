@@ -63,7 +63,7 @@ pub fn file_name() -> String {
 /// POST /upload of the file as multipart (the web build, which has no
 /// file to hand the picker; native queues the file on the Upload page).
 pub fn upload_request(name: &str, xml: &str) -> crate::client::Request {
-    const BOUNDARY: &str = "----finance-paste";
+    const BOUNDARY: &str = "----anser-paste";
     let mut req = crate::client::Request::new("POST", "/upload");
     let head = format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"files\"; filename=\"{name}\"\r\nContent-Type: application/octet-stream\r\n\r\n");
     req.body = Some([head.as_bytes(), xml.as_bytes(), format!("\r\n--{BOUNDARY}--\r\n").as_bytes()].concat());

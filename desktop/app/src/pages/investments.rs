@@ -1,6 +1,6 @@
 //! Investments: everything invested in one place. FlexInvest, the broker,
 //! the coins and the Revolut pot as one portfolio, in six tabs (the app
-//! remembers the last one; `FINANCE_DESKTOP_INV_TAB` picks it at start):
+//! remembers the last one; `ANSER_DESKTOP_INV_TAB` picks it at start):
 //!
 //! * **Overview**: the hero against the benchmarks, the accounts, the next
 //!   milestones, the links into Broker › Deep dive
@@ -17,7 +17,7 @@
 //! On a phone the tab switch is a horizontally scrolling segmented control.
 //!
 //! Every section opens with a one-line takeaway in plain words. Facts and
-//! what-ifs, never advice. The numbers come from finance_core (`portfolio`,
+//! what-ifs, never advice. The numbers come from anser_core (`portfolio`,
 //! `jkb`, `invest`, `fees`) and the bundle; they're computed once per data
 //! load and cached here (the page is a plain render function, so its few
 //! settings live in a thread-local and in `invest.toml`).
@@ -33,11 +33,11 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::exposure::class::{Classification, Mix};
-use finance_core::invest::{self, Extra, MonthSplit};
-use finance_core::jkb as sim;
-use finance_core::portfolio::{Account, DipCase, Pause, Periods, Portfolio};
-use finance_core::{Bundle, Ledger};
+use anser_core::exposure::class::{Classification, Mix};
+use anser_core::invest::{self, Extra, MonthSplit};
+use anser_core::jkb as sim;
+use anser_core::portfolio::{Account, DipCase, Pause, Periods, Portfolio};
+use anser_core::{Bundle, Ledger};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::AreaChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -92,7 +92,7 @@ impl Tab {
         }
     }
 
-    /// the `FINANCE_DESKTOP_INV_TAB` value
+    /// the `ANSER_DESKTOP_INV_TAB` value
     pub fn key(self) -> &'static str {
         match self {
             Tab::Overview => "overview",
@@ -116,17 +116,17 @@ impl Tab {
             })
     }
 
-    /// Dev and screenshot aid: `FINANCE_DESKTOP_INV_TAB=holdings` opens on
+    /// Dev and screenshot aid: `ANSER_DESKTOP_INV_TAB=holdings` opens on
     /// that tab (keys: overview, holdings, contributions, income, habits,
     /// allocation; the old `jkb` still works); in the browser `?inv_tab=habits`.
     pub fn from_env() -> Tab {
-        crate::app::dev_aid("FINANCE_DESKTOP_INV_TAB").and_then(|v| Tab::parse(&v)).unwrap_or_default()
+        crate::app::dev_aid("ANSER_DESKTOP_INV_TAB").and_then(|v| Tab::parse(&v)).unwrap_or_default()
     }
 }
 
 // ---------------------------------------------------------------- settings
 
-/// `~/.config/finance-desktop/invest.toml` (`FINANCE_DESKTOP_INVEST`
+/// `~/.config/anser/invest.toml` (`ANSER_DESKTOP_INVEST`
 /// overrides): the assumptions the simulations use, and the monthly plan.
 ///
 /// ```toml
@@ -152,10 +152,10 @@ pub struct Config {
 }
 
 pub fn config_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_INVEST") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_INVEST") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("invest.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("invest.toml")
 }
 
 const CONFIG_HEADER: &str = "# anser: the Investments page's assumptions (edited by the app; hand edits are fine).\n\
@@ -165,12 +165,12 @@ const CONFIG_HEADER: &str = "# anser: the Investments page's assumptions (edited
 impl Config {
     fn load() -> Config {
         // sealed (.enc) while the local copy is encrypted
-        finance_core::replica::read_text(&config_path()).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        anser_core::replica::read_text(&config_path()).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
     }
 
     fn save(&self) {
         if let Ok(s) = toml::to_string(self) {
-            let _ = finance_core::replica::write_text(&config_path(), &format!("{CONFIG_HEADER}{s}"));
+            let _ = anser_core::replica::write_text(&config_path(), &format!("{CONFIG_HEADER}{s}"));
         }
     }
 
@@ -278,7 +278,7 @@ pub struct Model {
     pub broker_best: sim::BestShare,
     pub btc_best: sim::BestShare,
     /// a year of commissions at the last 91 days' pattern
-    pub fees_yr: finance_core::fees::Projection,
+    pub fees_yr: anser_core::fees::Projection,
     /// HKD a month per account: (amount, from the config file)
     pub plan: [(f64, bool); 4],
     /// IBKR cash in the account, HKD
@@ -335,7 +335,7 @@ impl Model {
     }
 
     fn build(ledger: &Ledger, b: &Bundle, today: &str) -> Model {
-        let x = Extra::load(&finance_core::cache::db_path()).unwrap_or_default().with_ledger(ledger, b);
+        let x = Extra::load(&anser_core::cache::db_path()).unwrap_or_default().with_ledger(ledger, b);
         let p = Portfolio::build(b, ledger, &x, today);
         let broker = invest::broker_split(ledger, &x.fx, &invest::nav_days(b));
         let split = invest::all_split(b, &broker);
@@ -343,15 +343,15 @@ impl Model {
         let pause = p.btc_pause(ledger);
         let broker_best = sim::best_share(&p.broker_daily_pnl().iter().map(|d| d.1).collect::<Vec<_>>(), 5);
         let btc_best = sim::best_share(&p.btc_weekly_pnl().iter().map(|d| d.1).collect::<Vec<_>>(), 5);
-        let fees_yr = finance_core::fees::projection(&finance_core::fees::reprice(&ledger.trades), today, 91);
+        let fees_yr = anser_core::fees::projection(&anser_core::fees::reprice(&ledger.trades), today, 91);
         let cfg = Config::load();
-        let done: Vec<&finance_core::portfolio::MonthIn> = p.months_in.iter().filter(|m| m.month.as_str() < &today[..7]).collect();
+        let done: Vec<&anser_core::portfolio::MonthIn> = p.months_in.iter().filter(|m| m.month.as_str() < &today[..7]).collect();
         let plan = Account::ALL.map(|a| match cfg.plan.get(Config::plan_key(a)) {
             Some(v) => (*v, true),
             None => (sim::median(&done.iter().rev().take(3).map(|m| m.by[a.index()]).collect::<Vec<_>>()), false),
         });
         let live = b.f64(&["crypto", "assets", "BTC", "price"]).or_else(|| b.f64(&["crypto", "price", "BTC"]));
-        let btc_vs_lump = finance_core::dca::analyze(ledger, live, finance_core::dca::Scope::Plan).map(|d| d.vs_lump_pct());
+        let btc_vs_lump = anser_core::dca::analyze(ledger, live, anser_core::dca::Scope::Plan).map(|d| d.vs_lump_pct());
         let broker_lump = p.plans.iter().fold((0., 0.), |(v, l), h| (v + h.value_hkd() + h.dca.sold * h.fx_now, l + h.lump_hkd()));
         let classes: Vec<Classification> = p.holdings.iter().map(|h| h.classification()).collect();
         let broker_cash = b.f64(&["ibkr", "snapshot", "cash_base"]).unwrap_or(0.);
@@ -377,7 +377,7 @@ impl Model {
     }
 
     /// What a holding of `p.holdings` is.
-    pub fn class_of(&self, h: &finance_core::portfolio::Holding) -> Classification {
+    pub fn class_of(&self, h: &anser_core::portfolio::Holding) -> Classification {
         self.p.holdings.iter().position(|x| std::ptr::eq(x, h))
             .and_then(|i| self.classes.get(i).copied())
             .unwrap_or_else(|| h.classification())
@@ -469,7 +469,7 @@ fn months_from_now(m: usize, today: &str) -> String {
     if m == 0 {
         return "now".into();
     }
-    let when = fmt::month_label(&sim::ym(finance_core::dca::month_index(today) + m as i64));
+    let when = fmt::month_label(&sim::ym(anser_core::dca::month_index(today) + m as i64));
     let span = if m == 1 { "1 month".to_string() } else if m < 24 { format!("{m} months") } else { format!("{:.1} years", m as f64 / 12.) };
     format!("in {span} ({when})")
 }
@@ -579,14 +579,14 @@ fn tab_switch(tab: Tab, on_tab: OnTab, cx: &App) -> impl IntoElement {
     h_flex().id("inv-tabs").w_full().overflow_x_scroll().restrict_scroll_to_axis().child(bar)
 }
 
-/// `FINANCE_DESKTOP_INV_SECTIONS=costs,dips` shows only those sections of
+/// `ANSER_DESKTOP_INV_SECTIONS=costs,dips` shows only those sections of
 /// the current tab (dev and screenshots: a tab can be taller than a
 /// window). Keys: hero, accounts, milestones, deep (Overview); holdings,
 /// movers, attribution (Holdings); contributions, streaks, growth
 /// (Contributions); income, costs; crossover, dips, cash, time (Just Keep
 /// Buying); mix, allocation (Allocation).
 fn shown(key: &str) -> bool {
-    match std::env::var("FINANCE_DESKTOP_INV_SECTIONS") {
+    match std::env::var("ANSER_DESKTOP_INV_SECTIONS") {
         Ok(v) if !v.trim().is_empty() => v.split(',').any(|k| k.trim().eq_ignore_ascii_case(key)),
         _ => true,
     }
@@ -703,7 +703,7 @@ fn hero(b: &Bundle, m: &Model, pct: bool, on_toggle: OnToggle, cx: &App) -> Div 
             .child(cell(p.month, i == 0)).child(cell(p.ytd, i == 0)).child(cell(p.since, i == 0))));
     let ytd_gap = m.p.twr.ytd.zip(m.p.spx.ytd).map(|(a, s)| a - s);
     let sym = fmt::sym();
-    let bench_name = finance_core::base::get().benchmark_label();
+    let bench_name = anser_core::base::get().benchmark_label();
     let line = format!(
         "{sym} {} is invested, {sym} {} above the {sym} {} put in. Money-weighted, that is {} a year against {} for the {bench_name} on the same dates{}.",
         fmt::compact(value), fmt::compact(gain), fmt::compact(invested),
@@ -758,11 +758,11 @@ fn allocation(b: &Bundle, cx: &App) -> Option<Div> {
     if positions.is_empty() {
         return None;
     }
-    let e = finance_core::exposure::exposure(&positions);
+    let e = anser_core::exposure::exposure(&positions);
     let share = |label: &str, s: &[(String, f64, f64)]| s.iter().find(|r| r.0 == label).map(|r| r.2).unwrap_or(0.);
-    let fund = positions.iter().filter(|p| p.kind == finance_core::exposure::Kind::Fund).map(|p| p.value_hkd).sum::<f64>();
+    let fund = positions.iter().filter(|p| p.kind == anser_core::exposure::Kind::Fund).map(|p| p.value_hkd).sum::<f64>();
     let base = fmt::base_ccy();
-    let name = finance_core::base::get().fund_name();
+    let name = anser_core::base::get().fund_name();
     let line = format!(
         "Across everything invested, about {:.0}% sits in US companies once the funds are looked through, {:.0}% is quoted in {base}{}.",
         share("United States", &e.by_region), share(&base, &e.by_currency),

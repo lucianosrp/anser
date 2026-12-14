@@ -1,6 +1,6 @@
 //! Build the travel map's offline geo assets (desktop/core/assets/geo/).
 //!
-//!     cargo run -p finance-core --example geo_assets -- NE_110M_COUNTRIES.geojson CITIES15000.txt
+//!     cargo run -p anser-core --example geo_assets -- NE_110M_COUNTRIES.geojson CITIES15000.txt
 //!
 //! Inputs (download once; nothing is fetched at runtime):
 //!   * Natural Earth 1:110m Admin 0 countries (public domain)

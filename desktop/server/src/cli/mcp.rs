@@ -12,14 +12,14 @@
 
 use anyhow::{bail, Result};
 
-use finance_engine::{db, profile, secrets};
+use anser_engine::{db, profile, secrets};
 use crate::auth;
 use crate::mcp::ServerSource;
 
 pub fn run(args: &[String]) -> Result<()> {
     super::args::no_args("mcp", args);
     let conn = db::open()?;
-    finance_engine::mcp::run_stdio(&ServerSource::stdio(&conn))?;
+    anser_engine::mcp::run_stdio(&ServerSource::stdio(&conn))?;
     Ok(())
 }
 
@@ -59,7 +59,7 @@ pub fn key(args: &[String]) -> Result<()> {
             println!("MCP key {} \"{}\" for user {uid}. It is shown once; keep it like a password:", key.id, key.name);
             println!("{token}");
             if !profile::mcp_enabled(&db::open()?) {
-                println!("MCP is still off for this user: run {} mcp-enable{}", super::prog(), if uid == finance_engine::tenant::OWNER_UID { String::new() } else { format!(" --user {uid}") });
+                println!("MCP is still off for this user: run {} mcp-enable{}", super::prog(), if uid == anser_engine::tenant::OWNER_UID { String::new() } else { format!(" --user {uid}") });
             }
             Ok(())
         }

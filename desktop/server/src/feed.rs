@@ -1,5 +1,5 @@
 //! The live MarketFeed: the views' network seam (engine views/feed.rs) on
-//! top of the engine fetchers. Under FINANCE_OFFLINE=1 the views never see
+//! top of the engine fetchers. Under ANSER_OFFLINE=1 the views never see
 //! it (views::Ctx::new swaps in feed::Offline), and the fetchers refuse the
 //! network on their own anyway.
 //!
@@ -22,8 +22,8 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Result};
 use chrono::NaiveDate;
 
-use finance_engine::fetch;
-use finance_engine::views::feed::{Bar, MarketFeed};
+use anser_engine::fetch;
+use anser_engine::views::feed::{Bar, MarketFeed};
 
 /// The live valuation's wait on its parallel fetches, and
 /// live_or_cached_prices' timeout.

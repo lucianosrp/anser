@@ -3,7 +3,7 @@
 //! how fresh the prices are, where the coins sit, and the latest real moves.
 
 use chrono::{Duration, Local};
-use finance_core::{Bundle, Kind, Ledger};
+use anser_core::{Bundle, Kind, Ledger};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::LineChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -97,13 +97,13 @@ pub enum Tab {
 #[derive(Clone, Copy, Debug)]
 pub enum Event {
     Tab(Tab),
-    Scope(finance_core::dca::Scope),
+    Scope(anser_core::dca::Scope),
 }
 
 pub type OnEvent = std::rc::Rc<dyn Fn(Event, &mut Window, &mut App)>;
 
 /// The page: holdings and returns (Overview), or how the BTC DCA is doing.
-pub fn render(b: &Bundle, ledger: &Ledger, tab: Tab, scope: finance_core::dca::Scope, on_event: OnEvent, cx: &App) -> ui::Sections {
+pub fn render(b: &Bundle, ledger: &Ledger, tab: Tab, scope: anser_core::dca::Scope, on_event: OnEvent, cx: &App) -> ui::Sections {
     let t = cx.theme();
     let seg = |label: &'static str, this: Tab| {
         let on = tab == this;
@@ -291,7 +291,7 @@ fn overview(b: &Bundle, ledger: &Ledger, cx: &App) -> impl IntoElement {
     // ---- recent moves: one pass over the newest entries ---------------------
     let cutoff = (Local::now().date_naive() - Duration::days(30)).format("%Y-%m-%d").to_string();
     let (mut buys_30, mut spent_30) = (0usize, 0.);
-    let mut recent: Vec<(&finance_core::Entry, &str)> = Vec::with_capacity(RECENT);
+    let mut recent: Vec<(&anser_core::Entry, &str)> = Vec::with_capacity(RECENT);
     for e in ledger.entries.iter().filter(|e| e.kind == Kind::Crypto) {
         let in_window = e.date >= cutoff;
         if recent.len() >= RECENT && !in_window {

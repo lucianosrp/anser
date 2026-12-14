@@ -11,11 +11,11 @@
 // /api/ (the data), /login and every non-GET request always go to the
 // network and are never stored.
 const BUILD = '__BUILD__';
-const CACHE = `finance-shell-${BUILD}`;
+const CACHE = `anser-shell-${BUILD}`;
 const SHELL = [
   '/app/',
-  '/app/finance_web.js',
-  '/app/finance_web_bg.wasm',
+  '/app/anser_web.js',
+  '/app/anser_web_bg.wasm',
   '/app/manifest.webmanifest',
   '/app/icon.svg',
   '/app/icon-192.png',
@@ -33,7 +33,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     for (const name of await caches.keys()) {
-      if (name.startsWith('finance-shell-') && name !== CACHE) await caches.delete(name);
+      // finance-shell-*: the caches from before the rename
+      if ((name.startsWith('anser-shell-') || name.startsWith('finance-shell-')) && name !== CACHE) await caches.delete(name);
     }
     await self.clients.claim();
   })());

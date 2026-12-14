@@ -1,4 +1,4 @@
-//! MCP on the server: the tools are the engine's (finance_engine::mcp);
+//! MCP on the server: the tools are the engine's (anser_engine::mcp);
 //! here are the live [`Source`] they read, the Streamable HTTP endpoint and
 //! the key management behind Settings.
 //!
@@ -29,10 +29,10 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use finance_core::Ledger;
-use finance_engine::mcp::{self, Source};
-use finance_engine::views::{api, cache, Ctx, MarketFeed};
-use finance_engine::{config, db, profile, secrets};
+use anser_core::Ledger;
+use anser_engine::mcp::{self, Source};
+use anser_engine::views::{api, cache, Ctx, MarketFeed};
+use anser_engine::{config, db, profile, secrets};
 
 use crate::feed::{FEED, REQUEST_FEED};
 use crate::gate::Who;

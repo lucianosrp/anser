@@ -7,7 +7,7 @@
 //! keeps only the code's own characters; the caller signs in once
 //! [`complete`] says all eight are there, however they got in.
 
-use finance_core::signin;
+use anser_core::signin;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
@@ -84,9 +84,9 @@ pub fn paste(state: &Entity<InputState>, window: &mut Window, cx: &mut App) -> T
     let state = state.clone();
     window.spawn(cx, async move |cx| {
         let read = read.await;
-        // FINANCE_DESKTOP_DEBUG_CLIPBOARD=1: what the read returned (its shape,
+        // ANSER_DESKTOP_DEBUG_CLIPBOARD=1: what the read returned (its shape,
         // never the code itself), for "the clipboard holds no code" reports
-        if std::env::var_os("FINANCE_DESKTOP_DEBUG_CLIPBOARD").is_some() {
+        if std::env::var_os("ANSER_DESKTOP_DEBUG_CLIPBOARD").is_some() {
             let shape = |t: &str| t.chars().map(|c| if c.is_ascii_alphanumeric() { 'x' } else { c }).collect::<String>();
             match &read {
                 Ok(Some(i)) => eprintln!("[clipboard] item: {} entries, text: {:?}", i.entries().len(), i.text().map(|t| shape(&t))),

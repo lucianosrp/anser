@@ -1,10 +1,10 @@
 //! Data-free checks of the numeric and text semantics the views lean on
 //! (the golden tests cover the views themselves, but need personal data).
 
-use finance_engine::views::analytics::{display_merchant, normalize_merchant};
-use finance_engine::views::investments::irr_annual_pct;
-use finance_engine::views::receivables::counterparty_key;
-use finance_engine::views::{title_case, round_n};
+use anser_engine::views::analytics::{display_merchant, normalize_merchant};
+use anser_engine::views::investments::irr_annual_pct;
+use anser_engine::views::receivables::counterparty_key;
+use anser_engine::views::{title_case, round_n};
 
 #[test]
 fn round_n_rounds_the_exact_value() {

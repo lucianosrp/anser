@@ -1,4 +1,4 @@
-//! Travel: the trips finance_core::travel discovers from where the money was
+//! Travel: the trips anser_core::travel discovers from where the money was
 //! spent, newest first. A map on top shows every trip from home, or the
 //! open trip's route. Each card shows when, where, how long and what it
 //! cost (on the ground + booked ahead); a click expands its route, its
@@ -7,8 +7,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use finance_core::travel::{self, Atlas, Mode, Route, Trip};
-use finance_core::{Ledger, drill};
+use anser_core::travel::{self, Atlas, Mode, Route, Trip};
+use anser_core::{Ledger, drill};
 use gpui_kit::component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, chart::BarChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

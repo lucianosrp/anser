@@ -7,7 +7,7 @@
 //!   out and Sign out for good go through the avatar menu's flow
 //!   (accounts_menu.rs).
 //! * Admin: a new pairing code for another device, an invite for another
-//!   person (one account, 24 hours), locking reads (FINANCE_AUTH=all) once
+//!   person (one account, 24 hours), locking reads (ANSER_AUTH=all) once
 //!   every device is paired, importing .env keys into the encrypted store.
 //! * You: the avatar (pages::avatar_edit) and the profile (name, base
 //!   currency, home).
@@ -15,7 +15,7 @@
 //! * Investments: [`super::invest_setup::InvestSetup`].
 //! * Set up again: the onboarding wizard.
 
-use finance_core::client::{Request, WhoAmI};
+use anser_core::client::{Request, WhoAmI};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -60,7 +60,7 @@ pub struct Account {
     device_name: Entity<InputState>,
     pairing: bool,
     /// one request per code (core's CodeSubmit), and what the slots held before the last change
-    submit: finance_core::signin::CodeSubmit,
+    submit: anser_core::signin::CodeSubmit,
     slots: String,
     pair_note: Option<(bool, String)>,
     new_code: Option<(String, i64)>,
@@ -111,13 +111,13 @@ fn row(label: &str, value: impl IntoElement, cx: &App) -> Div {
 impl Account {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         // the device's locale, as the placeholders of currency and country (as in onboarding)
-        let locale = finance_core::locale::detect();
+        let locale = anser_core::locale::detect();
         let input = |ph: &str, v: String, window: &mut Window, cx: &mut Context<Self>| {
             let ph = ph.to_string();
             cx.new(|cx| InputState::new(window, cx).placeholder(ph).default_value(v))
         };
         #[cfg(not(target_family = "wasm"))]
-        let dn = finance_core::auth::default_device_name();
+        let dn = anser_core::auth::default_device_name();
         #[cfg(target_family = "wasm")]
         let dn = String::new();
         let sources = cx.new(|cx| SourcesView::new(None, cx));
@@ -142,7 +142,7 @@ impl Account {
             code: input("ABCD-EFGH", String::new(), window, cx),
             device_name: input("This device's name", dn, window, cx),
             pairing: false,
-            submit: finance_core::signin::CodeSubmit::default(),
+            submit: anser_core::signin::CodeSubmit::default(),
             slots: String::new(),
             pair_note: None,
             new_code: None,
@@ -202,17 +202,17 @@ impl Account {
 
     /// The answer to whoami: kept, and on the desktop the account's name on
     /// its profile (the avatar menu lists it).
-    fn set_who(&mut self, r: finance_core::client::Reply) {
+    fn set_who(&mut self, r: anser_core::client::Reply) {
         let w: Result<WhoAmI, String> = json_of(r).map(|v| serde_json::from_value(v).unwrap_or_default());
         #[cfg(not(target_family = "wasm"))]
         if let Ok(WhoAmI { user: Some(u), .. }) = &w {
-            let _ = finance_core::profiles::set_identity(&u.name, Some(u.id));
+            let _ = anser_core::profiles::set_identity(&u.name, Some(u.id));
         }
         self.who = Some(w);
     }
 
     /// What the user has (a new load): Supported sources' ticks.
-    pub fn set_capabilities(&mut self, caps: finance_core::capabilities::Capabilities, cx: &mut Context<Self>) {
+    pub fn set_capabilities(&mut self, caps: anser_core::capabilities::Capabilities, cx: &mut Context<Self>) {
         self.supported.update(cx, |v, cx| v.set_capabilities(caps, cx));
     }
 
@@ -230,7 +230,7 @@ impl Account {
                 this.refresh_users(cx);
             }
         });
-        if finance_core::signin::needed() {
+        if anser_core::signin::needed() {
             return;
         }
         self.refresh_mine(cx);
@@ -281,7 +281,7 @@ impl Account {
     /// refused (they ask again knowingly); not while a request is out.
     fn pair_asked(&mut self, cx: &mut Context<Self>) {
         let code = self.code.read(cx).value().trim().to_string();
-        if let Some(why) = finance_core::signin::code_problem(&code) {
+        if let Some(why) = anser_core::signin::code_problem(&code) {
             self.pair_note = Some((false, why.into()));
             cx.notify();
         } else if self.submit.asked(&code, false) {
@@ -291,7 +291,7 @@ impl Account {
 
     fn pair(&mut self, cx: &mut Context<Self>) {
         let code = self.code.read(cx).value().trim().to_string();
-        if let Some(why) = finance_core::signin::code_problem(&code) {
+        if let Some(why) = anser_core::signin::code_problem(&code) {
             self.pair_note = Some((false, why.into()));
             cx.notify();
             return;
@@ -301,18 +301,18 @@ impl Account {
         #[cfg(target_family = "wasm")]
         {
             // the browser: a session cookie, then the data, in the page
-            let body = json!({"code": code, "resume_key": finance_core::signin::resume_key()});
+            let body = json!({"code": code, "resume_key": anser_core::signin::resume_key()});
             call(Request::new("POST", "/api/login").json(&body), cx, |this, r, cx| {
                 this.pairing = false;
                 this.submit.answered();
                 match r {
                     Ok(resp) if resp.ok() => {
                         this.pair_note = Some((true, "Signed in.".into()));
-                        finance_core::signin::signed_in();
+                        anser_core::signin::signed_in();
                         cx.emit(AccountEvent::SignedIn);
                         this.refresh_cx(cx);
                     }
-                    Ok(resp) => this.pair_note = Some((false, finance_core::signin::refusal(resp.status, &resp.json()))),
+                    Ok(resp) => this.pair_note = Some((false, anser_core::signin::refusal(resp.status, &resp.json()))),
                     Err(e) => this.pair_note = Some((false, e)),
                 }
             });
@@ -320,8 +320,8 @@ impl Account {
         #[cfg(not(target_family = "wasm"))]
         {
             let name = self.device_name.read(cx).value().trim().to_string();
-            let server = finance_core::cache::server_url();
-            let task = cx.background_spawn(async move { finance_core::auth::pair(&server, &code, &name).map_err(|e| format!("{e:#}")) });
+            let server = anser_core::cache::server_url();
+            let task = cx.background_spawn(async move { anser_core::auth::pair(&server, &code, &name).map_err(|e| format!("{e:#}")) });
             cx.spawn(async move |this, cx| {
                 let r = task.await;
                 let _ = this.update(cx, |this, cx| {
@@ -330,7 +330,7 @@ impl Account {
                     match r {
                         Ok(d) => {
                             this.pair_note = Some((true, format!("Paired as {}.", d.name)));
-                            finance_core::signin::signed_in();
+                            anser_core::signin::signed_in();
                             cx.emit(AccountEvent::SignedIn);
                             call(Request::new("GET", "/api/whoami"), cx, |this, r, _| this.set_who(r));
                             this.sources.update(cx, |s, cx| s.refresh(cx));
@@ -353,8 +353,8 @@ impl Account {
         call(Request::new("POST", "/api/logout"), cx, |this, _, _| {
             this.who = None;
             // the page reloads without a session: the sign-in screen
-            finance_core::signin::user_action();
-            let _ = finance_core::sync::pull();
+            anser_core::signin::user_action();
+            let _ = anser_core::sync::pull();
         });
     }
 
@@ -366,9 +366,9 @@ impl Account {
             Ok(_) => {
                 #[cfg(not(target_family = "wasm"))]
                 {
-                    let me = finance_core::profiles::active();
-                    if finance_core::profiles::remove(&me.id).is_err() {
-                        let _ = finance_core::auth::forget(&finance_core::cache::server_url());
+                    let me = anser_core::profiles::active();
+                    if anser_core::profiles::remove(&me.id).is_err() {
+                        let _ = anser_core::auth::forget(&anser_core::cache::server_url());
                     }
                     crate::app::accounts_menu::relaunch_with(true);
                 }
@@ -390,7 +390,7 @@ impl Account {
             #[cfg(not(target_family = "wasm"))]
             {
                 if dz.here {
-                    let _ = finance_core::profiles::wipe_local(dz.keep_backup_key);
+                    let _ = anser_core::profiles::wipe_local(dz.keep_backup_key);
                 }
                 crate::app::accounts_menu::relaunch_with(true);
             }
@@ -499,7 +499,7 @@ impl Account {
     fn lock_reads(&mut self, cx: &mut Context<Self>) {
         call(Request::new("POST", "/api/admin/auth-mode").json(&json!({"mode": "all"})), cx, |this, r, _| match json_of(r) {
             Ok(_) => {
-                this.admin_note = Some((true, "Reads now need a paired device too (FINANCE_AUTH=all).".into()));
+                this.admin_note = Some((true, "Reads now need a paired device too (ANSER_AUTH=all).".into()));
                 if let Some(Ok(w)) = this.who.as_mut() {
                     w.auth_mode = "all".into();
                 }
@@ -630,7 +630,7 @@ impl Render for Account {
         }
         #[cfg(not(target_family = "wasm"))]
         {
-            device = device.child(row("Token kept in", div().text_xs().text_color(t.muted_foreground).child(finance_core::auth::store_label()), cx));
+            device = device.child(row("Token kept in", div().text_xs().text_color(t.muted_foreground).child(anser_core::auth::store_label()), cx));
         }
         device = device.children(note_el(&self.pair_note, cx));
 
@@ -643,7 +643,7 @@ impl Render for Account {
                     .child(Button::new("acct-invite").small().outline().icon(IconName::Plus).label("Invite someone")
                         .tooltip("A one-time code, valid 24 hours, for one new account")
                         .on_click(cx.listener(|this, _, _, cx| this.invite(cx))))
-                    .when(reads_open && !from_env, |d| d.child(Button::new("acct-lock").small().outline().label("Lock reads (FINANCE_AUTH=all)")
+                    .when(reads_open && !from_env, |d| d.child(Button::new("acct-lock").small().outline().label("Lock reads (ANSER_AUTH=all)")
                         .tooltip("Every request needs a paired device. Pair the laptop and the phone first.")
                         .on_click(cx.listener(|this, _, _, cx| this.lock_reads(cx)))))
                     .child(Button::new("acct-import").small().ghost().label("Import keys from .env")
@@ -833,7 +833,7 @@ impl Render for Account {
 /// A one-time code, big, with a Copy button and what it is for.
 fn code_row(id: &'static str, code: &str, what: String, cx: &App) -> Div {
     let t = cx.theme();
-    let shown = finance_core::signin::format_code(code);
+    let shown = anser_core::signin::format_code(code);
     let copied = shown.clone();
     h_flex().gap_3().items_center().flex_wrap()
         .child(div().text_xl().font_semibold().font_family(t.mono_font_family.clone()).child(shown))
