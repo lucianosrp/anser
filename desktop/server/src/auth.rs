@@ -42,7 +42,7 @@
 //! a new install to `all`. The default is stored in server.db; the env
 //! variable overrides it, the admin action rewrites it.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -907,6 +907,36 @@ pub fn devices() -> Result<Vec<Device>> {
     )?;
     let v = st.query_map([], row_device)?.collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(v)
+}
+
+/// Homes recorded at a path that no longer exists because the whole tree
+/// moved (the checkout's ~/finance became ~/anser): pointed at the tree's
+/// place now, when that one exists. Returns (uid, old, new) per change.
+pub fn rebase_homes() -> Result<Vec<(i64, String, String)>> {
+    if !path().exists() {
+        return Ok(vec![]);
+    }
+    let conn = open()?;
+    let mut out = vec![];
+    for u in users()? {
+        let old = Path::new(u.home.trim());
+        if u.home.trim().is_empty() || old.exists() {
+            continue;
+        }
+        let now = if u.id == tenant::OWNER_UID {
+            config::root_home()
+        } else if old.ends_with(Path::new("users").join(u.id.to_string())) {
+            Tenant::default_home(u.id)
+        } else {
+            continue;
+        };
+        if now.is_dir() {
+            let new = now.to_string_lossy().into_owned();
+            conn.execute("UPDATE users SET home = ?1 WHERE id = ?2", params![new, u.id])?;
+            out.push((u.id, u.home.clone(), new));
+        }
+    }
+    Ok(out)
 }
 
 pub fn users() -> Result<Vec<User>> {

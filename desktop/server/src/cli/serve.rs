@@ -33,6 +33,14 @@ pub fn run(rest: &[String]) -> Result<()> {
     if boot.categories_migrated {
         log("[categories] anser.db gained the categories table; every existing rule is a user rule (same order)");
     }
+    match crate::auth::rebase_homes() {
+        Ok(moved) => {
+            for (uid, old, new) in moved {
+                log(&format!("[users] user {uid}'s home {old} moved to {new}"));
+            }
+        }
+        Err(e) => log(&format!("[users] couldn't check the users' homes: {e:#}")),
+    }
     for uid in &boot.homes_made {
         log(&format!("[users] user {uid} got a data tree (users/{uid}/)"));
     }
