@@ -118,7 +118,13 @@ impl Tenant {
         if uid == OWNER_UID {
             return Some(Tenant::owner());
         }
-        let h = PathBuf::from(home);
+        let mut h = PathBuf::from(home);
+        // a home recorded before its tree moved (the checkout's ~/finance
+        // became ~/anser): the user's tree where it is now. `serve` rewrites
+        // the record (auth::rebase_homes); this covers the commands before it.
+        if !h.exists() && h.ends_with(Path::new("users").join(uid.to_string())) {
+            h = Self::default_home(uid);
+        }
         if canon(&h) != canon(&Self::default_home(uid)) || canon(&h) == canon(&config::root_home()) {
             return None;
         }

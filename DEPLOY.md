@@ -405,7 +405,7 @@ The code keeps them in one place, `desktop/core/src/legacy.rs`.
 | Before | Now | How it moves |
 |---|---|---|
 | `FINANCE_*` variables (units, `.env`, shell profiles) | `ANSER_*` | read as the new name when the new one isn't set |
-| `~/finance` on the server (this checkout) | `~/anser` | `scripts/deploy.sh` moves it once: stops the service, moves the folder, installs the units for it, restarts |
+| `~/finance` on the server (this checkout) | `~/anser` | `scripts/deploy.sh` moves it once: stops the service, moves the folder, installs the units for it, restarts. Each user's home recorded in `server.db` follows it: `serve` rewrites a home that no longer exists to where that user's tree is now |
 | `~/.local/share/finance` (a bare install's home) | `~/.local/share/anser-server` | `serve` moves it on start |
 | `data/finance.db` (owner and every user) | `data/anser.db` | `serve` renames it on start (with `-wal`, `-shm`); other commands read it where it is until then |
 | `finance-*.db` backups, `finance-*.finance` archives | `anser-*.db`, `anser-*.anser` | stay where they are; listed, pruned and imported with the new ones, by their date |
