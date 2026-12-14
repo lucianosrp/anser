@@ -99,6 +99,43 @@ fn pull_avatar(agent: &ureq::Agent, server: &str) {
     }
 }
 
+/// The addresses to try for what someone typed as their server: a bare
+/// host is tried over https first, then http (a bare loopback one, this
+/// computer's own plain-http server, the other way round); an `http://` one falls back to
+/// `https://` (a server behind TLS answers plain http with a bare 400 that a
+/// client can wait on until it times out).
+pub fn server_candidates(typed: &str) -> Vec<String> {
+    let t = typed.trim().trim_end_matches('/');
+    if t.is_empty() {
+        return vec![];
+    }
+    if let Some(rest) = t.strip_prefix("http://") {
+        vec![t.to_string(), format!("https://{rest}")]
+    } else if t.starts_with("https://") {
+        vec![t.to_string()]
+    } else if crate::local_server::is_loopback(&format!("http://{t}")) {
+        vec![format!("http://{t}"), format!("https://{t}")]
+    } else {
+        vec![format!("https://{t}"), format!("http://{t}")]
+    }
+}
+
+/// The first of [`server_candidates`] that answers `/healthz`, or the first
+/// candidate's error (what was typed is what the person expects to hear about).
+/// Blocking: call it off the UI thread.
+pub fn find_server(typed: &str) -> Result<String> {
+    let mut first: Option<anyhow::Error> = None;
+    for url in server_candidates(typed) {
+        match healthz(&url) {
+            Ok(_) => return Ok(url),
+            Err(e) => {
+                first.get_or_insert(e);
+            }
+        }
+    }
+    Err(first.unwrap_or_else(|| anyhow::anyhow!("no address")))
+}
+
 /// `GET {server}/healthz` with a short timeout; the round trip on "ok".
 /// Blocking: call it off the UI thread.
 pub fn healthz(server: &str) -> Result<Duration> {
@@ -113,4 +150,18 @@ pub fn healthz(server: &str) -> Result<Duration> {
         bail!("unexpected reply from {url}");
     }
     Ok(started.elapsed())
+}
+
+#[cfg(test)]
+mod server_address_tests {
+    use super::server_candidates;
+
+    #[test]
+    fn candidates() {
+        assert_eq!(server_candidates(" host.ts.net:8787/ "), ["https://host.ts.net:8787", "http://host.ts.net:8787"]);
+        assert_eq!(server_candidates("http://h:1"), ["http://h:1", "https://h:1"]);
+        assert_eq!(server_candidates("https://h:1"), ["https://h:1"]);
+        assert_eq!(server_candidates("127.0.0.1:8787"), ["http://127.0.0.1:8787", "https://127.0.0.1:8787"]);
+        assert!(server_candidates("  ").is_empty());
+    }
 }

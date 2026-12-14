@@ -400,25 +400,41 @@ impl Wiz {
         s.get_untracked().trim().to_string()
     }
 
-    /// Save the profile (with the step) on the server.
+    /// Save the profile (with the step) on the server. A PUT replaces every
+    /// field, so it starts from the server's own profile, read just before,
+    /// and lays only what the wizard has (non-empty) over it: a card shown
+    /// before the profile arrived must never blank a set-up account. No read,
+    /// no write.
     fn save_profile(self, step: Step) {
         // nothing to save to before the server answered and knows this device
         if signin::needed() || !self.w.with_untracked(|w| w.connected && w.paired) {
             return;
         }
-        let mut p = self.acct.profile_map();
         let pr = self.w.with_untracked(|w| w.profile.clone());
-        if !pr.base_currency.is_empty() {
-            p.insert("base_currency".into(), json!(pr.base_currency.to_uppercase()));
-        }
-        p.entry("base_currency").or_insert(json!(finance_core::locale::detect().0));
-        for (k, v) in [("name", &pr.name), ("home_country", &pr.home_country), ("home_city", &pr.home_city)] {
-            if !v.is_empty() {
-                p.insert(k.into(), json!(v));
-            }
-        }
-        p.insert("onboarding_step".into(), json!(step.key()));
         ui::task(async move {
+            let mut p = match json_of(client::send(Request::new("GET", "/api/profile")).await) {
+                Ok(Value::Object(m)) => m,
+                // a new server has no profile yet (null): start from nothing
+                Ok(Value::Null) => serde_json::Map::new(),
+                Ok(_) | Err(_) => return,
+            };
+            if !pr.base_currency.is_empty() {
+                p.insert("base_currency".into(), json!(pr.base_currency.to_uppercase()));
+            }
+            if p.get("base_currency").and_then(Value::as_str).is_none_or(str::is_empty) {
+                p.insert("base_currency".into(), json!(finance_core::locale::detect().0));
+            }
+            for (k, v) in [("name", &pr.name), ("home_country", &pr.home_country), ("home_city", &pr.home_city)] {
+                if !v.is_empty() {
+                    p.insert(k.into(), json!(v));
+                }
+            }
+            // a finished setup stays finished: running it again only moves the step
+            // forward to Done
+            let was_done = p.get("onboarding_step").and_then(Value::as_str) == Some(Step::Done.key());
+            if !was_done || step == Step::Done {
+                p.insert("onboarding_step".into(), json!(step.key()));
+            }
             match json_of(client::send(Request::new("PUT", "/api/profile").json(&Value::Object(p))).await) {
                 Ok(v) => self.acct.take_profile(v["profile"].clone(), false),
                 Err(e) => self.note.set(Some((false, format!("Couldn't save the profile: {e}")))),
@@ -546,7 +562,8 @@ impl Wiz {
     /// Desktop "where": does the server answer, and does it know this
     /// machine? Answered: on to the next card.
     fn connect(self) {
-        let url = Self::val(self.url).trim_end_matches('/').to_string();
+        // a bare address gets its likeliest scheme (find_server tries the other too)
+        let url = finance_core::sync::server_candidates(&Self::val(self.url)).into_iter().next().unwrap_or_default();
         if url.is_empty() {
             self.note.set(Some((false, "Enter the server's address.".into())));
             return;
@@ -560,15 +577,18 @@ impl Wiz {
                 if local {
                     finance_core::local_server::ensure(&url, &finance_core::cache::dir().join("anser-server.log"))?;
                 }
-                finance_core::sync::healthz(&url).map_err(|e| format!("{url} doesn't answer: {e:#}"))?;
+                // a bare host, or http:// to a server that only speaks https: the one that answers
+                let url = finance_core::sync::find_server(&url).map_err(|e| format!("{url} doesn't answer: {e:#}"))?;
                 finance_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
-                finance_core::auth::whoami(&url).map_err(|e| format!("{e:#}"))
+                finance_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
             })
             .await
             .unwrap_or_else(|e| Err(format!("{e:?}")));
             self.busy.set(false);
             match r {
-                Ok(who) => {
+                Ok((who, url)) => {
+                    // show the address it settled on (https:// added, say)
+                    self.url.set(url);
                     let known = who.known() && !who.no_data_yet();
                     self.w.update(|w| w.server_answered(known));
                     self.who.set(Some(who));

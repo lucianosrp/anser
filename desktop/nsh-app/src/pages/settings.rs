@@ -114,9 +114,24 @@ impl Set {
         let url = self.server.get_untracked().trim().to_string();
         self.conn.set(Conn::Running);
         ui::task(async move {
-            let r = blocking(move || finance_core::sync::healthz(&url).map(|d| (url, d)).map_err(|e| format!("{e:#}"))).await;
+            // a bare host, or http:// to an https-only server: the address that answers
+            let r = blocking(move || {
+                let found = || -> anyhow::Result<_> {
+                    let url = finance_core::sync::find_server(&url)?;
+                    Ok((url.clone(), finance_core::sync::healthz(&url)?))
+                };
+                found().map_err(|e| format!("{e:#}"))
+            }).await;
             self.conn.set(match r {
-                Ok(Ok((url, d))) => Conn::Ok(format!("{url} answered in {} ms", d.as_millis())),
+                Ok(Ok((url, d))) => {
+                    let typed = self.server.get_untracked().trim().trim_end_matches('/').to_string();
+                    if url != typed {
+                        self.server.set(url.clone());
+                        Conn::Ok(format!("{url} answered in {} ms (not {typed}: Save to keep it)", d.as_millis()))
+                    } else {
+                        Conn::Ok(format!("{url} answered in {} ms", d.as_millis()))
+                    }
+                }
                 Ok(Err(e)) => Conn::Failed(e),
                 Err(e) => Conn::Failed(format!("{e:?}")),
             });
