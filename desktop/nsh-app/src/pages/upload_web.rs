@@ -19,8 +19,8 @@ const SAVED_SHOWN: Duration = Duration::from_millis(1500);
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use finance_core::capabilities::Capabilities;
-use finance_core::client;
+use anser_core::capabilities::Capabilities;
+use anser_core::client;
 use nsh_base::theme;
 use std::time::Duration;
 
@@ -194,7 +194,7 @@ impl Up {
     /// *Add* in the paste box: the confirmations, wrapped as an SMS backup
     /// file and sent through /upload like a chosen one.
     fn add_pasted(self, hooks: Hooks) {
-        let msgs = finance_core::paste::confirmations_in(&self.paste.get_untracked());
+        let msgs = anser_core::paste::confirmations_in(&self.paste.get_untracked());
         if msgs.is_empty() {
             self.paste_note.set(Some(Err("No HSBC FlexInvest confirmation found in that text.".into())));
             return;
@@ -207,8 +207,8 @@ impl Up {
             self.paste_note.set(Some(Err("Demo: nothing is sent.".into())));
             return;
         }
-        let name = finance_core::paste::file_name();
-        let fut = client::send(finance_core::paste::upload_request(&name, &finance_core::paste::sms_xml(&msgs, date)));
+        let name = anser_core::paste::file_name();
+        let fut = client::send(anser_core::paste::upload_request(&name, &anser_core::paste::sms_xml(&msgs, date)));
         self.busy.set(true);
         self.paste_note.set(None);
         ui::task(async move {

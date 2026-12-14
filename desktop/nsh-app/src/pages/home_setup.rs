@@ -2,7 +2,7 @@
 //! or none, the currency, the lease's dates and landlord text (rent), the
 //! loan, its payments, the home's value, overpayments and rate changes
 //! (mortgage), and the one-off costs (a deposit, an agency fee, stamp duty,
-//! a legal fee). Spending's Home tab reads it (`finance_core::home`).
+//! a legal fee). Spending's Home tab reads it (`anser_core::home`).
 //!
 //! The landlord's (or lender's) text is not a second matcher: on save it
 //! becomes a rule (text -> Rent or Mortgage) through the categories API,
@@ -23,10 +23,10 @@
 
 use std::rc::Rc;
 
-use finance_core::categories::{self as cats, RuleDraft};
-use finance_core::home::{self, HomeSetup, OneOff, Suggestion, ONEOFF_KINDS};
-use finance_core::mortgage::{self, Third};
-use finance_core::user_settings;
+use anser_core::categories::{self as cats, RuleDraft};
+use anser_core::home::{self, HomeSetup, OneOff, Suggestion, ONEOFF_KINDS};
+use anser_core::mortgage::{self, Third};
+use anser_core::user_settings;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
@@ -517,7 +517,7 @@ fn cell(label: &str, w: f32, h: Home, which: List, i: usize, col: u8, ph: &str) 
 
 pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
     h.fill();
-    let sug = Rc::new(finance_core::home::suggest(&store.ledger, &crate::store::today().format("%Y-%m-%d").to_string()));
+    let sug = Rc::new(anser_core::home::suggest(&store.ledger, &crate::store::today().format("%Y-%m-%d").to_string()));
     let store = store.clone();
     let body = dynamic(move || {
         let (mode, _, busy, note) = (h.mode.get(), h.shape.get(), h.busy.get(), h.note.get());

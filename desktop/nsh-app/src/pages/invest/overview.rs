@@ -5,8 +5,8 @@
 
 use std::rc::Rc;
 
-use finance_core::portfolio::{Account, Periods};
-use finance_core::{Bundle, Kind, Ledger};
+use anser_core::portfolio::{Account, Periods};
+use anser_core::{Bundle, Kind, Ledger};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -67,7 +67,7 @@ fn hero(b: &Bundle, m: &Model, inv: Inv) -> View {
     let irr = b.f64(&["investments", "totals", "irr_pct"]);
     let spx_irr = b.f64(&["investments", "spx", "irr_pct"]);
     let spx_value = b.f64(&["investments", "spx", "value"]);
-    let bench_name = finance_core::base::get().benchmark_label();
+    let bench_name = anser_core::base::get().benchmark_label();
 
     // the last two years, by month
     let rows = b.arr(&["investments", "rows"]);
@@ -92,12 +92,12 @@ fn hero(b: &Bundle, m: &Model, inv: Inv) -> View {
             "The portfolio against the benchmark with the same deposits", move |i| {
                 let f = |v: f64| if !v.is_finite() { "—".to_string() } else if on { pct(v) } else { fmt::money(v) };
                 format!("{} · portfolio {}{}", names.get(i).cloned().unwrap_or_default(), f(you[i]),
-                    if has_spx { format!(" · {} {}", finance_core::base::get().benchmark_label(), f(spx[i])) } else { String::new() })
+                    if has_spx { format!(" · {} {}", anser_core::base::get().benchmark_label(), f(spx[i])) } else { String::new() })
             });
         view().gap(px(6.0))
             .child(view().flex_row().flex_wrap().items_center().gap(px(12.0))
                 .child(ui::legend(theme().primary, "Portfolio"))
-                .when(has_spx, |d| d.child(ui::legend(theme().muted_foreground, &format!("{}, same deposits", finance_core::base::get().benchmark_label()))))
+                .when(has_spx, |d| d.child(ui::legend(theme().muted_foreground, &format!("{}, same deposits", anser_core::base::get().benchmark_label()))))
                 .child(view().flex_1())
                 .when(on, |d| d.child(ui::caption("time-weighted, deposits removed")))
                 .child(ui::segmented(&[(fmt::sym().as_str(), false), ("%", true)], on, move |v| inv.pct.set(v))))
@@ -230,8 +230,8 @@ const HORIZON: usize = 600;
 
 /// (target, months at the rate, months with no growth)
 pub fn next_marks(value: f64, monthly: f64, annual_pct: f64, k: usize) -> Vec<(f64, Option<usize>, Option<usize>)> {
-    let grown = finance_core::jkb::grow(value, monthly, annual_pct, HORIZON);
-    let flat = finance_core::jkb::grow(value, monthly, 0., HORIZON);
+    let grown = anser_core::jkb::grow(value, monthly, annual_pct, HORIZON);
+    let flat = anser_core::jkb::grow(value, monthly, 0., HORIZON);
     MARKS.iter().filter(|m| **m > value).take(k).map(|target| {
         (*target, grown.iter().position(|v| v >= target), flat.iter().position(|v| v >= target))
     }).collect()
@@ -375,7 +375,7 @@ fn broker(b: &Bundle, ledger: &Ledger, m: &Model) -> Vec<AnyElement> {
 /// The newest broker trades, currency conversions aside.
 fn trades(ledger: &Ledger) -> View {
     let mut fx_hidden = 0usize;
-    let mut list: Vec<&finance_core::Entry> = Vec::with_capacity(RECENT);
+    let mut list: Vec<&anser_core::Entry> = Vec::with_capacity(RECENT);
     for e in ledger.entries.iter().filter(|e| e.kind == Kind::Broker) {
         // "Buy 459.99 USD.HKD @ 7.85 HKD": a currency conversion, not a trade
         let symbol = e.description.split_whitespace().nth(2).unwrap_or("");

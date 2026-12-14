@@ -28,14 +28,14 @@ toml = "1"
 # asking; --demo builds the demo household (made-up data) with the engine.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 rusqlite = { version = "0.41", features = ["bundled"] }
-finance-core = { path = "../core", features = ["keyring"] }
-finance-engine = { path = "../engine" }
+anser-core = { path = "../core", features = ["keyring"] }
+anser-engine = { path = "../engine" }
 
 # The web build (`nsh package --target web`): no SQLite, no filesystem, no HTTP
 # client; the ledger arrives as JSON from the server that served the page, as in
 # desktop/web.
 [target.'cfg(target_family = "wasm")'.dependencies]
-finance-core = { path = "../core", default-features = false }
+anser-core = { path = "../core", default-features = false }
 chrono = { version = "0.4", default-features = false, features = ["std", "clock", "wasmbind"] }
 getrandom = { version = "0.2", features = ["js"] }
 js-sys = "0.3"

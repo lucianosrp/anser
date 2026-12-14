@@ -1,5 +1,5 @@
 //! Anser on NSH (nsh.dev): the desktop app's pages, ported from the GPUI app
-//! (desktop/app), on the same data and logic (finance-core).
+//! (desktop/app), on the same data and logic (anser-core).
 //!
 //! The shell: the sidebar (every page, grouped as in the GPUI app), the
 //! header (title, the local copy's state as a pill that syncs, privacy and
@@ -112,7 +112,7 @@ impl Ui {
         // the old Broker page: Investments with the broker picked
         let p = match p {
             Page::Broker => {
-                self.inv.show(Some(finance_core::portfolio::Account::Ibkr));
+                self.inv.show(Some(anser_core::portfolio::Account::Ibkr));
                 Page::Investments
             }
             Page::Investments if self.page.get_untracked() != Page::Investments => {
@@ -127,13 +127,13 @@ impl Ui {
     /// Pull a fresh copy from the server, then show it (Ctrl+R, the status
     /// pill, Doctor). Never in the demo, nor while the copy is locked.
     fn sync_now(self) {
-        if store::demo() || self.sync.get_untracked() == Sync::Running || finance_core::replica::locked() {
+        if store::demo() || self.sync.get_untracked() == Sync::Running || anser_core::replica::locked() {
             return;
         }
-        finance_core::signin::user_action();
+        anser_core::signin::user_action();
         self.sync.set(Sync::Running);
         ui::task(async move {
-            let r = blocking(|| finance_core::sync::pull().map_err(|e| format!("{e:#}"))).await;
+            let r = blocking(|| anser_core::sync::pull().map_err(|e| format!("{e:#}"))).await;
             match r {
                 Ok(Ok(_)) => {
                     self.sync.set(Sync::Idle);
@@ -151,7 +151,7 @@ impl Ui {
     fn sync_failed(self, e: String) {
         self.sync.set(Sync::Failed(e));
         if matches!(self.store.get_untracked(), Some(Err(Missing::NoCopy(w))) if w.is_empty()) && !store::demo() {
-            if finance_core::signin::needed() {
+            if anser_core::signin::needed() {
                 self.wiz.open_sign_in();
             } else {
                 self.wiz.open_once();
@@ -221,7 +221,7 @@ impl Ui {
     /// Visible with what the server has (every page until the copy loads).
     fn visible(self, p: Page) -> bool {
         self.store.with(|s| match s {
-            Some(Ok(s)) => p.visible_with(&finance_core::capabilities::Capabilities::of(&s.bundle)),
+            Some(Ok(s)) => p.visible_with(&anser_core::capabilities::Capabilities::of(&s.bundle)),
             _ => true,
         })
     }
@@ -293,7 +293,7 @@ pub fn App() -> impl IntoElement {
         }),
     });
     accounts_menu::adding_at_start(ui);
-    // dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
+    // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
     // so does leaving the demo with "Set up for real"
     if (onboarding::dev_aid().is_some() || std::env::var_os(accounts_menu::SETUP_ENV).is_some()) && !store::demo() {
         ui.wiz.open_fresh(true);
@@ -402,7 +402,7 @@ fn load(ui: Ui) {
         }
         // the browser turned away (401): the sign-in screen, first
         #[cfg(target_family = "wasm")]
-        if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && finance_core::signin::needed() {
+        if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && anser_core::signin::needed() {
             ui.wiz.open_sign_in();
         }
         ui.store.set(Some(s));
@@ -414,12 +414,12 @@ fn load(ui: Ui) {
 
 /// Is the server empty, so the wizard opens by itself? (`should_run`: no
 /// data, nothing configured, onboarding not finished.)
-fn wizard_due(bundle: &finance_core::Bundle) -> bool {
-    let caps = finance_core::capabilities::Capabilities::of(bundle);
+fn wizard_due(bundle: &anser_core::Bundle) -> bool {
+    let caps = anser_core::capabilities::Capabilities::of(bundle);
     let has_data = caps.sources.iter().any(|s| s.has_data);
     let configured = caps.sources.iter().any(|s| s.configured && s.kind != "bank" && s.kind != "card" && s.group != "funds" && s.kind != "crypto_wallet");
     let step = bundle.str(&["profile", "onboarding_step"]);
-    caps.known && finance_core::onboarding::should_run(has_data, configured, step)
+    caps.known && anser_core::onboarding::should_run(has_data, configured, step)
 }
 
 /// The start-up sync ran (a failed sync's reload must not start another).
@@ -463,7 +463,7 @@ fn keys(ui: Ui) {
 /// The sync pill's state: its dot's color, what it says, and its tooltip.
 pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
     match ui.sync.get() {
-            _ if store::demo() => (ui::tok("warning"), finance_core::demo::LABEL.to_owned(),
+            _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
                 "Demo data: the demo household, made up. Leave the demo for your own copy (the account menu).".to_owned()),
             Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
             Sync::Failed(e) => (ui::money_out(), "Sync failed".to_owned(), format!("{e}. Press to try again, or open Doctor.")),
@@ -484,7 +484,7 @@ pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
 
 fn header(ui: Ui, p: Page) -> View {
     let subtitle = match p {
-        Page::Investments => format!("Measured against the {}", finance_core::base::get().benchmark_label()),
+        Page::Investments => format!("Measured against the {}", anser_core::base::get().benchmark_label()),
         p => p.subtitle().to_owned(),
     };
     let pill = dynamic(move || {
@@ -587,7 +587,7 @@ fn main(ui: Ui) -> View {
                     store: s.clone(),
                     dl: ui.dl,
                     sync: ui.sync,
-                }, ui.dark.get_untracked(), s.bundle.generated_at(), finance_core::capabilities::Capabilities::of(&s.bundle)),
+                }, ui.dark.get_untracked(), s.bundle.generated_at(), anser_core::capabilities::Capabilities::of(&s.bundle)),
                 Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
                     sync: std::rc::Rc::new(move || ui.sync_now()),
                     upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
@@ -631,7 +631,7 @@ fn missing(m: &Missing, ui: Ui) -> View {
     let (title, body) = match m {
         Missing::Locked => ("The local copy is locked".to_owned(), String::new()),
         Missing::NoCopy(why) if why.is_empty() => ("No local copy yet".to_owned(),
-            format!("Sync once from {} and everything works offline afterwards.", finance_core::cache::server_url())),
+            format!("Sync once from {} and everything works offline afterwards.", anser_core::cache::server_url())),
         Missing::NoCopy(why) => ("The local copy couldn't be read".to_owned(),
             format!("Sync again to replace it (Ctrl+R), or open Doctor. ({why})")),
     };

@@ -7,8 +7,8 @@
 
 use std::rc::Rc;
 
-use finance_core::jkb as sim;
-use finance_core::portfolio::{Account, Holding};
+use anser_core::jkb as sim;
+use anser_core::portfolio::{Account, Holding};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
@@ -127,7 +127,7 @@ fn dips(m: &Model, scope: Option<Account>) -> View {
     let ahead = cases.iter().filter(|c| c.r.dca_value() >= c.r.dip_value()).count();
     let btc = cases.iter().find(|c| c.symbol == "BTC");
     // base currency first, the asset's own currency as the caption
-    let both = |v: f64, c: &finance_core::portfolio::DipCase| if c.currency == fmt::base_ccy() { fmt::money(v) } else { format!("{} ({})", fmt::money(v * c.fx), fmt::amount_in(&c.currency, v)) };
+    let both = |v: f64, c: &anser_core::portfolio::DipCase| if c.currency == fmt::base_ccy() { fmt::money(v) } else { format!("{} ({})", fmt::money(v * c.fx), fmt::amount_in(&c.currency, v)) };
     let line = if cases.is_empty() {
         "Not enough price history to run the test yet.".to_string()
     } else {

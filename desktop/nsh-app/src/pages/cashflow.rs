@@ -1,6 +1,6 @@
 //! Cash flow, as desktop/app/src/pages/cashflow.rs: a calendar of what's
 //! expected to come in and go out, this month or next. The recurring series
-//! `finance_core::recurring` detects are projected forward (pay, the card
+//! `anser_core::recurring` detects are projected forward (pay, the card
 //! bill, the loan, subscriptions); commitments the data can't show yet (a
 //! new lease) are the user's own entries, kept with the calendar settings
 //! (`store::Calendar`). Under the grid: the projected cash balance day by
@@ -10,8 +10,8 @@
 use std::rc::Rc;
 
 use chrono::{Datelike, Duration, NaiveDate};
-use finance_core::Bundle;
-use finance_core::recurring::{self, Manual, Origin, Planned};
+use anser_core::Bundle;
+use anser_core::recurring::{self, Manual, Origin, Planned};
 use nsh_base::{
     plot::{AxisLabelPlacement, AxisPlacement, Curve, Scale, TickFormat, grid, line, plot, plot_axis},
     theme,
@@ -74,8 +74,8 @@ impl Cf {
         Cf {
             cal: signal(Calendar::default()),
             // dev/screenshot aids, as in the GPUI app
-            month: signal(if std::env::var("FINANCE_DESKTOP_CASHFLOW_MONTH").is_ok_and(|v| v == "next") { 1 } else { 0 }),
-            form_open: signal(std::env::var_os("FINANCE_DESKTOP_CASHFLOW_FORM").is_some()),
+            month: signal(if std::env::var("ANSER_DESKTOP_CASHFLOW_MONTH").is_ok_and(|v| v == "next") { 1 } else { 0 }),
+            form_open: signal(std::env::var_os("ANSER_DESKTOP_CASHFLOW_FORM").is_some()),
             money_in: signal(false),
             draft: signal(Draft::default()),
             low: signal(String::new()),
@@ -168,7 +168,7 @@ impl Default for Cf {
 
 /// To the server when it keeps settings, else calendar.toml. Says where.
 fn save(cal: &Calendar) -> anyhow::Result<String> {
-    let file = store::setting_file("FINANCE_DESKTOP_CALENDAR", store::calendar_path());
+    let file = store::setting_file("ANSER_DESKTOP_CALENDAR", store::calendar_path());
     store::keep_setting("calendar", serde_json::to_value(cal)?, file, || Ok(format!("{HEADER}{}", toml::to_string(cal)?)))
 }
 

@@ -11,7 +11,7 @@
 //!   **Allocation**: see their modules.
 //!
 //! Every section opens with a one-line takeaway in plain words. Facts and
-//! what-ifs, never advice. The numbers come from finance_core, computed
+//! what-ifs, never advice. The numbers come from anser_core, computed
 //! once per load ([`Model`], in the store).
 
 mod allocation;
@@ -25,7 +25,7 @@ mod overview;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use finance_core::portfolio::{Account, Holding};
+use anser_core::portfolio::{Account, Holding};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
@@ -110,26 +110,26 @@ pub struct Inv {
     pub weights: Signal<BTreeMap<String, f64>>,
     pub contribution: Signal<Option<f64>>,
     /// BTC's buys: the current plan or every BTC buy
-    pub btc_scope: Signal<finance_core::dca::Scope>,
+    pub btc_scope: Signal<anser_core::dca::Scope>,
 }
 
 impl Inv {
     pub fn new() -> Self {
         let c = Config::load();
-        // dev and screenshot aids: FINANCE_DESKTOP_INV_TAB=holdings,
-        // FINANCE_DESKTOP_INV_SCOPE=ibkr, FINANCE_DESKTOP_INV_HOLDING=IBKR:VWRA
+        // dev and screenshot aids: ANSER_DESKTOP_INV_TAB=holdings,
+        // ANSER_DESKTOP_INV_SCOPE=ibkr, ANSER_DESKTOP_INV_HOLDING=IBKR:VWRA
         let env = |k: &str| std::env::var(k).ok();
-        let tab = env("FINANCE_DESKTOP_INV_TAB").and_then(|v| Tab::parse(&v)).unwrap_or_default();
-        let scope = env("FINANCE_DESKTOP_INV_SCOPE").and_then(|v| Account::ALL.into_iter().find(|a| a.label().eq_ignore_ascii_case(&v)));
+        let tab = env("ANSER_DESKTOP_INV_TAB").and_then(|v| Tab::parse(&v)).unwrap_or_default();
+        let scope = env("ANSER_DESKTOP_INV_SCOPE").and_then(|v| Account::ALL.into_iter().find(|a| a.label().eq_ignore_ascii_case(&v)));
         Inv {
             tab: signal(tab),
             scope: signal(scope),
-            holding: signal(env("FINANCE_DESKTOP_INV_HOLDING")),
+            holding: signal(env("ANSER_DESKTOP_INV_HOLDING")),
             pct: signal(false),
             sort: signal((Sort::Value, true)),
             return_pct: signal(c.return_pct.unwrap_or(model::DEFAULT_RETURN_PCT)),
             buffer: signal(c.buffer_months.unwrap_or(model::DEFAULT_BUFFER_MONTHS)),
-            btc_scope: signal(finance_core::dca::Scope::default()),
+            btc_scope: signal(anser_core::dca::Scope::default()),
             mix_target: signal(c.mix.clone()),
             bank_cash: signal(c.include_bank_cash.unwrap_or(false)),
             weights: signal(c.weights.clone()),
@@ -298,7 +298,7 @@ pub fn subtitle(m: &Model, h: &Holding) -> String {
     if let Some(i) = c.issuer.filter(|_| h.account != Some(Account::FlexInvest)) {
         parts.push(i.label().into());
     }
-    if c.class != finance_core::exposure::class::AssetClass::Unclassified {
+    if c.class != anser_core::exposure::class::AssetClass::Unclassified {
         parts.push(c.describe());
     }
     parts.join(" · ")
@@ -314,7 +314,7 @@ pub fn months_from_now(m: usize, today: &str) -> String {
     if m == 0 {
         return "now".into();
     }
-    let when = fmt::month_label(&finance_core::jkb::ym(finance_core::dca::month_index(today) + m as i64));
+    let when = fmt::month_label(&anser_core::jkb::ym(anser_core::dca::month_index(today) + m as i64));
     let span = if m == 1 { "1 month".to_string() } else if m < 24 { format!("{m} months") } else { format!("{:.1} years", m as f64 / 12.) };
     format!("in {span} ({when})")
 }

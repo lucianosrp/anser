@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use finance_core::categories::{self as cats, RuleDraft, Suggestion};
+use anser_core::categories::{self as cats, RuleDraft, Suggestion};
 use nsh_base::{menu, theme};
 use nsh_core::prelude::*;
 

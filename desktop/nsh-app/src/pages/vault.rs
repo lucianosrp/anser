@@ -1,7 +1,7 @@
 //! Settings › Sync & storage, "This computer's copy": encrypt the local copy
-//! (finance_core::replica).
+//! (anser_core::replica).
 //!
-//! * On seals finance.db, export.json and the personal config files
+//! * On seals anser.db, export.json and the personal config files
 //!   ([`crate::unlock::extra_files`], the same list the unlock screen's Start
 //!   over drops) with a key in the OS keyring; without a keyring it asks for
 //!   a passphrase first (typed twice, with a strength hint). Off decrypts
@@ -21,7 +21,7 @@
 
 use std::rc::Rc;
 
-use finance_core::replica;
+use anser_core::replica;
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -149,7 +149,7 @@ pub(super) fn secret(sig: Signal<String>, placeholder: &str, submit: impl Fn() +
 /// them: how strong it is, or that the two differ. Empty until typed.
 pub(super) fn passphrase_pair(p1: Signal<String>, p2: Signal<String>, submit: impl Fn() + Clone + 'static) -> View {
     let (a, b) = (p1.get(), p2.get());
-    let (level, hint) = finance_core::backups::strength(&a);
+    let (level, hint) = anser_core::backups::strength(&a);
     let differ = !b.is_empty() && a != b;
     let color = if differ { ui::money_out() } else {
         match level {
@@ -196,7 +196,7 @@ pub fn card(v: Vault, resync: Rc<dyn Fn()>) -> View {
                 .child(ui::button("Cancel", None, Btn::Ghost, move || v.asking.set(false))));
     }
     card = card.when_some(note(v.note.get()), |d, n| d.child(n))
-        .child(ui::caption_wrap("This computer's disk isn't encrypted, so this seals the local copy: finance.db, export.json, invest.toml, targets.toml and downloads.toml. \
+        .child(ui::caption_wrap("This computer's disk isn't encrypted, so this seals the local copy: anser.db, export.json, invest.toml, targets.toml and downloads.toml. \
             Not covered: theme.toml, the formats folder, and the files you upload from your own folders. The key stays in the OS keyring (or comes from your passphrase), never next to the data."));
     if on {
         let r = resync.clone();

@@ -1,14 +1,14 @@
 //! Settings › Supported sources: how to get each source's data in, from the
 //! server's catalog (the one Data sources loads: one fetch for both tabs),
-//! read by `finance_core::supported`. Banks, Investments, Crypto; one card
+//! read by `anser_core::supported`. Banks, Investments, Crypto; one card
 //! per source with its logo, format, a tick when the user already has it,
 //! and the steps behind a disclosure. An API source's Set up opens its key
 //! form on Data sources; a file source's Upload opens Upload.
 
 use std::rc::Rc;
 
-use finance_core::capabilities::Capabilities;
-use finance_core::supported::{self, Source};
+use anser_core::capabilities::Capabilities;
+use anser_core::supported::{self, Source};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 

@@ -1,5 +1,5 @@
 //! The travel map: country outlines from the bundled Natural Earth data
-//! (`finance_core::geo`), drawn on an NSH canvas in theme colors. No
+//! (`anser_core::geo`), drawn on an NSH canvas in theme colors. No
 //! tiles, no network.
 //!
 //! Miller projection, fitted to what the map shows (a trip's stops and
@@ -10,7 +10,7 @@
 //! it. The canvas draws again when its size, the theme or the hovered stop
 //! changes.
 
-use finance_core::geo::{self, LonLat};
+use anser_core::geo::{self, LonLat};
 use nsh_core::canvas::CanvasTextBaseline;
 use nsh_core::color::Hsla;
 use nsh_core::element::Painter;

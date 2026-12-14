@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
-use finance_core::Bundle;
+use anser_core::Bundle;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -207,7 +207,7 @@ pub fn render(b: &Bundle, upload: std::rc::Rc<dyn Fn()>) -> Vec<AnyElement> {
         .children(mix.iter().map(|(c, v)| ui::bar_row(c, v / top, format!("{:.1}% · {}", share(*v), fmt::compact(*v)), ui::tok("chart-1"))))
         .child(ui::caption_wrap(format!("{foreign:.0}% of cash is outside {base} and moves with FX")).pt(px(8.0)));
 
-    let owed = finance_core::capabilities::Capabilities::of(b).has("receivables").then(|| super::owed::card(b)).flatten();
+    let owed = anser_core::capabilities::Capabilities::of(b).has("receivables").then(|| super::owed::card(b)).flatten();
     out.push(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
         .child(view().flex_1().flex_grow(1.4).min_w(crate::shell::fit(460.)).gap(px(8.0))
             .child(ui::section("Accounts", &format!("balance now · native · {base} · share of cash")))

@@ -1,9 +1,9 @@
 //! One holding as a regular-buying (dollar-cost averaging) plan, for any
-//! asset `finance_core::dca` analyses: BTC on its weekly candles, a broker
+//! asset `anser_core::dca` analyses: BTC on its weekly candles, a broker
 //! holding on its daily bars. Everything in the asset's quote currency.
 //! The Investments page's holding detail draws it.
 
-use finance_core::dca::Dca;
+use anser_core::dca::Dca;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 

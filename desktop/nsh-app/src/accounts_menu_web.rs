@@ -7,8 +7,8 @@ use nsh_core::prelude::*;
 use crate::pages::account::{Restart, restart};
 use crate::Ui;
 
-pub const ADDING_ENV: &str = "FINANCE_DESKTOP_ADDING";
-pub const SETUP_ENV: &str = "FINANCE_DESKTOP_SETUP";
+pub const ADDING_ENV: &str = "ANSER_DESKTOP_ADDING";
+pub const SETUP_ENV: &str = "ANSER_DESKTOP_SETUP";
 
 /// The add-an-account sheet's state (none here).
 #[derive(Clone, Copy)]

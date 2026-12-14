@@ -3,7 +3,7 @@
 //!
 //! * **Admin**: Invite someone (a one-time code for one new account, 24
 //!   hours), Lock reads (every request needs a paired device,
-//!   FINANCE_AUTH=all; offered while reads are open and the mode isn't set
+//!   ANSER_AUTH=all; offered while reads are open and the mode isn't set
 //!   by the environment) and Import keys from .env (into the server's
 //!   encrypted store).
 //! * **Users**: the accounts and their devices, Remove for an account (not
@@ -33,7 +33,7 @@
 
 use std::rc::Rc;
 
-use finance_core::client::{self, Request};
+use anser_core::client::{self, Request};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
@@ -170,7 +170,7 @@ impl Adm {
         ui::task(async move {
             match json_of(client::send(Request::new("POST", "/api/admin/auth-mode").json(&json!({"mode": "all"}))).await) {
                 Ok(_) => {
-                    self.note.set(Some((true, "Reads now need a paired device too (FINANCE_AUTH=all).".into())));
+                    self.note.set(Some((true, "Reads now need a paired device too (ANSER_AUTH=all).".into())));
                     acct.refresh();
                 }
                 Err(e) => self.note.set(Some((false, e))),
@@ -214,7 +214,7 @@ impl Adm {
             #[cfg(not(target_family = "wasm"))]
             if dz.here {
                 let keep = dz.keep_backup_key;
-                if let Ok(Err(e)) = blocking(move || finance_core::profiles::wipe_local(keep).map_err(|e| format!("{e:#}"))).await {
+                if let Ok(Err(e)) = blocking(move || anser_core::profiles::wipe_local(keep).map_err(|e| format!("{e:#}"))).await {
                     return self.dz_note.set(Some((false, e)));
                 }
             }
@@ -236,7 +236,7 @@ fn admin_card(a: Adm, acct: Acct, sources: Rc<dyn Fn()>) -> View {
     ui::card().gap(px(8.0))
         .child(view().flex_row().flex_wrap().gap(px(8.0))
             .child(ui::button("Invite someone", Some("plus"), Btn::Outline, move || a.invite()))
-            .when(reads_open && !from_env, |d| d.child(ui::button("Lock reads (FINANCE_AUTH=all)", None, Btn::Outline, move || a.lock_reads(acct))))
+            .when(reads_open && !from_env, |d| d.child(ui::button("Lock reads (ANSER_AUTH=all)", None, Btn::Outline, move || a.lock_reads(acct))))
             .child(ui::button("Import keys from .env", None, Btn::Ghost, move || a.import_env(sources.clone()))))
         .when_some(a.invite.get(), |d, (code, exp)| {
             let until = when_of(Some(exp), "%a %H:%M").unwrap_or_default();

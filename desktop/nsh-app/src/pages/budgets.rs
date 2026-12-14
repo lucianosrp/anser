@@ -1,7 +1,7 @@
 //! Budgets, as desktop/app/src/pages/budgets.rs: a monthly budget per
 //! spending category and how the running month paces against it. Spending
 //! is the Spending page's (`drill::is_spending`, your share of shared rows),
-//! worked out by `finance_core::budget`.
+//! worked out by `anser_core::budget`.
 //!
 //! The budgets are the server's (`user_settings`, every device shares them)
 //! or, with an older server, `budgets.toml` next to theme.toml. Editing
@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use finance_core::budget::{self, Line, MonthStatus, Status};
+use anser_core::budget::{self, Line, MonthStatus, Status};
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -48,7 +48,7 @@ impl Bud {
             budgets: signal(BTreeMap::new()),
             editing: signal(false),
             drafts: signal(None),
-            selected: signal(std::env::var("FINANCE_DESKTOP_BUDGET_CAT").ok()),
+            selected: signal(std::env::var("ANSER_DESKTOP_BUDGET_CAT").ok()),
             note: signal(None),
         }
     }
@@ -121,7 +121,7 @@ fn save(monthly: &BTreeMap<String, f64>) -> anyhow::Result<String> {
     struct File<'a> {
         monthly: &'a BTreeMap<String, f64>,
     }
-    let file = crate::store::setting_file("FINANCE_DESKTOP_BUDGETS", crate::store::budgets_path());
+    let file = crate::store::setting_file("ANSER_DESKTOP_BUDGETS", crate::store::budgets_path());
     crate::store::keep_setting("budgets", serde_json::json!({ "monthly": monthly }), file, || Ok(toml::to_string(&File { monthly })?))
 }
 

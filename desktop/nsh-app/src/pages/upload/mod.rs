@@ -9,7 +9,7 @@
 //! * a drop that saved anything calls [`Hooks::saved`]: the app then syncs,
 //!   so the new rows reach every page
 //! * *Paste a message*: an HSBC FlexInvest text, wrapped as an SMS-backup
-//!   file (`finance_core::paste`) and queued like any dropped file; shown
+//!   file (`anser_core::paste`) and queued like any dropped file; shown
 //!   only to a user with an HSBC source (`Capabilities::paste_sms`)
 //!
 //! The drop zone names only the formats of the user's own sources
@@ -39,8 +39,8 @@
 //! * *Which banks are supported?* opens Settings > Supported sources
 //!   ([`Hooks::supported`])
 //!
-//! Dev aids: `FINANCE_DESKTOP_UPLOAD=path1:path2` enqueues files at start,
-//! `FINANCE_DESKTOP_UPLOAD_STEP_MS` slows each stage down for a mid-flow
+//! Dev aids: `ANSER_DESKTOP_UPLOAD=path1:path2` enqueues files at start,
+//! `ANSER_DESKTOP_UPLOAD_STEP_MS` slows each stage down for a mid-flow
 //! screenshot.
 
 pub mod mapper;
@@ -53,8 +53,8 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Once};
 use std::time::Duration;
 
-use finance_core::capabilities::Capabilities;
-use finance_core::upload::Ingested;
+use anser_core::capabilities::Capabilities;
+use anser_core::upload::Ingested;
 use nsh_base::theme;
 use nsh_core::element::{input, pick_paths, timer};
 use nsh_core::file_dialog::OpenDialog;
@@ -150,9 +150,9 @@ impl Up {
         up
     }
 
-    /// Dev aid: FINANCE_DESKTOP_UPLOAD queues files at start.
+    /// Dev aid: ANSER_DESKTOP_UPLOAD queues files at start.
     pub fn from_env(self, hooks: &Hooks) {
-        if let Some(v) = std::env::var_os("FINANCE_DESKTOP_UPLOAD") {
+        if let Some(v) = std::env::var_os("ANSER_DESKTOP_UPLOAD") {
             self.add(std::env::split_paths(&v).collect(), hooks.clone());
         }
     }
@@ -411,7 +411,7 @@ impl Default for Up {
 pub fn prepare_formats(demo: bool) {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        finance_engine::sources::format::set_dirs(if demo {
+        anser_engine::sources::format::set_dirs(if demo {
             vec![crate::formats::local_dir()]
         } else {
             vec![crate::formats::local_dir(), crate::formats::server_dir()]
@@ -426,7 +426,7 @@ pub fn prepare_formats(demo: bool) {
 /// The pasted text as an SMS backup file ready to queue, or what to tell
 /// the user.
 fn paste_file(text: &str, date: &str) -> Result<PathBuf, String> {
-    let msgs = finance_core::paste::confirmations_in(text);
+    let msgs = anser_core::paste::confirmations_in(text);
     if msgs.is_empty() {
         return Err("No HSBC FlexInvest confirmation found in that text.".into());
     }
@@ -434,9 +434,9 @@ fn paste_file(text: &str, date: &str) -> Result<PathBuf, String> {
         return Err("The date should look like 2026-09-14.".into());
     };
     let dir = std::env::temp_dir().join("anser-paste");
-    let path = dir.join(finance_core::paste::file_name());
+    let path = dir.join(anser_core::paste::file_name());
     std::fs::create_dir_all(&dir)
-        .and_then(|_| std::fs::write(&path, finance_core::paste::sms_xml(&msgs, date)))
+        .and_then(|_| std::fs::write(&path, anser_core::paste::sms_xml(&msgs, date)))
         .map_err(|e| format!("Couldn't prepare the message for upload ({e})."))?;
     Ok(path)
 }
@@ -463,7 +463,7 @@ pub fn render(s: &Store, up: Up, hooks: Hooks) -> Vec<AnyElement> {
         Rc::new(move |saved| up.mapped(saved, hooks.clone()))
     }).into_element());
     out.push(ui::section("Ingested on the server", "newest first, as of the last sync").into_element());
-    out.push(history_card(&finance_core::upload::replica_history(&model::replica(demo), HISTORY)).into_element());
+    out.push(history_card(&anser_core::upload::replica_history(&model::replica(demo), HISTORY)).into_element());
     out
 }
 
@@ -566,7 +566,7 @@ fn lines(row: &FileRow, held: bool) -> (String, Option<(String, AdaptiveColor)>)
         Stage::Unsupported(why) => Some((why.clone(), ui::tok("warning"))),
         Stage::Unmatched(why) => Some((format!("{why}. Once mapped and saved, it reads like any other."), ui::tok("warning"))),
         Stage::Error(e) => Some((e.clone(), ui::money_out())),
-        Stage::Done(_, Sent::Saved(name)) if *name == finance_core::upload::upload_name(&row.name) => {
+        Stage::Done(_, Sent::Saved(name)) if *name == anser_core::upload::upload_name(&row.name) => {
             Some(("saved on the server; the sync brings its rows here".into(), ui::money_in()))
         }
         Stage::Done(_, Sent::Saved(name)) => Some((format!("saved on the server as {name}"), ui::money_in())),
@@ -664,7 +664,7 @@ fn history_card(history: &[Ingested]) -> View {
             Some(a) => format!("{} new", fmt::count(a as f64)),
             None => "—".into(),
         };
-        let label = finance_engine::sources::spec(&f.source).map(|s| s.label.to_string()).unwrap_or_else(|| f.source.clone());
+        let label = anser_engine::sources::spec(&f.source).map(|s| s.label.to_string()).unwrap_or_else(|| f.source.clone());
         view().flex_row().items_center().gap(px(sp::M)).py(px(8.0))
             .when(i + 1 < n, |d| d.border_b_1().border_color(theme().border))
             .child(logo::tile(logo::for_source(&f.source), 24.0))

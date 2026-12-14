@@ -1,13 +1,13 @@
 //! The unlock screen: a passphrase-encrypted local copy asks for its
 //! passphrase before any page (a keyring-kept key opens by itself, and
-//! `FINANCE_DESKTOP_PASSPHRASE` still works for scripts). When the key is
+//! `ANSER_DESKTOP_PASSPHRASE` still works for scripts). When the key is
 //! lost (a passphrase forgotten, a reset keyring), Start over drops the
 //! encrypted copy and syncs again: it is only a cache of the server.
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use finance_core::replica::{self, KeySource};
+use anser_core::replica::{self, KeySource};
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -75,9 +75,9 @@ impl Default for Lock {
 /// the investment plan, the targets, the held downloads). Settings' encrypt
 /// card (pages::vault) seals, opens and drops the same list.
 pub(crate) fn extra_files() -> Vec<PathBuf> {
-    let dir = dirs::config_dir().unwrap_or_default().join("finance-desktop");
+    let dir = dirs::config_dir().unwrap_or_default().join("anser");
     let env = |k: &str, f: &str| std::env::var_os(k).map(PathBuf::from).unwrap_or_else(|| dir.join(f));
-    vec![crate::pages::invest::config_path(), env("FINANCE_DESKTOP_TARGETS", "targets.toml"), env("FINANCE_DESKTOP_DOWNLOADS_FILE", "downloads.toml")]
+    vec![crate::pages::invest::config_path(), env("ANSER_DESKTOP_TARGETS", "targets.toml"), env("ANSER_DESKTOP_DOWNLOADS_FILE", "downloads.toml")]
 }
 
 /// `opened`: the copy is unlocked, load it. `resync`: it was dropped, sync.

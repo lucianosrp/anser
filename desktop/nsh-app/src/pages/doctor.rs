@@ -3,7 +3,7 @@
 //! replica age, this device's pairing), then the tailnet, the replica, the
 //! data sources as the server reports them, phone access and the web app,
 //! the theme, the logos and the config files. The verdicts live in
-//! `finance_core::doctor` (with tests); this file gathers what only the app
+//! `anser_core::doctor` (with tests); this file gathers what only the app
 //! knows and draws. Every check runs off the UI thread and its row fills in
 //! as it lands.
 //!
@@ -25,10 +25,10 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
-use finance_core::doctor::{self as dr, Action, Check, CheckId, Fix, InstallKind, Installer, Status};
-use finance_core::local_server::{self, Ensured};
-use finance_core::tools::{self, Env};
-use finance_core::{cache, qr::Qr, webapp};
+use anser_core::doctor::{self as dr, Action, Check, CheckId, Fix, InstallKind, Installer, Status};
+use anser_core::local_server::{self, Ensured};
+use anser_core::tools::{self, Env};
+use anser_core::{cache, qr::Qr, webapp};
 use nsh_base::theme;
 use nsh_core::element::{Painter, input};
 use nsh_core::prelude::*;
@@ -151,7 +151,7 @@ impl Doc {
                 Err(_) => Err("the server doesn't answer".to_string()),
             };
             // what the server thinks of this device: paired as X, or not
-            let who = probe.as_ref().ok().map(|_| finance_core::auth::whoami(&probe_url).map_err(|e| format!("{e:#}")));
+            let who = probe.as_ref().ok().map(|_| anser_core::auth::whoami(&probe_url).map_err(|e| format!("{e:#}")));
             let now = chrono::Utc::now().timestamp_millis();
             let unused = dr::unused_api_checks(&sources);
             let checks = vec![
@@ -302,7 +302,7 @@ impl Doc {
         match cache::save_server_url(&url) {
             Err(e) => self.setup_note.set(Some((false, format!("Couldn't save: {e:#}")))),
             Ok(()) => {
-                let env = std::env::var("FINANCE_SERVER").ok().map(|e| format!(" $FINANCE_SERVER ({e}) still wins for this session.")).unwrap_or_default();
+                let env = std::env::var("ANSER_SERVER").ok().map(|e| format!(" $ANSER_SERVER ({e}) still wins for this session.")).unwrap_or_default();
                 self.setup_note.set(Some((true, format!("Saved to {}. Testing…{env}", cache::server_file().display()))));
                 self.run();
             }
@@ -310,9 +310,9 @@ impl Doc {
     }
 
     fn lock_reads(self) {
-        let req = finance_core::client::Request::new("POST", "/api/admin/auth-mode").json(&serde_json::json!({"mode": "all"}));
+        let req = anser_core::client::Request::new("POST", "/api/admin/auth-mode").json(&serde_json::json!({"mode": "all"}));
         ui::task(async move {
-            if let Ok(resp) = finance_core::client::send(req).await {
+            if let Ok(resp) = anser_core::client::send(req).await {
                 if !resp.ok() {
                     self.lock_note.set(Some((false, resp.error())));
                 }
@@ -344,8 +344,8 @@ fn parse<T: serde::de::DeserializeOwned>(s: &str) -> Result<(), String> {
 fn local_check(id: CheckId, env: &Env) -> Check {
     match id {
         CheckId::Replica => dr::replica(&cache::db_path(), &cache::bundle_path()),
-        CheckId::Sources => match finance_core::Bundle::load(&cache::bundle_path()) {
-            Ok(b) => dr::sources_check(&finance_core::capabilities::Capabilities::of(&b), chrono::Utc::now().timestamp_millis()),
+        CheckId::Sources => match anser_core::Bundle::load(&cache::bundle_path()) {
+            Ok(b) => dr::sources_check(&anser_core::capabilities::Capabilities::of(&b), chrono::Utc::now().timestamp_millis()),
             Err(_) => Check::new(CheckId::Sources, Status::Missing, "No local copy yet: sync once to see what the server has.")
                 .fix(Fix::Action(Action::SyncNow)),
         },
@@ -439,7 +439,7 @@ fn fix_row(doc: Doc, check: &Check, links: &Rc<Links>) -> View {
                     Action::StartLocalServer => (busy(doc.local.get() == Some(LocalServer::Starting), "Starting…", "Start a local server"), false, None),
                     Action::OpenUpload => ("Open Upload", true, None),
                     Action::Pair => ("Pair this device…", true, None),
-                    Action::LockReads => ("Lock reads (FINANCE_AUTH=all)", false, None),
+                    Action::LockReads => ("Lock reads (ANSER_AUTH=all)", false, None),
                     Action::Install(_) => {
                         let running = doc.install.with(|i| i.as_ref().is_some_and(|i| i.done.is_none()));
                         let label = match (running, check.status) {
@@ -509,7 +509,7 @@ fn setup_form(doc: Doc) -> View {
             }))),
     };
     panel("Server setup")
-        .child(ui::caption("1. The URL of the finance server: your server's tailnet address, or a local one."))
+        .child(ui::caption("1. The URL of the Anser server: your server's tailnet address, or a local one."))
         .child(view().flex_row().flex_wrap().items_center().gap(px(8.0))
             .child(field(doc.url, "https://your-server.tailXXXX.ts.net:8787", None, move || doc.save_and_test()))
             .child(ui::button("Save and test", None, Btn::Primary, move || doc.save_and_test())))

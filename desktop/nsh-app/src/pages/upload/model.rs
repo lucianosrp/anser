@@ -9,7 +9,7 @@
 //!                  \-> error
 //! ```
 //!
-//! Parsing is local: finance-engine's own source detection and parsers, and
+//! Parsing is local: anser-engine's own source detection and parsers, and
 //! its real ingest run against a private in-memory copy of the replica, so
 //! "new" is exactly what ingest on the server would add. Nothing here writes
 //! to the replica.
@@ -24,9 +24,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use finance_core::upload::{self, Outcome};
-use finance_engine::preview::{self, ParsedFile};
-use finance_engine::sources::{BalanceMethod, Kind};
+use anser_core::upload::{self, Outcome};
+use anser_engine::preview::{self, ParsedFile};
+use anser_engine::sources::{BalanceMethod, Kind};
 use rusqlite::Connection;
 
 /// What a parsed file holds, and what ingest would make of it.
@@ -235,7 +235,7 @@ impl Queue {
 }
 
 /// "bank" / "card" / "crypto" / "fund units" for a source.
-pub fn kind_label(spec: &finance_engine::sources::SourceSpec) -> &'static str {
+pub fn kind_label(spec: &anser_engine::sources::SourceSpec) -> &'static str {
     match (spec.kind, spec.balance_method) {
         (Kind::Bank, BalanceMethod::None) => "card",
         (Kind::Bank, _) => "bank",
@@ -244,38 +244,38 @@ pub fn kind_label(spec: &finance_engine::sources::SourceSpec) -> &'static str {
     }
 }
 
-/// Dev aid: FINANCE_DESKTOP_UPLOAD_STEP_MS slows every stage down, so a
+/// Dev aid: ANSER_DESKTOP_UPLOAD_STEP_MS slows every stage down, so a
 /// screenshot can catch the page mid-flow.
 pub fn step_pause() {
-    if let Some(ms) = std::env::var("FINANCE_DESKTOP_UPLOAD_STEP_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
+    if let Some(ms) = std::env::var("ANSER_DESKTOP_UPLOAD_STEP_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
         std::thread::sleep(Duration::from_millis(ms));
     }
 }
 
 /// The server uploads go to. The demo has none: its URL is not one, and
-/// every call that takes it refuses (`finance_core::demo::refuse`), whatever
+/// every call that takes it refuses (`anser_core::demo::refuse`), whatever
 /// the environment says. (The active profile is not the demo's in this app,
 /// so `cache::server_url()` must not be asked in the demo.)
 pub fn server(demo: bool) -> String {
-    if demo { finance_core::demo::URL.to_owned() } else { finance_core::cache::server_url() }
+    if demo { anser_core::demo::URL.to_owned() } else { anser_core::cache::server_url() }
 }
 
 /// The replica a drop is previewed against: the demo's own copy in the demo.
 pub fn replica(demo: bool) -> PathBuf {
     if demo {
-        finance_core::profiles::dir_of(finance_core::demo::ID).join(finance_core::cache::DB_FILE)
+        anser_core::profiles::dir_of(anser_core::demo::ID).join(anser_core::cache::DB_FILE)
     } else {
-        finance_core::cache::db_path()
+        anser_core::cache::db_path()
     }
 }
 
 /// A private in-memory copy of the replica: the plain file, or the
-/// encrypted one decrypted in memory (finance_core::replica).
+/// encrypted one decrypted in memory (anser_core::replica).
 fn replica_copy(replica: &Path) -> anyhow::Result<Connection> {
-    if finance_core::replica::stored_path(replica) == replica {
+    if anser_core::replica::stored_path(replica) == replica {
         return preview::replica_copy(replica);
     }
-    preview::replica_copy_from(&finance_core::replica::open_db(replica)?)
+    preview::replica_copy_from(&anser_core::replica::open_db(replica)?)
 }
 
 /// A drop's private copy of the replica, made by the first file that
@@ -459,10 +459,10 @@ mod tests {
         assert_eq!(range_label(&Some(("2025-03-03".into(), "2025-05-20".into()))).unwrap(), "3 Mar 2025 – 20 May 2025");
         assert_eq!(range_label(&Some(("2025-03-03".into(), "2025-03-03".into()))).unwrap(), "3 Mar 2025");
         assert_eq!(range_label(&None), None);
-        let spec = finance_engine::sources::spec("hsbc_card").unwrap();
+        let spec = anser_engine::sources::spec("hsbc_card").unwrap();
         assert_eq!(kind_label(&spec), "card");
-        assert_eq!(kind_label(&finance_engine::sources::spec("trezor").unwrap()), "crypto");
-        assert_eq!(kind_label(&finance_engine::sources::spec("hsbc").unwrap()), "bank");
+        assert_eq!(kind_label(&anser_engine::sources::spec("trezor").unwrap()), "crypto");
+        assert_eq!(kind_label(&anser_engine::sources::spec("hsbc").unwrap()), "bank");
         assert_eq!(size(12), "12 B");
         assert_eq!(size(2048), "2 KB");
         assert_eq!(size(3 << 20), "3.0 MB");
@@ -479,9 +479,9 @@ mod tests {
 
     #[test]
     fn the_demo_never_gets_a_real_server_or_replica() {
-        assert_eq!(server(true), finance_core::demo::URL);
-        assert!(finance_core::demo::refuse(&server(true)).is_err());
-        assert!(replica(true).to_string_lossy().contains(finance_core::demo::ID));
+        assert_eq!(server(true), anser_core::demo::URL);
+        assert!(anser_core::demo::refuse(&server(true)).is_err());
+        assert!(replica(true).to_string_lossy().contains(anser_core::demo::ID));
     }
 
     /// A made-up CSV no source reads is offered the column mapper; a text

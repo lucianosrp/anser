@@ -22,7 +22,7 @@ fn main() -> impl std::process::Termination {
     // the demo: it has nothing to do with this machine's accounts.
     if !demo {
         let adding = std::env::var(anser_nsh::accounts_menu::ADDING_ENV).ok();
-        let pruned = finance_core::profiles::prune_unfinished(adding.as_deref());
+        let pruned = anser_core::profiles::prune_unfinished(adding.as_deref());
         if !pruned.is_empty() {
             eprintln!("anser: removed accounts that never finished signing in: {}", pruned.join(", "));
         }

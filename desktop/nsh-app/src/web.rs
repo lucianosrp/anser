@@ -1,6 +1,6 @@
 //! The browser's side of the app (the wasm build only; desktop/web is the
 //! GPUI app's twin of this file): `fetch()` on the page's own origin with
-//! the session cookie for every call `finance_core::client` makes, the
+//! the session cookie for every call `anser_core::client` makes, the
 //! sign-in's resume key and the look kept in localStorage, and the `?demo=1`
 //! switch. The server that served the page is the server: the packaged site
 //! is installed under its `/app/` (see the README).
@@ -10,7 +10,7 @@
 
 use std::cell::RefCell;
 
-use finance_core::client::{self, BoxFuture, Reply, Request, Response};
+use anser_core::client::{self, BoxFuture, Reply, Request, Response};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 
@@ -47,7 +47,7 @@ async fn send(method: String, path: String, body: Option<JsValue>, content_type:
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
     let headers = web_sys::Headers::new().map_err(err)?;
     // the server wants this header from a browser on any write
-    headers.set("X-Finance-Request", "1").map_err(err)?;
+    headers.set("X-Anser-Request", "1").map_err(err)?;
     headers.set("Accept", "application/json").map_err(err)?;
     if let Some(ct) = &content_type {
         headers.set("Content-Type", ct).map_err(err)?;
@@ -64,10 +64,10 @@ async fn send(method: String, path: String, body: Option<JsValue>, content_type:
 }
 
 /// A GET of the page's origin, for the data (`/api/ledger.json`...): the
-/// guard of `finance_core::signin` hears the status, as on the desktop.
+/// guard of `anser_core::signin` hears the status, as on the desktop.
 pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, Fetch> {
     let r = send("GET".into(), url.to_owned(), None, None).await.map_err(|e| Fetch::Failed(format!("{url}: {e}")))?;
-    finance_core::signin::note_status(r.status);
+    anser_core::signin::note_status(r.status);
     match r.status {
         401 => Err(Fetch::SignIn),
         200..=299 => Ok(r.body),
@@ -151,8 +151,18 @@ fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
+/// A localStorage value. An `anser-*` key saved before the rename under
+/// `finance-*` is moved to its new name on first read.
 pub fn local_get(key: &str) -> Option<String> {
-    storage()?.get_item(key).ok().flatten()
+    let s = storage()?;
+    if let Some(v) = s.get_item(key).ok().flatten() {
+        return Some(v);
+    }
+    let old = format!("finance-{}", key.strip_prefix("anser-")?);
+    let v = s.get_item(&old).ok().flatten()?;
+    let _ = s.set_item(key, &v);
+    let _ = s.remove_item(&old);
+    Some(v)
 }
 
 pub fn local_set(key: &str, value: &str) {
@@ -162,9 +172,9 @@ pub fn local_set(key: &str, value: &str) {
 }
 
 /// localStorage key: this browser's resume key for the server it was loaded
-/// from (`finance_core::signin`; the origin is the server). Never the session
+/// from (`anser_core::signin`; the origin is the server). Never the session
 /// cookie, which the server alone sets and ends.
-const RESUME_KEY: &str = "finance-resume-key";
+const RESUME_KEY: &str = "anser-resume-key";
 
 fn resume_held() -> Option<String> {
     local_get(RESUME_KEY).filter(|k| !k.is_empty())
@@ -202,20 +212,20 @@ pub fn install() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
-        finance_core::cache::set_server_url(&origin);
+        anser_core::cache::set_server_url(&origin);
         client::set_save_hook(save);
         client::set_fetch_hook(fetch);
         client::set_spawn_hook(spawn);
         client::set_file_hooks(pick, send_picked);
-        finance_core::signin::set_resume_hooks(resume_held, resume_ensure);
-        finance_core::sync::set_reload_hook(|| {
+        anser_core::signin::set_resume_hooks(resume_held, resume_ensure);
+        anser_core::sync::set_reload_hook(|| {
             if let Some(w) = web_sys::window() {
                 let _ = w.location().reload();
             }
         });
-        finance_core::demo::set_web_hooks(|| navigate(true), || navigate(false));
+        anser_core::demo::set_web_hooks(|| navigate(true), || navigate(false));
         if let Some(l) = web_sys::window().and_then(|w| w.navigator().language()) {
-            finance_core::locale::set_browser_tag(l);
+            anser_core::locale::set_browser_tag(l);
         }
         crate::store::set_demo(query_value("demo") == "1");
     });

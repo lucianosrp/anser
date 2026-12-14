@@ -12,7 +12,7 @@
 //!   file on every arrow key is not worth it. Enter applies, the check mark
 //!   says which one is current.
 //! - "Refresh live data" is left out: this app has no such action yet.
-//! - No `FINANCE_DESKTOP_PALETTE` env seeding and no Ctrl+Enter plot: the
+//! - No `ANSER_DESKTOP_PALETTE` env seeding and no Ctrl+Enter plot: the
 //!   first was a GPUI screenshot aid, the second needs the plot dialog.
 //! - Privacy is an action ("Hide / show amounts"), as the sidebar has it.
 //!
@@ -21,7 +21,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use finance_core::travel::Trip;
+use anser_core::travel::Trip;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 

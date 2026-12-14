@@ -6,7 +6,7 @@
 //!
 //! The filter bar narrows every figure to the accounts and categories it
 //! keeps: the numbers are then worked out from the ledger rows
-//! (`finance_core::filter::month_figures`), not the server's.
+//! (`anser_core::filter::month_figures`), not the server's.
 //!
 //! The Home tab (spending_home.rs) shows when some rows are in a home
 //! category or a home setup is saved.
@@ -17,8 +17,8 @@
 use crate::zoom::px;
 use std::rc::Rc;
 
-use finance_core::filter::{Dim, Filter};
-use finance_core::{Bundle, Entry, Ledger, drill, recurring};
+use anser_core::filter::{Dim, Filter};
+use anser_core::{Bundle, Entry, Ledger, drill, recurring};
 use nsh_base::{
     plot::{RowClass, SankeyLinkClass, SankeyLinks, SankeyValueLabel, plot, sankey},
     theme,
@@ -56,10 +56,10 @@ impl Tab {
         }
     }
 
-    /// `FINANCE_DESKTOP_SPEND_TAB=home` opens on that tab (dev and
+    /// `ANSER_DESKTOP_SPEND_TAB=home` opens on that tab (dev and
     /// screenshots, as in the GPUI app).
     fn from_env() -> Tab {
-        match std::env::var("FINANCE_DESKTOP_SPEND_TAB").ok().as_deref().map(str::trim) {
+        match std::env::var("ANSER_DESKTOP_SPEND_TAB").ok().as_deref().map(str::trim) {
             Some(t) if t.eq_ignore_ascii_case("home") => Tab::Home,
             _ => Tab::Month,
         }
@@ -161,7 +161,7 @@ fn figures(s: &Store, query: &str) -> Figures {
             .filter_map(|m| m.get("merchant")?.as_str())
             .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
             .collect();
-        let by = finance_core::filter::month_figures(ledger, &keep, &fixed_names);
+        let by = anser_core::filter::month_figures(ledger, &keep, &fixed_names);
         let mut trend = Vec::new();
         let mut cats = Vec::new();
         for m in months(b) {
@@ -204,7 +204,7 @@ fn commitments(b: &Bundle, ledger: &Ledger, pass: &dyn Fn(usize, &Entry) -> bool
 }
 
 pub fn render(s: &Rc<Store>, sp: Spend, txn: Txn) -> Vec<AnyElement> {
-    let has_home = finance_core::home::has_home_rows(&s.ledger) || super::spending_home::setup().is_some_and(|h| h.is_set());
+    let has_home = anser_core::home::has_home_rows(&s.ledger) || super::spending_home::setup().is_some_and(|h| h.is_set());
     let st = s.clone();
     let figs = computed(move || {
         let q = sp.query.get();

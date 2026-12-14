@@ -1,6 +1,6 @@
 //! Spending's Home tab, as desktop/app/src/pages/spending_home.rs and
 //! home_mortgage.rs: what living costs, worked out from the ledger
-//! (`finance_core::home`): the lease and deposit (rent) or the mortgage and
+//! (`anser_core::home`): the lease and deposit (rent) or the mortgage and
 //! equity, the headline, the breakdown by group, twelve stacked months, and
 //! the bills that come back. A category row opens the table on it.
 //!
@@ -11,9 +11,9 @@ use crate::zoom::px;
 use std::rc::Rc;
 
 use chrono::{Datelike, NaiveDate};
-use finance_core::filter::{Dim, Filter};
-use finance_core::home::{self, Bill, DepositStatus, HomeSetup, LeaseState, Line, LivingCosts, MORTGAGE};
-use finance_core::mortgage::{self, Params, Row};
+use anser_core::filter::{Dim, Filter};
+use anser_core::home::{self, Bill, DepositStatus, HomeSetup, LeaseState, Line, LivingCosts, MORTGAGE};
+use anser_core::mortgage::{self, Params, Row};
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -25,18 +25,18 @@ use crate::ui::{self, Tile, sp, ts};
 use crate::{category, fmt};
 
 /// The saved home setup (Settings › Home). Dev and screenshot aids, as in
-/// the GPUI app: `FINANCE_DESKTOP_HOME_DEMO=mortgage` swaps it for a
-/// made-up mortgage (the demo rents), `FINANCE_DESKTOP_HOME_SETUP=empty`
+/// the GPUI app: `ANSER_DESKTOP_HOME_DEMO=mortgage` swaps it for a
+/// made-up mortgage (the demo rents), `ANSER_DESKTOP_HOME_SETUP=empty`
 /// ignores it.
 pub fn setup() -> Option<HomeSetup> {
     let aid = |k: &str| std::env::var(k).ok().map(|v| v.trim().to_ascii_lowercase());
-    if aid("FINANCE_DESKTOP_HOME_SETUP").as_deref() == Some("empty") {
+    if aid("ANSER_DESKTOP_HOME_SETUP").as_deref() == Some("empty") {
         return None;
     }
-    if aid("FINANCE_DESKTOP_HOME_DEMO").as_deref() == Some("mortgage") {
+    if aid("ANSER_DESKTOP_HOME_DEMO").as_deref() == Some("mortgage") {
         return demo_mortgage();
     }
-    finance_core::user_settings::get(home::SETTING_KEY).as_ref().and_then(HomeSetup::parse)
+    anser_core::user_settings::get(home::SETTING_KEY).as_ref().and_then(HomeSetup::parse)
 }
 
 fn demo_mortgage() -> Option<HomeSetup> {

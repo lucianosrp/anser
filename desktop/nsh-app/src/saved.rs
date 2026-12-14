@@ -4,7 +4,7 @@
 //!
 //! They live in the server's user settings (key `filters`, shared by every
 //! device) when the server keeps settings, else in `filters.toml` next to
-//! theme.toml, or in `$FINANCE_DESKTOP_FILTERS` (dev and screenshots). The
+//! theme.toml, or in `$ANSER_DESKTOP_FILTERS` (dev and screenshots). The
 //! demo only ever uses the file: its server answers no write.
 
 use std::path::PathBuf;
@@ -28,16 +28,16 @@ pub struct SavedFilters {
 pub const FILTERS_KEY: &str = "filters";
 
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_FILTERS") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_FILTERS") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("filters.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("filters.toml")
 }
 
 impl SavedFilters {
     pub fn load() -> Self {
         if !crate::store::demo()
-            && let Some(v) = finance_core::user_settings::get(FILTERS_KEY)
+            && let Some(v) = anser_core::user_settings::get(FILTERS_KEY)
         {
             return serde_json::from_value(v).unwrap_or_default();
         }
@@ -46,7 +46,7 @@ impl SavedFilters {
 
     pub fn save(&self) -> Result<(), String> {
         let json = serde_json::to_value(self).map_err(|e| e.to_string())?;
-        if !crate::store::demo() && finance_core::user_settings::save(FILTERS_KEY, json) {
+        if !crate::store::demo() && anser_core::user_settings::save(FILTERS_KEY, json) {
             return Ok(());
         }
         let p = path();

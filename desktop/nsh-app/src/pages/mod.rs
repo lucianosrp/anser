@@ -39,7 +39,7 @@ pub mod upload;
 #[cfg_attr(target_family = "wasm", path = "vault_web.rs")]
 pub mod vault;
 
-use finance_core::capabilities::Capabilities;
+use anser_core::capabilities::Capabilities;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Hash)]
 pub enum Page {

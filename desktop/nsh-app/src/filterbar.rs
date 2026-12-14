@@ -10,7 +10,7 @@
 use crate::zoom::px;
 use std::rc::Rc;
 
-use finance_core::filter::{self, DateRange, Dim, Filter, Term};
+use anser_core::filter::{self, DateRange, Dim, Filter, Term};
 use nsh_base::{menu, menu_item, popover, theme};
 use nsh_core::element::input;
 use nsh_core::prelude::*;

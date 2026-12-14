@@ -4,8 +4,8 @@
 //! then where the value came from: money in, the markets, currencies and
 //! fees (Deep dive › Returns), and each holding's share of the gain.
 
-use finance_core::jkb as sim;
-use finance_core::portfolio::{Account, MonthIn};
+use anser_core::jkb as sim;
+use anser_core::portfolio::{Account, MonthIn};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
@@ -58,7 +58,7 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
             .unwrap_or_default(),
         streaks.iter().map(|(a, s)| if s.missed.is_empty() {
             format!("{} has had a buy every month since {}", account_name(*a),
-                fmt::month_label(&sim::ym(finance_core::dca::month_index(today) - s.span as i64 + 1)))
+                fmt::month_label(&sim::ym(anser_core::dca::month_index(today) - s.span as i64 + 1)))
         } else {
             format!("{} missed {} of {} months{}", account_name(*a), s.missed.len(), s.span,
                 s.longest_gap.as_ref().map(|g| format!(" (longest gap {} months, {}–{})", g.2, fmt::month_label(&g.0), fmt::month_label(&g.1))).unwrap_or_default())
@@ -295,7 +295,7 @@ fn by_holding(m: &Model, scope: Option<Account>) -> View {
     let held = super::holdings_in(m, scope);
     let paint = |a: Option<Account>| a.map(color).unwrap_or(theme().primary);
     let broker = m.p.accounts.iter().find(|a| a.account == Account::Ibkr).filter(|_| scope.is_none() || scope == Some(Account::Ibkr));
-    let in_broker = |f: &dyn Fn(&finance_core::portfolio::Holding) -> Option<f64>| -> f64 {
+    let in_broker = |f: &dyn Fn(&anser_core::portfolio::Holding) -> Option<f64>| -> f64 {
         m.p.holdings.iter().filter(|h| h.account == Some(Account::Ibkr)).filter_map(f).fold(0., |a, b| a + b)
     };
     let mut since: Vec<(String, f64, AdaptiveColor)> = held.iter().filter(|h| h.gain_hkd().abs() >= 1.)

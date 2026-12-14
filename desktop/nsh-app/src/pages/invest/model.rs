@@ -1,21 +1,21 @@
 //! What the Investments page shows, computed once per data load (off the
 //! UI thread, with the rest of the store): the portfolio
-//! (`finance_core::portfolio`), the simulations' inputs, the asset mix. And
+//! (`anser_core::portfolio`), the simulations' inputs, the asset mix. And
 //! `invest.toml`, the page's assumptions.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use finance_core::exposure::class::{Classification, Mix};
-use finance_core::invest::{self, Extra, MonthSplit, Split};
-use finance_core::jkb as sim;
-use finance_core::portfolio::{Account, DipCase, Holding, Pause, Portfolio};
-use finance_core::{Bundle, Ledger};
+use anser_core::exposure::class::{Classification, Mix};
+use anser_core::invest::{self, Extra, MonthSplit, Split};
+use anser_core::jkb as sim;
+use anser_core::portfolio::{Account, DipCase, Holding, Pause, Portfolio};
+use anser_core::{Bundle, Ledger};
 use serde::{Deserialize, Serialize};
 
 use crate::pages::projection::{self, Pace};
 
-/// `~/.config/finance-desktop/invest.toml` (`FINANCE_DESKTOP_INVEST`
+/// `~/.config/anser/invest.toml` (`ANSER_DESKTOP_INVEST`
 /// overrides), as the GPUI app keeps it:
 ///
 /// ```toml
@@ -62,19 +62,19 @@ thread_local! {
 }
 
 pub fn config_path() -> PathBuf {
-    std::env::var_os("FINANCE_DESKTOP_INVEST").map(PathBuf::from)
-        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("finance-desktop").join("invest.toml"))
+    std::env::var_os("ANSER_DESKTOP_INVEST").map(PathBuf::from)
+        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("anser").join("invest.toml"))
 }
 
 impl Config {
     /// The saved assumptions. The demo reads only the file its env var
     /// names, else what this session changed: never the owner's own.
     pub fn load() -> Config {
-        let Some(path) = crate::store::setting_file("FINANCE_DESKTOP_INVEST", config_path()) else {
+        let Some(path) = crate::store::setting_file("ANSER_DESKTOP_INVEST", config_path()) else {
             return SESSION.with(|s| s.borrow().clone()).unwrap_or_default();
         };
         // sealed (.enc) while the local copy is encrypted
-        let mut c: Config = finance_core::replica::read_text(&path).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
+        let mut c: Config = anser_core::replica::read_text(&path).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default();
         if c.weights.is_empty() {
             #[derive(Deserialize, Default)]
             #[serde(default)]
@@ -82,9 +82,9 @@ impl Config {
                 contribution: Option<f64>,
                 weights: BTreeMap<String, f64>,
             }
-            let legacy = crate::store::setting_file("FINANCE_DESKTOP_TARGETS",
-                dirs::config_dir().unwrap_or_default().join("finance-desktop").join("targets.toml"));
-            if let Some(l) = legacy.and_then(|p| finance_core::replica::read_text(&p)).and_then(|s| toml::from_str::<Legacy>(&s).ok()) {
+            let legacy = crate::store::setting_file("ANSER_DESKTOP_TARGETS",
+                dirs::config_dir().unwrap_or_default().join("anser").join("targets.toml"));
+            if let Some(l) = legacy.and_then(|p| anser_core::replica::read_text(&p)).and_then(|s| toml::from_str::<Legacy>(&s).ok()) {
                 c.weights = l.weights;
                 c.contribution = c.contribution.or(l.contribution);
             }
@@ -94,12 +94,12 @@ impl Config {
 
     /// Kept in the file; the demo keeps it for the session only.
     pub fn save(&self) -> String {
-        let Some(p) = crate::store::setting_file("FINANCE_DESKTOP_INVEST", config_path()) else {
+        let Some(p) = crate::store::setting_file("ANSER_DESKTOP_INVEST", config_path()) else {
             SESSION.with(|s| *s.borrow_mut() = Some(self.clone()));
             return "this session (the demo saves nothing)".into();
         };
         match toml::to_string(self) {
-            Ok(s) => match finance_core::replica::write_text(&p, &format!("{HEADER}{s}")) {
+            Ok(s) => match anser_core::replica::write_text(&p, &format!("{HEADER}{s}")) {
                 Ok(()) => p.display().to_string(),
                 Err(e) => format!("nowhere: {e:#}"),
             },
@@ -132,9 +132,9 @@ pub struct Model {
     pub broker_best: sim::BestShare,
     pub btc_best: sim::BestShare,
     /// a year of commissions at the last 91 days' pattern
-    pub fees_yr: finance_core::fees::Projection,
+    pub fees_yr: anser_core::fees::Projection,
     /// every broker trade priced on both IBKR plans
-    pub repriced: Vec<finance_core::fees::Repriced>,
+    pub repriced: Vec<anser_core::fees::Repriced>,
     /// HKD a month per account: (amount, from the config file)
     pub plan: [(f64, bool); 4],
     /// IBKR cash in the account, HKD
@@ -160,8 +160,8 @@ impl Model {
         let pause = p.btc_pause(ledger);
         let broker_best = sim::best_share(&p.broker_daily_pnl().iter().map(|d| d.1).collect::<Vec<_>>(), 5);
         let btc_best = sim::best_share(&p.btc_weekly_pnl().iter().map(|d| d.1).collect::<Vec<_>>(), 5);
-        let repriced = finance_core::fees::reprice(&ledger.trades);
-        let fees_yr = finance_core::fees::projection(&repriced, today, 91);
+        let repriced = anser_core::fees::reprice(&ledger.trades);
+        let fees_yr = anser_core::fees::projection(&repriced, today, 91);
         let cfg = Config::load();
         let done: Vec<_> = p.months_in.iter().filter(|m| m.month.as_str() < &today[..7]).collect();
         let plan = Account::ALL.map(|a| match cfg.plan.get(Config::plan_key(a)) {
@@ -226,7 +226,7 @@ impl Model {
 
     /// The regular-buying analysis behind a holding: a broker holding's
     /// plan on its daily bars, or BTC's on its weekly candles.
-    pub fn dca_of(&self, h: &Holding) -> Option<(&finance_core::dca::Dca, String)> {
+    pub fn dca_of(&self, h: &Holding) -> Option<(&anser_core::dca::Dca, String)> {
         match h.account {
             Some(Account::Ibkr) => self.p.plans.iter().find(|x| x.symbol == h.symbol).map(|x| (&x.dca, x.currency.clone())),
             Some(Account::Crypto) if h.symbol == "BTC" => self.p.btc.as_ref().map(|d| (d, "USD".to_string())),

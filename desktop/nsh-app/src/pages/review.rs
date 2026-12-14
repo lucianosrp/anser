@@ -1,5 +1,5 @@
 //! Year in review: one calendar year told from the ledger
-//! (finance_core::review). Opens on the last complete year; the running
+//! (anser_core::review). Opens on the last complete year; the running
 //! year reads "to date".
 //!
 //! Changed from the GPUI page: the year's months are one in/out chart with
@@ -10,8 +10,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use finance_core::drill;
-use finance_core::review::{self, Review};
+use anser_core::drill;
+use anser_core::review::{self, Review};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
@@ -31,7 +31,7 @@ pub struct Rev {
 impl Rev {
     pub fn new() -> Self {
         // dev and screenshot aid
-        Rev { year: signal(std::env::var("FINANCE_DESKTOP_YEAR").ok().and_then(|y| y.parse().ok())) }
+        Rev { year: signal(std::env::var("ANSER_DESKTOP_YEAR").ok().and_then(|y| y.parse().ok())) }
     }
 }
 

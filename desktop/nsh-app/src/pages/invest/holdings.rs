@@ -4,8 +4,8 @@
 //! is what the GPUI app spread over Broker › Overview, Broker › Monitoring,
 //! Deep dive › DCA and Risk, Investments › Holdings and Crypto › BTC DCA.
 
-use finance_core::portfolio::{Account, Holding};
-use finance_core::Bundle;
+use anser_core::portfolio::{Account, Holding};
+use anser_core::Bundle;
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
@@ -239,10 +239,10 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
     let btc = (h.account == Some(Account::Crypto) && h.symbol == "BTC").then(|| {
         let scope = inv.btc_scope.get();
         let live = s.bundle.f64(&["crypto", "assets", "BTC", "price"]).or_else(|| s.bundle.f64(&["crypto", "price", "BTC"]));
-        (scope, finance_core::dca::analyze(&s.ledger, live, scope))
+        (scope, anser_core::dca::analyze(&s.ledger, live, scope))
     });
     if let Some((scope, _)) = &btc {
-        use finance_core::dca::Scope;
+        use anser_core::dca::Scope;
         out.push(view().flex_row().items_center().gap(px(12.0))
             .child(ui::segmented(&[(Scope::Plan.label(), Scope::Plan), (Scope::All.label(), Scope::All)], *scope, move |v| inv.btc_scope.set(v)))
             .child(ui::caption("priced in USD on BTC's weekly candles")).into_element());
@@ -280,13 +280,13 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
 
 /// A broker holding's costs (commissions, the fund's yearly fee) and its
 /// risk from the daily closes.
-fn costs_and_risk(s: &Store, h: &Holding, d: &finance_core::dca::Dca) -> View {
+fn costs_and_risk(s: &Store, h: &Holding, d: &anser_core::dca::Dca) -> View {
     let plan = s.invest.p.plans.iter().find(|p| p.symbol == h.symbol);
     let fees = plan.map(|p| p.fees_hkd()).unwrap_or(0.);
     let cost = plan.map(|p| p.cost_hkd()).unwrap_or(h.cost_hkd);
     let (ter_pct, fee_yr) = ter(&s.bundle, &h.symbol).unwrap_or((None, None));
     let bars = s.ledger.bars.get(&h.symbol).map(Vec::as_slice).unwrap_or(&[]);
-    let r = finance_core::risk::risk(&h.symbol, bars, d.buys.first().map(|b| b.date.as_str()));
+    let r = anser_core::risk::risk(&h.symbol, bars, d.buys.first().map(|b| b.date.as_str()));
     let on = |a: f64, b: f64| if b.abs() > 1e-9 { a / b * 100. } else { 0. };
     let mon = |d: &str| fmt::month_label(&d[..d.len().min(7)]);
     view().gap(px(8.0))

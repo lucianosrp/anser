@@ -1,7 +1,7 @@
 //! Money owed to you (the bundle's `receivables`), as
 //! desktop/app/src/pages/owed.rs: the Overview tile and the Banks card.
 
-use finance_core::Bundle;
+use anser_core::Bundle;
 use nsh_core::prelude::*;
 use serde_json::Value;
 

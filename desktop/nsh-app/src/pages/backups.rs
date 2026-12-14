@@ -1,5 +1,5 @@
-//! Settings › Sync & storage, Backups: the encrypted `.finance` archives
-//! (finance_engine::archive, finance_core::backups).
+//! Settings › Sync & storage, Backups: the encrypted `.anser` archives
+//! (anser_engine::archive, anser_core::backups).
 //!
 //! * **Backups** (admins): the backup key, an age key pair made here. The
 //!   private half stays on this computer (the OS keyring, else a 0600 file,
@@ -33,8 +33,8 @@
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use finance_core::backups::{self, KeptIn};
-use finance_core::client::{self, Request};
+use anser_core::backups::{self, KeptIn};
+use anser_core::client::{self, Request};
 use nsh_base::theme;
 use nsh_core::element::{pick_paths, pick_save_path};
 use nsh_core::file_dialog::{OpenDialog, SaveDialog};
@@ -157,7 +157,7 @@ impl Backups {
 
     fn generate_key(self) {
         self.confirm_replace.set(false);
-        let (text, public) = finance_engine::archive::generate_identity();
+        let (text, public) = anser_engine::archive::generate_identity();
         match backups::store_identity(&text) {
             Ok(kept) => {
                 self.kept_in.set(Some(kept));
@@ -177,7 +177,7 @@ impl Backups {
     fn save_key_copy(self) {
         ui::task(async move {
             let home = dirs::home_dir().unwrap_or_default();
-            let dialog = SaveDialog::new().file_name("finance-backup-key.txt").directory(home).title("Save a copy of the backup key").button_label("Save");
+            let dialog = SaveDialog::new().file_name("anser-backup-key.txt").directory(home).title("Save a copy of the backup key").button_label("Save");
             let path = match pick_save_path(dialog).await {
                 Ok(Some(p)) => p,
                 Ok(None) => return,
@@ -245,7 +245,7 @@ impl Backups {
                 let d = dir.clone();
                 move || std::fs::create_dir_all(d)
             }).await;
-            let dialog = SaveDialog::new().file_name(format!("finance-{}.finance", stamp())).directory(dir).title("Export everything").button_label("Export");
+            let dialog = SaveDialog::new().file_name(format!("anser-{}.anser", stamp())).directory(dir).title("Export everything").button_label("Export");
             let path = match pick_save_path(dialog).await {
                 Ok(Some(p)) => p,
                 Ok(None) => return,
@@ -274,7 +274,7 @@ impl Backups {
             };
             let Some(path) = picked.into_iter().next() else { return };
             let p = path.clone();
-            let kind = blocking(move || std::fs::File::open(&p).map_err(anyhow::Error::from).and_then(finance_engine::archive::is_passphrase).map_err(|e| format!("{e:#}"))).await;
+            let kind = blocking(move || std::fs::File::open(&p).map_err(anyhow::Error::from).and_then(anser_engine::archive::is_passphrase).map_err(|e| format!("{e:#}"))).await;
             match kind {
                 Ok(Ok(pass)) => {
                     self.needs_pass.set(pass);
@@ -289,8 +289,8 @@ impl Backups {
         });
     }
 
-    fn unseal(self) -> Result<finance_engine::archive::Unseal, String> {
-        use finance_engine::archive::Unseal;
+    fn unseal(self) -> Result<anser_engine::archive::Unseal, String> {
+        use anser_engine::archive::Unseal;
         if self.needs_pass.get_untracked() {
             let p = self.secret.get_untracked();
             if p.is_empty() {
@@ -312,7 +312,7 @@ impl Backups {
         self.verify_note.set(None);
         ui::task(async move {
             let r = blocking(move || std::fs::File::open(&file).map_err(anyhow::Error::from)
-                .and_then(|f| finance_engine::archive::verify(f, &unseal)).map(|r| r.summary()).map_err(|e| format!("{e:#}"))).await;
+                .and_then(|f| anser_engine::archive::verify(f, &unseal)).map(|r| r.summary()).map_err(|e| format!("{e:#}"))).await;
             self.verifying.set(false);
             self.verify_note.set(Some(match r {
                 Ok(Ok(s)) => (true, s),
@@ -411,7 +411,7 @@ fn fetch_card(b: Backups) -> View {
     let busy = b.fetching.get();
     let ready = b.recipient.get().is_some();
     ui::card().gap(px(8.0))
-        .child(row("Folder", field(b.dir, "~/Backups/finance/archives", move || {})))
+        .child(row("Folder", field(b.dir, "~/Backups/anser/archives", move || {})))
         .child(view().flex_row().gap(px(8.0))
             .child(ui::button(if busy { "Fetching…" } else { "Fetch latest backup" }, Some("arrow-down"), Btn::Outline, move || if ready { b.fetch_latest() })
                 .opacity(if ready { 1.0 } else { 0.5 })))
@@ -422,7 +422,7 @@ fn fetch_card(b: Backups) -> View {
 fn export_card(b: Backups) -> View {
     let with = b.with_secrets.get();
     ui::card().gap(px(8.0))
-        .child(ui::caption_wrap("One encrypted .finance file with everything on the server: the database, your bank exports, the profile and settings. Opens with this passphrase only."))
+        .child(ui::caption_wrap("One encrypted .anser file with everything on the server: the database, your bank exports, the profile and settings. Opens with this passphrase only."))
         .child(passphrase_pair(b.pass1, b.pass2, move || b.export()))
         .child(view().flex_row().child(choice("Include the API keys", with, move || b.with_secrets.set(!with))))
         .when(with, |d| d.child(ui::caption_wrap("The file then holds your exchange and broker keys (read-only ones, but still keys). Keep it somewhere private.")

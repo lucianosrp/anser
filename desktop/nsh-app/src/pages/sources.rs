@@ -3,14 +3,14 @@
 //! Add/Edit form with the catalog's fields and steps, Test, then Save (the
 //! server tests again and refuses a key that can trade or withdraw), and
 //! Remove. Below them, Account countries: where each bank or card account
-//! is, so a trip is told from home (finance_core::base).
+//! is, so a trip is told from home (anser_core::base).
 //!
 //! Keys typed here go to the server and are never shown again; an empty
 //! field on Edit keeps the stored value.
 
 use std::rc::Rc;
 
-use finance_core::client::{self, Request};
+use anser_core::client::{self, Request};
 use nsh_base::{menu, theme};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -323,9 +323,9 @@ fn accounts(src: Src, changed: Rc<dyn Fn()>) -> Option<View> {
     if shown.is_empty() {
         return None;
     }
-    let home = finance_core::base::get();
+    let home = anser_core::base::get();
     let label = |cc: Option<&str>| match cc {
-        Some(c) => format!("{} ({c})", finance_core::travel::place_name(c)),
+        Some(c) => format!("{} ({c})", anser_core::travel::place_name(c)),
         None => "By currency".to_string(),
     };
     let mut card = ui::card().gap(px(6.0));
@@ -334,7 +334,7 @@ fn accounts(src: Src, changed: Rc<dyn Fn()>) -> Option<View> {
         let default = f["country"].as_str().map(String::from);
         let now = home.account_country(&key);
         let mut choices: Vec<Option<String>> = vec![None];
-        for c in default.iter().cloned().chain(home.country.clone()).chain(finance_core::base::COUNTRY_CHOICES.iter().map(|c| c.to_string())) {
+        for c in default.iter().cloned().chain(home.country.clone()).chain(anser_core::base::COUNTRY_CHOICES.iter().map(|c| c.to_string())) {
             if !choices.contains(&Some(c.clone())) {
                 choices.push(Some(c));
             }
@@ -350,7 +350,7 @@ fn accounts(src: Src, changed: Rc<dyn Fn()>) -> Option<View> {
             m = m.child(check_item(&format!("{}{suffix}", label(c.as_deref())), checked, move || {
                 // the catalog's default goes back to "unset"
                 let set = if c == d { None } else { Some(c.clone()) };
-                if let Some(write) = finance_core::base::set_account_country(&k, set) {
+                if let Some(write) = anser_core::base::set_account_country(&k, set) {
                     // sync once the server has it (the trips follow at once meanwhile)
                     let changed = changed.clone();
                     ui::task(async move {

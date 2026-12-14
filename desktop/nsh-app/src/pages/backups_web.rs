@@ -20,5 +20,5 @@ impl Default for Backups {
 }
 
 pub fn render(_b: Backups, _admin: bool, _synced: Rc<dyn Fn()>) -> View {
-    crate::ui::desktop_only("Backups", "Saving and restoring .finance archives, and the backup key, are in the desktop app.")
+    crate::ui::desktop_only("Backups", "Saving and restoring .anser archives, and the backup key, are in the desktop app.")
 }

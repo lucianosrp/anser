@@ -1,7 +1,7 @@
 //! Transactions: every row of the ledger, searched and filtered as the GPUI
 //! app does (desktop/app/src/pages/transactions.rs, filterbar.rs).
 //!
-//! - The search box takes the whole query language (`finance_core::filter`):
+//! - The search box takes the whole query language (`anser_core::filter`):
 //!   free text ranks, `cat:` / `src:` / `acct:` / `merchant:` / `ccy:` /
 //!   `trip:`, `-cat:rent`, `>500`, `2026-01..2026-06`, `in` / `out`.
 //! - The filter bar shows the query's filters as chips (× removes one, a
@@ -20,8 +20,8 @@
 use crate::zoom::px;
 use std::rc::Rc;
 
-use finance_core::filter::{self, Dim, Filter};
-use finance_core::{Entry, Kind, Ledger, drill};
+use anser_core::filter::{self, Dim, Filter};
+use anser_core::{Entry, Kind, Ledger, drill};
 use nsh_base::{
     DataTableAlign, DataTableCell, DataTableClasses, DataTableColumn, DataTableContextMenu, DataTableRows, DataTableSort,
     DataTableSortDirection, DataTableTarget, data_table, sheet, theme,
@@ -139,7 +139,7 @@ pub fn render(s: &Rc<Store>, txn: Txn) -> Vec<AnyElement> {
         let q = txn.query.get();
         txn.sort.with(|sort| run(&st, &q, sort.as_ref()))
     });
-    let caps = finance_core::capabilities::Capabilities::of(&s.bundle);
+    let caps = anser_core::capabilities::Capabilities::of(&s.bundle);
     let placeholder = format!(
         "Search everything — coffee, cat:dining, -cat:rent, merchant:sushiro, {}, >500, 2026-01..2026-06, out",
         caps.search_example()

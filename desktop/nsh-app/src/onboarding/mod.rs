@@ -1,10 +1,10 @@
-//! The first-run setup wizard (finance_core::onboarding has the steps and
+//! The first-run setup wizard (anser_core::onboarding has the steps and
 //! their rules; this file is its state and what each step does, `view.rs`
 //! draws it). Ported from the GPUI app's pages/onboarding.rs.
 //!
 //! It opens by itself when there is no local copy and the server can't be
 //! reached or doesn't know this device, on an empty server (no data, no
-//! configured source, onboarding not done: `finance_core::onboarding::should_run`),
+//! configured source, onboarding not done: `anser_core::onboarding::should_run`),
 //! from Settings ("Run setup again", with an X to leave), and on its
 //! sign-in step whenever the server turns this device away (a 401). While it
 //! is open it owns the whole window: no sidebar, tab bar or banners.
@@ -39,10 +39,10 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use finance_core::client::{self, Request, WhoAmI};
-use finance_core::onboarding::{self, Choice, Place, Protect, Step, Wizard};
-use finance_core::signin::{self, CodeSubmit, Signup};
-use finance_core::supported::Source;
+use anser_core::client::{self, Request, WhoAmI};
+use anser_core::onboarding::{self, Choice, Place, Protect, Step, Wizard};
+use anser_core::signin::{self, CodeSubmit, Signup};
+use anser_core::supported::Source;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
@@ -91,10 +91,10 @@ pub(crate) fn web() -> bool {
     cfg!(target_family = "wasm")
 }
 
-/// Dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING opens the wizard at start;
+/// Dev/screenshot aid: ANSER_DESKTOP_ONBOARDING opens the wizard at start;
 /// a step key (`money`, `protect`, ...) starts it there.
 pub fn dev_aid() -> Option<String> {
-    std::env::var("FINANCE_DESKTOP_ONBOARDING").ok().filter(|s| !s.is_empty())
+    std::env::var("ANSER_DESKTOP_ONBOARDING").ok().filter(|s| !s.is_empty())
 }
 
 /// The wizard's state: what a press, a reply or a key changes.
@@ -235,7 +235,7 @@ impl Wiz {
     }
 
     fn begin(self, mut w: Wizard, close_when_set_up: bool, closable: bool) {
-        // dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING=money starts on that step
+        // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=money starts on that step
         if let Some(s) = dev_aid().as_deref().and_then(Step::from_key) {
             w.step = s;
             // the first cards run for real, so the server's answer decides
@@ -255,9 +255,9 @@ impl Wiz {
         self.closable.set(closable);
         self.close_when_set_up.set(close_when_set_up);
         #[cfg(not(target_family = "wasm"))]
-        self.cancel.set(finance_core::profiles::cancellable());
-        let locale = finance_core::locale::detect();
-        self.url.set(finance_core::cache::server_url());
+        self.cancel.set(anser_core::profiles::cancellable());
+        let locale = anser_core::locale::detect();
+        self.url.set(anser_core::cache::server_url());
         for (s, v) in [(self.name, String::new()), (self.ccy, locale.0), (self.country, locale.1), (self.city, String::new()),
             (self.code, String::new()), (self.acct_name, String::new()), (self.acct_email, String::new()), (self.invite, String::new()),
             (self.pass1, String::new()), (self.pass2, String::new())] {
@@ -276,7 +276,7 @@ impl Wiz {
         }
         self.protect_on.set(true);
         self.seal_backups.set(true);
-        self.sealed.set(finance_core::replica::status().encrypted);
+        self.sealed.set(anser_core::replica::status().encrypted);
         self.key_missing.set(false);
         self.server_recipient.set(None);
         self.note.set(None);
@@ -289,7 +289,7 @@ impl Wiz {
             // the keyring probe may wait on D-Bus: off the UI thread
             ui::task(async move {
                 #[cfg(not(target_family = "wasm"))]
-                if let Ok((ok, missing)) = blocking(|| (finance_core::replica::keyring_available(), finance_core::backups::identity().is_none())).await {
+                if let Ok((ok, missing)) = blocking(|| (anser_core::replica::keyring_available(), anser_core::backups::identity().is_none())).await {
                     self.keyring.set(Some(ok));
                     self.key_missing.set(missing);
                 }
@@ -367,7 +367,7 @@ impl Wiz {
 
     /// The checklist from a catalog answer.
     fn catalog_in(self, v: &Value) {
-        let files = finance_core::supported::parse(v);
+        let files = anser_core::supported::parse(v);
         let list: Vec<Choice> = files.iter().filter(|e| e.api).chain(files.iter().filter(|e| !e.api))
             .map(|e| Choice { key: e.key.clone(), label: e.label.clone(), api: e.api, group: e.group })
             .collect();
@@ -376,9 +376,9 @@ impl Wiz {
             if w.step == Step::ApiSources && w.chosen.is_empty() {
                 w.chosen = list.iter().filter(|c| c.api).map(|c| c.key.clone()).collect();
             }
-            // jumping straight to the bank exports (dev aid): N26's, or the keys in FINANCE_DESKTOP_SOURCES_OPEN
+            // jumping straight to the bank exports (dev aid): N26's, or the keys in ANSER_DESKTOP_SOURCES_OPEN
             if w.step == Step::FileSources && w.chosen.is_empty() {
-                let want = std::env::var("FINANCE_DESKTOP_SOURCES_OPEN").unwrap_or_else(|_| "n26".into());
+                let want = std::env::var("ANSER_DESKTOP_SOURCES_OPEN").unwrap_or_else(|_| "n26".into());
                 w.chosen = want.split(',').map(String::from).filter(|k| list.iter().any(|c| &c.key == k)).collect();
             }
             w.catalog = list;
@@ -436,7 +436,7 @@ impl Wiz {
                 p.insert("base_currency".into(), json!(pr.base_currency.to_uppercase()));
             }
             if p.get("base_currency").and_then(Value::as_str).is_none_or(str::is_empty) {
-                p.insert("base_currency".into(), json!(finance_core::locale::detect().0));
+                p.insert("base_currency".into(), json!(anser_core::locale::detect().0));
             }
             for (k, v) in [("name", &pr.name), ("home_country", &pr.home_country), ("home_city", &pr.home_city)] {
                 if !v.is_empty() {
@@ -507,7 +507,7 @@ impl Wiz {
     /// the app starts again on the one in use before); the rest closes.
     fn leave(self) {
         #[cfg(not(target_family = "wasm"))]
-        if finance_core::profiles::cancel_unfinished().unwrap_or(false) {
+        if anser_core::profiles::cancel_unfinished().unwrap_or(false) {
             crate::pages::account::relaunch();
         }
         self.open.set(false);
@@ -585,24 +585,24 @@ impl Wiz {
     fn connect(self) {
         let typed = Self::val(self.url);
         // the likeliest address, to tell whether this computer's own server is meant
-        let url = finance_core::sync::server_candidates(&typed).into_iter().next().unwrap_or_default();
+        let url = anser_core::sync::server_candidates(&typed).into_iter().next().unwrap_or_default();
         if url.is_empty() {
             self.note.set(Some((false, "Enter the server's address.".into())));
             return;
         }
         self.busy.set(true);
         // this machine's server: reused when it answers, else started (the app owns it)
-        let local = finance_core::local_server::is_loopback(&url) && !android();
+        let local = anser_core::local_server::is_loopback(&url) && !android();
         self.note.set(local.then(|| (true, "Starting the local server…".to_string())));
         ui::task(async move {
             let r = blocking(move || {
                 if local {
-                    finance_core::local_server::ensure(&url, &finance_core::cache::dir().join("anser-server.log"))?;
+                    anser_core::local_server::ensure(&url, &anser_core::cache::dir().join("anser-server.log"))?;
                 }
                 // any scheme, port or tailnet short name: the address that answers
-                let url = finance_core::sync::find_server(if local { &url } else { &typed }).map_err(|e| format!("{e:#}"))?;
-                finance_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
-                finance_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
+                let url = anser_core::sync::find_server(if local { &url } else { &typed }).map_err(|e| format!("{e:#}"))?;
+                anser_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
+                anser_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
             })
             .await
             .unwrap_or_else(|e| Err(format!("{e:?}")));
@@ -672,7 +672,7 @@ impl Wiz {
     fn send_code(self, code: String) {
         self.busy.set(true);
         self.note.set(None);
-        let server = finance_core::cache::server_url();
+        let server = anser_core::cache::server_url();
         ui::task(async move {
             // the browser: a session cookie from the server it came from
             #[cfg(target_family = "wasm")]
@@ -685,7 +685,7 @@ impl Wiz {
                 }
             };
             #[cfg(not(target_family = "wasm"))]
-            let r = blocking(move || finance_core::auth::pair(&server, &code, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}")))
+            let r = blocking(move || anser_core::auth::pair(&server, &code, &anser_core::auth::default_device_name()).map_err(|e| format!("{e:#}")))
                 .await
                 .unwrap_or_else(|e| Err(format!("{e:?}")));
             self.busy.set(false);
@@ -720,7 +720,7 @@ impl Wiz {
         }
         self.busy.set(true);
         self.note.set(None);
-        let server = finance_core::cache::server_url();
+        let server = anser_core::cache::server_url();
         ui::task(async move {
             // the browser: the account and its session cookie in one call
             #[cfg(target_family = "wasm")]
@@ -736,7 +736,7 @@ impl Wiz {
                 }
             };
             #[cfg(not(target_family = "wasm"))]
-            let r = blocking(move || finance_core::auth::signup(&server, &name, &email, &invite, &finance_core::auth::default_device_name()).map(|a| (a.data, a.note)).map_err(|e| format!("{e:#}")))
+            let r = blocking(move || anser_core::auth::signup(&server, &name, &email, &invite, &anser_core::auth::default_device_name()).map(|a| (a.data, a.note)).map_err(|e| format!("{e:#}")))
                 .await
                 .unwrap_or_else(|e| Err(format!("{e:?}")));
             self.busy.set(false);
@@ -820,7 +820,7 @@ impl Wiz {
 
     #[cfg(not(target_family = "wasm"))]
     fn protect(self) {
-        use finance_core::{backups, replica};
+        use anser_core::{backups, replica};
         let want_enc = self.protect_on.get_untracked() && !self.sealed.get_untracked();
         let want_key = self.seal_backups.get_untracked() && self.offer_key();
         let plan = onboarding::protect_plan(self.protect_on.get_untracked(), self.passphrase.get_untracked(), self.keyring.get_untracked());
@@ -849,7 +849,7 @@ impl Wiz {
                 }
                 let mut public = None;
                 if want_key {
-                    let (text, p) = finance_engine::archive::generate_identity();
+                    let (text, p) = anser_engine::archive::generate_identity();
                     backups::store_identity(&text).map_err(|e| format!("couldn't keep the backup key: {e:#}"))?;
                     public = Some(p);
                 }

@@ -12,11 +12,11 @@
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-use finance_core::exposure::class::{self, AssetClass, BondKind, Classification, Mix};
-use finance_core::exposure::{self, Exposure, Kind, Position, Venue, WEIGHTS_AS_OF, venue_of};
-use finance_core::fees::{self, Plan};
-use finance_core::portfolio::Account;
-use finance_core::{Bundle, rebalance, risk};
+use anser_core::exposure::class::{self, AssetClass, BondKind, Classification, Mix};
+use anser_core::exposure::{self, Exposure, Kind, Position, Venue, WEIGHTS_AS_OF, venue_of};
+use anser_core::fees::{self, Plan};
+use anser_core::portfolio::Account;
+use anser_core::{Bundle, rebalance, risk};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -393,9 +393,9 @@ fn all_positions(b: &Bundle) -> Vec<Position> {
     let mut v = broker_positions(b);
     let class = |k: &str| b.arr(&["investments", "classes"]).iter()
         .find(|c| c.get("key").and_then(Value::as_str) == Some(k)).and_then(|c| c.get("value")?.as_f64());
-    let fund = finance_core::base::get().fund_name();
+    let fund = anser_core::base::get().fund_name();
     if let Some(f) = class(&fund).filter(|x| *x > 0. && !fund.is_empty()) {
-        v.push(Position { symbol: finance_core::invest::fund_proxy(b), label: fund.clone(), description: String::new(), currency: fmt::base_ccy(),
+        v.push(Position { symbol: anser_core::invest::fund_proxy(b), label: fund.clone(), description: String::new(), currency: fmt::base_ccy(),
             value_hkd: f, kind: Kind::Fund, venue: Venue::FundHouse });
     }
     if let Some(total) = class("Crypto").filter(|x| *x > 0.) {
@@ -508,7 +508,7 @@ fn together(s: &Store, m: &Model) -> Option<View> {
     if risks.is_empty() {
         return None;
     }
-    let mut series: Vec<(String, &[finance_core::Bar])> = held.iter().filter_map(|h| Some((h.symbol.clone(), s.ledger.bars.get(&h.symbol)?.as_slice()))).collect();
+    let mut series: Vec<(String, &[anser_core::Bar])> = held.iter().filter_map(|h| Some((h.symbol.clone(), s.ledger.bars.get(&h.symbol)?.as_slice()))).collect();
     if m.extra.proxy_bars.len() > 30 {
         series.push(("FlexInvest".into(), m.extra.proxy_bars.as_slice()));
     }

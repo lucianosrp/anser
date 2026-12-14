@@ -1,5 +1,5 @@
 //! Source tracking: a timeline of every data source, one bar per source
-//! from its first row to its last (finance_core::coverage). A hole in a bar
+//! from its first row to its last (anser_core::coverage). A hole in a bar
 //! is a statement gap; a bank behind the broker or an exchange is called
 //! out above the chart, since its missing transfers count twice in net
 //! worth until the statement is uploaded.
@@ -12,8 +12,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use chrono::{Datelike, Duration, NaiveDate};
-use finance_core::capabilities::Capabilities;
-use finance_core::coverage::{self, Lag, Track};
+use anser_core::capabilities::Capabilities;
+use anser_core::coverage::{self, Lag, Track};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 
@@ -34,7 +34,7 @@ pub struct Cov {
 impl Cov {
     pub fn new() -> Self {
         // dev and screenshot aid
-        Cov { all: signal(std::env::var("FINANCE_DESKTOP_COVERAGE").is_ok_and(|v| v == "all")), open: signal(None) }
+        Cov { all: signal(std::env::var("ANSER_DESKTOP_COVERAGE").is_ok_and(|v| v == "all")), open: signal(None) }
     }
 }
 

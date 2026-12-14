@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use finance_core::cache;
+use anser_core::cache;
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -59,9 +59,9 @@ impl Tab {
         !(crate::ui::WEB && matches!(self, Tab::Sync | Tab::Assistants))
     }
 
-    /// `FINANCE_DESKTOP_SETTINGS_TAB=sync` (dev and screenshot aid)
+    /// `ANSER_DESKTOP_SETTINGS_TAB=sync` (dev and screenshot aid)
     fn from_env() -> Tab {
-        let v = std::env::var("FINANCE_DESKTOP_SETTINGS_TAB").unwrap_or_default().to_lowercase();
+        let v = std::env::var("ANSER_DESKTOP_SETTINGS_TAB").unwrap_or_default().to_lowercase();
         Tab::ALL.into_iter().find(|t| !v.is_empty() && t.label().to_lowercase().starts_with(&v)).unwrap_or_default()
     }
 }
@@ -125,13 +125,13 @@ impl Set {
             let r: Result<Result<(String, std::time::Duration), String>, String> = {
                 // the browser's server is the page's own
                 let _ = &url;
-                Ok(finance_core::sync::healthz(&url).map(|d| (url.clone(), d)).map_err(|e| format!("{e:#}")))
+                Ok(anser_core::sync::healthz(&url).map(|d| (url.clone(), d)).map_err(|e| format!("{e:#}")))
             };
             #[cfg(not(target_family = "wasm"))]
             let r = blocking(move || {
                 let found = || -> anyhow::Result<_> {
-                    let url = finance_core::sync::find_server(&url)?;
-                    Ok((url.clone(), finance_core::sync::healthz(&url)?))
+                    let url = anser_core::sync::find_server(&url)?;
+                    Ok((url.clone(), anser_core::sync::healthz(&url)?))
                 };
                 found().map_err(|e| format!("{e:#}"))
             }).await;
@@ -249,7 +249,7 @@ fn swatch(color: &str, on: bool, press: impl Fn() + 'static) -> View {
         .cursor(Cursor::Pointer).on_press(move |_: &PressEvent| press())
 }
 
-pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: finance_core::capabilities::Capabilities) -> Vec<AnyElement> {
+pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: anser_core::capabilities::Capabilities) -> Vec<AnyElement> {
     let version = caps.server_version().map(String::from);
     let hooks = Rc::new(hooks);
     // who we are decides if Admin is a tab: ask once, whatever tab is open
@@ -447,7 +447,7 @@ fn sync_tab(set: Set, hooks: &Rc<Hooks>, synced: Option<i64>, version: Option<St
         Conn::Ok(s) => Some(ui::caption_wrap(s).text_color(ui::money_in())),
         Conn::Failed(s) => Some(ui::caption_wrap(s).text_color(ui::money_out())),
     };
-    let env = std::env::var("FINANCE_SERVER").ok();
+    let env = std::env::var("ANSER_SERVER").ok();
     let doctor = hooks.doctor.clone();
     let server = ui::card().gap(px(4.0))
         .child(row("URL", field(set.server, "https://your-server.tailXXXX.ts.net:8787", move || set.save())))
@@ -458,10 +458,10 @@ fn sync_tab(set: Set, hooks: &Rc<Hooks>, synced: Option<i64>, version: Option<St
             .when_some(conn, |d, c| d.child(c)))
         .when_some(set.note.get(), |d, n| d.child(ui::caption_wrap(n)))
         .child(row("In use", ui::caption(cache::server_url()).text_color(theme().foreground)))
-        .child(row("App", ui::caption(finance_core::VERSION)))
+        .child(row("App", ui::caption(anser_core::VERSION)))
         .when_some(version, |d, v| d.child(row("Server", ui::caption(v))))
         .child(row("Saved in", ui::caption_wrap(cache::server_file().display().to_string())))
-        .when_some(env, |d, e| d.child(ui::caption_wrap(format!("$FINANCE_SERVER is set ({e}) and wins over the file for this session."))
+        .when_some(env, |d, e| d.child(ui::caption_wrap(format!("$ANSER_SERVER is set ({e}) and wins over the file for this session."))
             .text_color(ui::tok("warning"))))
         .child(ui::caption_wrap("Not affiliated with the banks, brokers or brands shown: logos only mark where your data comes from. Not financial advice. Never places trades or moves money.").pt(px(6.0)));
 

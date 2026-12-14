@@ -7,8 +7,8 @@
 //! parsed and held until you press *Upload*) or *Dismiss* (remembered: those
 //! files aren't suggested again).
 //!
-//! Its settings live in `downloads.toml`; `FINANCE_DESKTOP_DOWNLOADS_FILE`
-//! uses another file and `FINANCE_DESKTOP_DOWNLOADS=/dir` scans that folder
+//! Its settings live in `downloads.toml`; `ANSER_DESKTOP_DOWNLOADS_FILE`
+//! uses another file and `ANSER_DESKTOP_DOWNLOADS=/dir` scans that folder
 //! (a dev and screenshot aid, as in the GPUI app).
 //!
 //! Changed from the GPUI app: no rescan on window focus (NSH has no such

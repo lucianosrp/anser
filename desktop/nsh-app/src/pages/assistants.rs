@@ -1,7 +1,7 @@
 //! Settings › Assistants: switch MCP on, make and revoke keys, and the
 //! ready-to-paste setup for each client. Assistants such as Claude or Codex
 //! read the finances through the server's /mcp (read-only, tailnet only).
-//! The logic (requests, snippets, the Test call) is `finance_core::mcp_setup`.
+//! The logic (requests, snippets, the Test call) is `anser_core::mcp_setup`.
 //!
 //! * The switch and the key list come from GET /api/mcp; the switch updates
 //!   at once and reverts, with a note, if the server says no.
@@ -15,10 +15,10 @@
 //! opened by one rule (`forget` clears `loaded`) instead of a `refresh` hook
 //! per tab; the "Copied" state is one signal, not one field per panel; the
 //! web build's branches are gone (this app has none); and the dev aid is
-//! one variable, `FINANCE_DESKTOP_MCP=stub` (made-up keys, no server, a
+//! one variable, `ANSER_DESKTOP_MCP=stub` (made-up keys, no server, a
 //! fake key on Create), kept only so the tab can be looked at in `--demo`.
 
-use finance_core::mcp_setup::{self as mcp, AssistantClient, McpKey, McpStatus};
+use anser_core::mcp_setup::{self as mcp, AssistantClient, McpKey, McpStatus};
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -65,7 +65,7 @@ pub struct Mcp {
 }
 
 fn stub() -> bool {
-    std::env::var("FINANCE_DESKTOP_MCP").is_ok_and(|v| v.starts_with("stub"))
+    std::env::var("ANSER_DESKTOP_MCP").is_ok_and(|v| v.starts_with("stub"))
 }
 
 fn now_ms() -> i64 {
@@ -77,7 +77,7 @@ fn today() -> String {
 }
 
 fn key_name(c: AssistantClient) -> String {
-    mcp::default_key_name(c, &finance_core::auth::default_device_name(), &today())
+    mcp::default_key_name(c, &anser_core::auth::default_device_name(), &today())
 }
 
 fn stub_status() -> McpStatus {
@@ -183,10 +183,10 @@ impl Mcp {
         self.copied.set(None);
         if stub() {
             self.fresh.set(Some(Fresh { client, name, token: "fin_mcp_3f9a1c7d52e84b06a1d9c0e7b25f8a34".into(),
-                url: mcp::endpoint("https://finance.example.ts.net:8787") }));
+                url: mcp::endpoint("https://anser.example.ts.net:8787") }));
             return;
         }
-        let url = mcp::endpoint(&finance_core::cache::server_url());
+        let url = mcp::endpoint(&anser_core::cache::server_url());
         self.creating.set(true);
         ui::task(async move {
             let r = mcp::create_key(&name).await;
@@ -309,7 +309,7 @@ const LEDE: &str = "Assistants such as Claude or Codex can read your finances th
 /// The installed `anser` (scripts/install.sh) serves it, not this binary;
 /// with no install there is no card.
 fn local_card(m: Mcp) -> Option<View> {
-    let bin = finance_core::doctor::DesktopPaths::user().bin;
+    let bin = anser_core::doctor::DesktopPaths::user().bin;
     if !bin.exists() {
         return None;
     }

@@ -7,7 +7,7 @@
 use std::rc::Rc;
 
 use chrono::Duration;
-use finance_core::{Bundle, Kind, Ledger};
+use anser_core::{Bundle, Kind, Ledger};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -237,7 +237,7 @@ fn wallets_card(wallets: &[&Value]) -> View {
 fn recent(ledger: &Ledger) -> View {
     let cutoff = (crate::store::today() - Duration::days(30)).format("%Y-%m-%d").to_string();
     let (mut buys, mut spent) = (0usize, 0.);
-    let mut rows: Vec<(&finance_core::Entry, &str)> = Vec::with_capacity(RECENT);
+    let mut rows: Vec<(&anser_core::Entry, &str)> = Vec::with_capacity(RECENT);
     for e in ledger.entries.iter().filter(|e| e.kind == Kind::Crypto) {
         let in_window = e.date >= cutoff;
         if rows.len() >= RECENT && !in_window {

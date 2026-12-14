@@ -25,7 +25,7 @@
 //!   is never gone before it was seen; no dialog that locks the window.
 //! * The eight "code slots" widget is a plain field that keeps only a code's
 //!   own characters, with a Paste button; the sending rule (once per code,
-//!   `finance_core::signin::CodeSubmit`) is the same.
+//!   `anser_core::signin::CodeSubmit`) is the same.
 //! * "Run setup again" (by Save) opens the setup wizard (crate::onboarding)
 //!   over the whole window; in the demo it is "Set up for real" (a restart
 //!   on your own data, into the wizard), as in the demo menu.
@@ -41,9 +41,9 @@
 
 use std::rc::Rc;
 
-use finance_core::avatar::{Color, Kind, PRESETS, Spec};
-use finance_core::client::{self, Request, WhoAmI};
-use finance_core::signin::CodeSubmit;
+use anser_core::avatar::{Color, Kind, PRESETS, Spec};
+use anser_core::client::{self, Request, WhoAmI};
+use anser_core::signin::CodeSubmit;
 use nsh_base::theme;
 use nsh_core::element::{input, pick_paths};
 use nsh_core::file_dialog::OpenDialog;
@@ -196,7 +196,7 @@ impl Acct {
                     #[cfg(not(target_family = "wasm"))]
                     if !crate::store::demo() {
                         if let Some(u) = &w.user {
-                            let _ = finance_core::profiles::set_identity(&u.name, Some(u.id));
+                            let _ = anser_core::profiles::set_identity(&u.name, Some(u.id));
                         }
                     }
                     self.who.set(Who::Known(w));
@@ -206,7 +206,7 @@ impl Acct {
                     return;
                 }
             }
-            if finance_core::signin::needed() {
+            if anser_core::signin::needed() {
                 return;
             }
             self.refresh_mine().await;
@@ -255,16 +255,16 @@ impl Acct {
         ui::task(async move {
             match client::send(Request::new("GET", path)).await {
                 // the browser has no files: the picture it fetched with the data
-                // (finance_core::preload) is the one the avatar draws
+                // (anser_core::preload) is the one the avatar draws
                 #[cfg(target_family = "wasm")]
                 Ok(r) if r.status == 200 && r.body.starts_with(b"\x89PNG") => {
-                    finance_core::preload::set_avatar(Some(r.body));
+                    anser_core::preload::set_avatar(Some(r.body));
                     self.av_busy.set(false);
                 }
                 #[cfg(not(target_family = "wasm"))]
                 Ok(r) if r.status == 200 && r.body.starts_with(b"\x89PNG") => {
                     let stamp = self.spec().updated.unwrap_or(0);
-                    let file = finance_core::cache::dir().join(format!("avatar-{stamp}.png"));
+                    let file = anser_core::cache::dir().join(format!("avatar-{stamp}.png"));
                     let out = file.clone();
                     let saved = blocking(move || std::fs::create_dir_all(out.parent().unwrap_or(std::path::Path::new("."))).and_then(|_| std::fs::write(&out, &r.body))).await;
                     if matches!(saved, Ok(Ok(()))) {
@@ -290,7 +290,7 @@ impl Acct {
     /// (they ask again knowingly); not while a request is out.
     fn pair_asked(self, signed: Rc<dyn Fn()>) {
         let code = self.code.get_untracked();
-        if let Some(why) = finance_core::signin::code_problem(&code) {
+        if let Some(why) = anser_core::signin::code_problem(&code) {
             self.pair_note.set(Some((false, why.into())));
             return;
         }
@@ -304,7 +304,7 @@ impl Acct {
     /// The field changed: keep a code's own characters, and send it by itself
     /// once it is whole (once per code: a refused one waits for the owner).
     fn typed_code(self, typed: &str, signed: Rc<dyn Fn()>) {
-        let code = finance_core::signin::clean_code(typed);
+        let code = anser_core::signin::clean_code(typed);
         self.code.set(code.clone());
         let mut s = self.submit.get_untracked();
         if s.auto(&code) {
@@ -316,7 +316,7 @@ impl Acct {
     fn paste(self, signed: Rc<dyn Fn()>) {
         ui::task(async move {
             self.pair_note.set(None);
-            match finance_core::signin::pasted_code(&clipboard_text().await) {
+            match anser_core::signin::pasted_code(&clipboard_text().await) {
                 Ok(code) => self.typed_code(&code, signed),
                 Err(why) => self.pair_note.set(Some((false, why.into()))),
             }
@@ -326,7 +326,7 @@ impl Acct {
     fn pair(self, signed: Rc<dyn Fn()>) {
         let code = self.code.get_untracked();
         let name = self.device_name.get_untracked().trim().to_string();
-        let server = finance_core::cache::server_url();
+        let server = anser_core::cache::server_url();
         self.pairing.set(true);
         self.pair_note.set(None);
         ui::task(async move {
@@ -334,15 +334,15 @@ impl Acct {
             #[cfg(target_family = "wasm")]
             let r: Result<Result<WebDev, String>, String> = {
                 let _ = (&server, &name);
-                let body = json!({"code": code, "resume_key": finance_core::signin::resume_key()});
+                let body = json!({"code": code, "resume_key": anser_core::signin::resume_key()});
                 Ok(match client::send(Request::new("POST", "/api/login").json(&body)).await {
                     Ok(resp) if resp.ok() => Ok(WebDev { name: "this browser".into() }),
-                    Ok(resp) => Err(finance_core::signin::refusal(resp.status, &resp.json())),
+                    Ok(resp) => Err(anser_core::signin::refusal(resp.status, &resp.json())),
                     Err(e) => Err(e),
                 })
             };
             #[cfg(not(target_family = "wasm"))]
-            let r = blocking(move || finance_core::auth::pair(&server, &code, &name).map_err(|e| format!("{e:#}"))).await;
+            let r = blocking(move || anser_core::auth::pair(&server, &code, &name).map_err(|e| format!("{e:#}"))).await;
             self.pairing.set(false);
             let mut s = self.submit.get_untracked();
             s.answered();
@@ -351,7 +351,7 @@ impl Acct {
                 Ok(Ok(d)) => {
                     self.pair_note.set(Some((true, format!("Paired as {}.", d.name))));
                     self.code.set(String::new());
-                    finance_core::signin::signed_in();
+                    anser_core::signin::signed_in();
                     self.refresh();
                     signed();
                 }
@@ -393,7 +393,7 @@ impl Acct {
     fn sign_out_now(self, good: bool) {
         self.ask.set(None);
         self.exit.set(Exit::Working);
-        let server = finance_core::cache::server_url();
+        let server = anser_core::cache::server_url();
         ui::task(async move {
             // the browser: the server ends the session, the page reloads on the sign-in screen
             #[cfg(target_family = "wasm")]
@@ -403,7 +403,7 @@ impl Acct {
                 return leave();
             }
             #[cfg(not(target_family = "wasm"))]
-            let r = blocking(move || finance_core::auth::logout(&server, !good).map_err(|e| format!("{e:#}"))).await;
+            let r = blocking(move || anser_core::auth::logout(&server, !good).map_err(|e| format!("{e:#}"))).await;
             #[cfg(not(target_family = "wasm"))]
             match r {
                 Ok(Ok(Some(code))) => {
@@ -427,9 +427,9 @@ impl Acct {
                 Ok(_) => {
                     #[cfg(not(target_family = "wasm"))]
                     {
-                        let me = finance_core::profiles::active();
-                        if finance_core::profiles::remove(&me.id).is_err() {
-                            let _ = finance_core::auth::forget(&finance_core::cache::server_url());
+                        let me = anser_core::profiles::active();
+                        if anser_core::profiles::remove(&me.id).is_err() {
+                            let _ = anser_core::auth::forget(&anser_core::cache::server_url());
                         }
                     }
                     relaunch();
@@ -536,7 +536,7 @@ impl Acct {
             }
         };
         let mut p = self.profile_map();
-        p.entry("base_currency").or_insert(json!(finance_core::locale::detect().0));
+        p.entry("base_currency").or_insert(json!(anser_core::locale::detect().0));
         p.insert("avatar_kind".into(), json!("initials"));
         p.insert("avatar_initials".into(), json!(letters));
         p.insert("avatar_color".into(), json!(color.map(Color::key).unwrap_or_default()));
@@ -577,18 +577,18 @@ impl Default for Acct {
 #[cfg(target_family = "wasm")]
 pub(super) fn leave() {
     // the session is the server's to end: the page again, on the sign-in screen
-    finance_core::signin::user_action();
+    anser_core::signin::user_action();
     relaunch()
 }
 
 #[cfg(not(target_family = "wasm"))]
 pub(super) fn leave() -> ! {
-    let p = finance_core::profiles::active();
-    let _ = finance_core::auth::forget_key(&p.token_key);
-    if finance_core::profiles::list().len() > 1 {
-        let _ = finance_core::profiles::remove(&p.id);
+    let p = anser_core::profiles::active();
+    let _ = anser_core::auth::forget_key(&p.token_key);
+    if anser_core::profiles::list().len() > 1 {
+        let _ = anser_core::profiles::remove(&p.id);
     } else {
-        let _ = std::fs::remove_dir_all(finance_core::profiles::dir_of(&p.id));
+        let _ = std::fs::remove_dir_all(anser_core::profiles::dir_of(&p.id));
     }
     relaunch()
 }
@@ -611,11 +611,11 @@ pub(crate) fn relaunch() {
 #[derive(Default)]
 pub(crate) struct Restart<'a> {
     /// the account *Add an account…* just made: this start keeps it though it
-    /// has not signed in yet (`FINANCE_DESKTOP_ADDING`, as the GPUI app's)
+    /// has not signed in yet (`ANSER_DESKTOP_ADDING`, as the GPUI app's)
     pub adding: Option<&'a str>,
     /// `--demo` goes (leaving the demo) or comes (trying it)
     pub demo: Option<bool>,
-    /// open the setup wizard at the next start (`FINANCE_DESKTOP_SETUP`)
+    /// open the setup wizard at the next start (`ANSER_DESKTOP_SETUP`)
     pub setup: bool,
 }
 
@@ -624,18 +624,18 @@ pub(crate) struct Restart<'a> {
 pub(crate) fn restart(how: &Restart) {
     // the page again: with `?demo=1` to try the demo, without to leave it
     let _ = match how.demo {
-        Some(true) => finance_core::demo::enter_web(),
-        Some(false) => finance_core::demo::leave_web(),
-        None => finance_core::sync::pull().is_ok(),
+        Some(true) => anser_core::demo::enter_web(),
+        Some(false) => anser_core::demo::leave_web(),
+        None => anser_core::sync::pull().is_ok(),
     };
 }
 
 #[cfg(not(target_family = "wasm"))]
 pub(crate) fn restart(how: &Restart) -> ! {
     // exec doesn't run Drop: stop the local server this app owns first
-    finance_core::local_server::stop_owned();
+    anser_core::local_server::stop_owned();
     // exe_path: after an update replaced the file, current_exe ends in " (deleted)"
-    if let Ok(exe) = finance_core::selfupdate::exe_path() {
+    if let Ok(exe) = anser_core::selfupdate::exe_path() {
         let mut cmd = std::process::Command::new(&exe);
         let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).filter(|a| !(how.demo.is_some() && a == "--demo")).collect();
         if how.demo == Some(true) {
@@ -709,7 +709,7 @@ fn other_devices(mine: &Value, this: i64) -> Vec<Dev> {
 
 /// A one-time code, big, with Copy and what it is for.
 pub(super) fn code_row(copied: Signal<bool>, code: &str, what: String) -> View {
-    let shown = finance_core::signin::format_code(code);
+    let shown = anser_core::signin::format_code(code);
     let copy = shown.clone();
     let is_copied = copied.get();
     view().flex_row().flex_wrap().items_center().gap(px(12.0))
@@ -727,7 +727,7 @@ fn code_field(a: Acct, signed: Rc<dyn Fn()>) -> View {
     let (s1, s2) = (signed.clone(), signed);
     view().w(px(150.0)).h(px(30.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
         .child(input().w_full().text_size(px(ts::BODY)).font_family("monospace").placeholder("ABCD-EFGH")
-            .value(move || finance_core::signin::format_code(&a.code.get()))
+            .value(move || anser_core::signin::format_code(&a.code.get()))
             .on_change(move |v: &str| a.typed_code(v, s1.clone()))
             .on_submit(move |_: &str| a.pair_asked(s2.clone())))
 }
@@ -852,7 +852,7 @@ fn labelled(label: &str, f: View, w: f32) -> View {
 }
 
 fn you(a: Acct, setup: Rc<dyn Fn()>) -> View {
-    let locale = finance_core::locale::detect();
+    let locale = anser_core::locale::detect();
     ui::card().gap(px(10.0))
         .child(avatar_editor(a))
         .child(view().h(px(1.0)).bg(theme().border))
@@ -1041,7 +1041,7 @@ fn default_device_name() -> String {
     #[cfg(target_family = "wasm")]
     return "this browser".into();
     #[cfg(not(target_family = "wasm"))]
-    finance_core::auth::default_device_name()
+    anser_core::auth::default_device_name()
 }
 
 /// Where this device keeps its sign-in.
@@ -1049,7 +1049,7 @@ fn token_label() -> String {
     #[cfg(target_family = "wasm")]
     return "this browser's session cookie".into();
     #[cfg(not(target_family = "wasm"))]
-    finance_core::auth::store_label()
+    anser_core::auth::store_label()
 }
 
 /// What the browser's sign-in answers with (the desktop's is the device the

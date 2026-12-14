@@ -14,12 +14,12 @@
 //!
 //! With almost no rules, the Rules and Categorize tabs offer the starter
 //! set. Reads come from the local copy; every change goes to the server
-//! (`finance_core::categories`), and its reply is shown at once (the
+//! (`anser_core::categories`), and its reply is shown at once (the
 //! categories and rules it carries) while the copy syncs in the background.
 //!
 //! Changed from the GPUI page:
 //! * The reply of a write is shown from the page's own copy and also
-//!   handed to `finance_core::categories::set`, so the icons everywhere
+//!   handed to `anser_core::categories::set`, so the icons everywhere
 //!   follow at once; the ledger itself is replaced by the background sync
 //!   instead of being patched in place.
 //! * "Edit rule" on a suggestion opens a form inside its card (pattern,
@@ -43,8 +43,8 @@ mod suggest;
 
 use std::rc::Rc;
 
-use finance_core::categories::{self as cats, Category, Preview, Rule, Suggestions, TestResult};
-use finance_core::client::{BoxFuture, Reply, Request};
+use anser_core::categories::{self as cats, Category, Preview, Rule, Suggestions, TestResult};
+use anser_core::client::{BoxFuture, Reply, Request};
 use nsh_base::{popover, theme};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -66,9 +66,9 @@ pub enum Tab {
 impl Tab {
     const ALL: [(&'static str, Tab); 3] = [("Categories", Tab::Categories), ("Rules", Tab::Rules), ("Categorize Other", Tab::Suggest)];
 
-    /// FINANCE_DESKTOP_CATS_TAB=rules|suggest (dev and screenshots), as the GPUI app.
+    /// ANSER_DESKTOP_CATS_TAB=rules|suggest (dev and screenshots), as the GPUI app.
     fn from_env() -> Self {
-        match std::env::var("FINANCE_DESKTOP_CATS_TAB").as_deref() {
+        match std::env::var("ANSER_DESKTOP_CATS_TAB").as_deref() {
             Ok("rules") => Tab::Rules,
             Ok("suggest") | Ok("other") => Tab::Suggest,
             _ => Tab::Categories,
@@ -125,7 +125,7 @@ pub struct Cats {
 
 impl Cats {
     pub fn new() -> Self {
-        let tested_desc = std::env::var("FINANCE_DESKTOP_CATS_TEST").unwrap_or_default();
+        let tested_desc = std::env::var("ANSER_DESKTOP_CATS_TEST").unwrap_or_default();
         Cats {
             tab: signal(Tab::from_env()),
             started: signal(false),
@@ -167,7 +167,7 @@ impl Cats {
 
     /// What a tab needs from the server when it opens.
     fn on_tab(self) {
-        if finance_core::signin::needed() {
+        if anser_core::signin::needed() {
             return;
         }
         match self.tab.get_untracked() {
@@ -184,7 +184,7 @@ impl Cats {
         }
         self.load_error.set(None);
         ui::task(async move {
-            match reply_json(finance_core::client::send(Request::new("GET", "/api/rules")).await) {
+            match reply_json(anser_core::client::send(Request::new("GET", "/api/rules")).await) {
                 Ok(v) => {
                     let rev = v["data_rev"].as_i64().unwrap_or(0);
                     if let Ok(rules) = serde_json::from_value::<Vec<Rule>>(v["rules"].clone()) {
@@ -301,7 +301,7 @@ fn rules_now(s: &Store, c: Cats) -> Vec<Rule> {
 fn picker_names(s: &Store, table: &[Category]) -> Vec<String> {
     names_of(table, || {
         s.ledger.entries.iter()
-            .filter(|e| matches!(e.kind, finance_core::Kind::Bank | finance_core::Kind::Card))
+            .filter(|e| matches!(e.kind, anser_core::Kind::Bank | anser_core::Kind::Card))
             .map(|e| e.category.clone())
             .collect()
     })
@@ -613,7 +613,7 @@ mod tests {
 
     #[test]
     fn replies_turn_into_json_or_words() {
-        use finance_core::client::Response;
+        use anser_core::client::Response;
         let ok = Ok(Response { status: 200, body: br#"{"a":1}"#.to_vec() });
         assert_eq!(reply_json(ok).unwrap()["a"], 1);
         let bad = Ok(Response { status: 403, body: br#"{"error":"nope"}"#.to_vec() });

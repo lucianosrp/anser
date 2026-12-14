@@ -93,7 +93,7 @@ pub fn pascal(kebab: &str) -> String {
 
 /// The icon the owner picked for a category (a [`NAMED`] one), if any.
 pub fn picked(category: &str) -> Option<String> {
-    let k = kebab(&finance_core::categories::icon(category)?);
+    let k = kebab(&anser_core::categories::icon(category)?);
     NAMED.contains(&k.as_str()).then_some(k)
 }
 
@@ -115,7 +115,7 @@ fn kebab(name: &str) -> String {
 
 /// The icon for a category: the owner's pick, else one matched from the name.
 pub fn icon(category: &str) -> String {
-    if let Some(pick) = finance_core::categories::icon(category) {
+    if let Some(pick) = anser_core::categories::icon(category) {
         let k = kebab(&pick);
         if crate::icon::has(&k) {
             return k;

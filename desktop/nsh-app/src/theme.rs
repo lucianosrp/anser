@@ -243,13 +243,13 @@ fn hex_color(s: &str) -> bool {
     s.strip_prefix('#').is_some_and(|h| matches!(h.len(), 6 | 8) && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// `$FINANCE_DESKTOP_THEME` (dev and screenshots), else
-/// `~/.config/finance-desktop/theme.toml`.
+/// `$ANSER_DESKTOP_THEME` (dev and screenshots), else
+/// `~/.config/anser/theme.toml`.
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_THEME") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_THEME") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("theme.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("theme.toml")
 }
 
 /// theme.toml's text: the file on the desktop, localStorage in a browser
@@ -269,7 +269,7 @@ fn write_text(s: String) -> Result<(), String> {
 }
 
 #[cfg(target_family = "wasm")]
-const WEB_KEY: &str = "finance-theme";
+const WEB_KEY: &str = "anser-theme";
 
 #[cfg(target_family = "wasm")]
 fn read_text() -> Option<String> {

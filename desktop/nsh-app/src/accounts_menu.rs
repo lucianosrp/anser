@@ -2,7 +2,7 @@
 //! avatar): whose data this is, and the way to another account. As the GPUI
 //! app's (desktop/app/src/accounts_menu.rs), with what changed:
 //!
-//! * Every account on this computer (finance_core::profiles: one per server
+//! * Every account on this computer (anser_core::profiles: one per server
 //!   and user, each with its own local copy and token), a tick on the one in
 //!   use; picking another switches to it and starts the app again on it
 //!   (every page, cache and key starts clean, so nothing of one account's
@@ -18,7 +18,7 @@
 //!   the flag. No accounts are listed or made from it.
 
 
-use finance_core::profiles::{self, Profile};
+use anser_core::profiles::{self, Profile};
 use nsh_base::{menu, menu_item, sheet, theme};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -34,11 +34,11 @@ use crate::Ui;
 /// Set for the next start only by *Add an account…*: the profile it made,
 /// which the start's pruning of unfinished accounts keeps. Any later start
 /// that has not signed in drops it. The GPUI app's name for it.
-pub const ADDING_ENV: &str = "FINANCE_DESKTOP_ADDING";
+pub const ADDING_ENV: &str = "ANSER_DESKTOP_ADDING";
 
 /// Set for the next start only by the demo's "Set up for real": it opens the
 /// setup wizard. The GPUI app's name for it.
-pub const SETUP_ENV: &str = "FINANCE_DESKTOP_SETUP";
+pub const SETUP_ENV: &str = "ANSER_DESKTOP_SETUP";
 
 /// The add-an-account sheet's state.
 #[derive(Clone, Copy)]
@@ -50,7 +50,7 @@ pub struct Add {
 
 impl Add {
     pub fn new() -> Self {
-        Add { open: signal(false), url: signal(finance_core::cache::server_url()), note: signal(None) }
+        Add { open: signal(false), url: signal(anser_core::cache::server_url()), note: signal(None) }
     }
 }
 
@@ -115,7 +115,7 @@ pub(crate) fn menu_on(ui: Ui, trigger: View) -> AnyElement {
     let mut m = menu().popup_class(POPUP).trigger(trigger);
     if crate::store::demo() {
         return m
-            .child(note(finance_core::demo::NOTE))
+            .child(note(anser_core::demo::NOTE))
             .child(menu_line())
             .child(row("Set up for real", "arrow-right", set_up_for_real))
             .child(row("Leave the demo", "x", leave_demo))

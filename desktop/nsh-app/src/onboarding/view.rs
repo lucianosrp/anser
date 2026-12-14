@@ -5,8 +5,8 @@
 
 use std::rc::Rc;
 
-use finance_core::onboarding::{Group, Place, Protect, Step, Wizard};
-use finance_core::signin::Signup;
+use anser_core::onboarding::{Group, Place, Protect, Step, Wizard};
+use anser_core::signin::Signup;
 use nsh_base::theme;
 use nsh_core::element::input;
 use nsh_core::prelude::*;
@@ -205,8 +205,8 @@ fn heading(wiz: Wiz, w: &Wizard) -> (String, String) {
     let s = |a: &str, b: &str| (a.to_string(), b.to_string());
     match w.step {
         Step::Welcome => s(APP_NAME, "Your money, all in one place."),
-        Step::Where if android() => s("Where is your server?", "A finance server keeps your data. Enter the address of the one you own: a home server or a VPS."),
-        Step::Where => s("Where should your data live?", "A finance server keeps it: on this computer, or on another one you own."),
+        Step::Where if android() => s("Where is your server?", "An Anser server keeps your data. Enter the address of the one you own: a home server or a VPS."),
+        Step::Where => s("Where should your data live?", "An Anser server keeps it: on this computer, or on another one you own."),
         Step::SignIn if wiz.no_data.get().is_some() => s("Signed in", "Your account is made."),
         Step::SignIn if w.paired => s("Signed in", "This device can see the data on this server."),
         Step::SignIn => match wiz.have_code.get() {
@@ -430,7 +430,7 @@ fn where_body(wiz: Wiz, w: &Wizard) -> View {
                 w.connected = false;
             });
             wiz.note.set(None);
-            wiz.url.set(if p == Place::Local { finance_core::cache::DEFAULT_SERVER.to_string() } else { String::new() });
+            wiz.url.set(if p == Place::Local { anser_core::cache::DEFAULT_SERVER.to_string() } else { String::new() });
         })
     };
     let address = view().gap(px(8.0))
@@ -510,7 +510,7 @@ fn sign_in_body(wiz: Wiz, w: &Wizard) -> View {
 }
 
 fn signin_format(code: String) -> String {
-    finance_core::signin::format_code(&code)
+    anser_core::signin::format_code(&code)
 }
 
 /// A quiet button with an icon (Paste).
@@ -533,7 +533,7 @@ fn money_body(wiz: Wiz, w: &Wizard) -> View {
                     ui::task(async move { wiz.load_catalog().await });
                 }))),
             // the list is never asked for before signing in: say so
-            None if finance_core::signin::needed() => view().child(ui::caption_wrap("Sign in first to see the list: go Back to the sign-in step.")),
+            None if anser_core::signin::needed() => view().child(ui::caption_wrap("Sign in first to see the list: go Back to the sign-in step.")),
             None => {
                 // nothing asked for it yet (signed in after the wizard's first
                 // load, say): ask now, once
@@ -620,7 +620,7 @@ fn protect_body(wiz: Wiz, w: &Wizard) -> View {
     let (on, busy) = (wiz.protect_on.get(), wiz.busy.get());
     let mut d = view().gap(px(18.0));
     if wiz.sealed.get() {
-        d = d.child(dot_line(ui::money_in(), format!("Already encrypted: {}.", finance_core::replica::status().label())));
+        d = d.child(dot_line(ui::money_in(), format!("Already encrypted: {}.", anser_core::replica::status().label())));
     } else {
         d = d.child(switch(on, "Encrypt this computer's copy",
             if android() { "You type a passphrase each time the app starts." } else { "The key stays in your OS keyring, never next to the data. Nothing to type at start." },
@@ -671,7 +671,7 @@ fn done_body(wiz: Wiz) -> View {
 
 #[cfg(not(target_family = "wasm"))]
 fn passphrase_hint(a: &str) -> &'static str {
-    finance_core::backups::strength(a).1
+    anser_core::backups::strength(a).1
 }
 
 /// (No passphrase card in the browser.)
@@ -693,9 +693,9 @@ fn phone_body(wiz: Wiz) -> View {
     if android() {
         return view();
     }
-    let Some(url) = finance_core::doctor::phone_url(&finance_core::cache::server_url()) else { return view() };
+    let Some(url) = anser_core::doctor::phone_url(&anser_core::cache::server_url()) else { return view() };
     let open = wiz.qr.get();
-    let qr = finance_core::qr::Qr::encode(&url).map(|q| crate::pages::doctor::qr_view(Rc::new(q), 132.));
+    let qr = anser_core::qr::Qr::encode(&url).map(|q| crate::pages::doctor::qr_view(Rc::new(q), 132.));
     view().gap(px(8.0))
         .child(view().flex_row().child(big_ghost("Open it on your phone", "smartphone", move || wiz.qr.update(|v| *v = !*v))))
         .when(open, |d| d.child(view().flex_row().flex_wrap().items_center().gap(px(12.0)).children(qr)

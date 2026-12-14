@@ -1,5 +1,5 @@
 //! Subscriptions, as desktop/app/src/pages/subscriptions.rs: an audit of
-//! every recurring charge `finance_core::recurring` finds (subscriptions,
+//! every recurring charge `anser_core::recurring` finds (subscriptions,
 //! bills, the loan, the gym). What each costs a year, when it lands next,
 //! where it's paid from, and what deserves a look: a price rise, something
 //! easy to forget, a duplicate, an ending. A charge opens its latest row's
@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use finance_core::recurring::{self, Cadence, Flag, Flow, Series};
+use anser_core::recurring::{self, Cadence, Flag, Flow, Series};
 use nsh_base::{menu, theme};
 use nsh_core::prelude::*;
 

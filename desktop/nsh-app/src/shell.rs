@@ -49,10 +49,10 @@ const WIDTH: (f32, f32) = (200., 56.);
 /// Pages on the tab bar; everything else is under "More".
 pub const TABS: [Page; 4] = [Page::Overview, Page::Spending, Page::Transactions, Page::Investments];
 
-/// The window's first size: 1280 x 860, or `FINANCE_DESKTOP_WINDOW=500x800`
+/// The window's first size: 1280 x 860, or `ANSER_DESKTOP_WINDOW=500x800`
 /// (a screenshot aid for the phone layout).
 pub fn first_size() -> (i32, i32) {
-    std::env::var("FINANCE_DESKTOP_WINDOW")
+    std::env::var("ANSER_DESKTOP_WINDOW")
         .ok()
         .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?))))
         .unwrap_or((1280, 860))
@@ -115,8 +115,8 @@ fn tip(s: String) -> impl nsh_core::element::IntoTooltip {
 /// The account's label and the server's short host, for the brand.
 #[cfg(not(target_family = "wasm"))]
 fn account_names() -> (String, String) {
-    let p = finance_core::profiles::active();
-    let host = finance_core::profiles::short_host(&p.url).to_owned();
+    let p = anser_core::profiles::active();
+    let host = anser_core::profiles::short_host(&p.url).to_owned();
     (p.label, host)
 }
 
@@ -124,7 +124,7 @@ fn account_names() -> (String, String) {
 /// the page fetched) over the server it was served from.
 #[cfg(target_family = "wasm")]
 fn account_names() -> (String, String) {
-    let url = finance_core::cache::server_url();
+    let url = anser_core::cache::server_url();
     let host = url.split("://").nth(1).unwrap_or(&url).to_owned();
     (String::new(), host)
 }
@@ -132,7 +132,7 @@ fn account_names() -> (String, String) {
 /// The avatar tile and, when full, the name over the server.
 fn brand(ui: Ui, rail: bool) -> AnyElement {
     let (title, who) = if store::demo() {
-        (finance_core::demo::NAME.to_owned(), finance_core::demo::LABEL.to_owned())
+        (anser_core::demo::NAME.to_owned(), anser_core::demo::LABEL.to_owned())
     } else {
         let (label, host) = account_names();
         let title = if label.is_empty() { "Anser".to_owned() } else { label };
@@ -164,7 +164,7 @@ fn avatar_tile(initial: String, size: f32) -> View {
 
 /// The header's avatar on the phone layout: it opens the accounts menu.
 pub(crate) fn header_avatar(ui: Ui) -> AnyElement {
-    let name = if store::demo() { finance_core::demo::NAME.to_owned() } else { account_names().0 };
+    let name = if store::demo() { anser_core::demo::NAME.to_owned() } else { account_names().0 };
     let initial: String = name.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
     let initial = if initial.is_empty() { "A".to_owned() } else { initial };
     let acct = ui.set.acct;

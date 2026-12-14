@@ -7,11 +7,11 @@ The GPUI app keeps shipping until this one has every page; then the `anser`
 binary switches over.
 
 It reads the same data as the GPUI app: the local replica
-(`finance_core::cache`), with the same `finance-core` logic, and the same
+(`anser_core::cache`), with the same `anser-core` logic, and the same
 `theme.toml`, `budgets.toml` and `calendar.toml`. It syncs that replica
 itself (Ctrl+R or the status pill; on start when the copy is over an hour
 old). A passphrase-encrypted copy opens behind an unlock screen
-(`FINANCE_DESKTOP_PASSPHRASE` still skips it), with Start over for a lost key.
+(`ANSER_DESKTOP_PASSPHRASE` still skips it), with Start over for a lost key.
 
 ```sh
 cd desktop/nsh-app
@@ -49,7 +49,7 @@ Build under the shared lock like every build here:
   growth choices, milestones and chart) and the latest activity with the
   bundled logos.
 - **Transactions:** the search box (the whole query language, the same
-  `finance_core::search`), the filter bar (chips that remove or flip, "Clear
+  `anser_core::search`), the filter bar (chips that remove or flip, "Clear
   all", pickers for account, category, merchant, currency and trip with row
   counts, menus for date, amount and direction), the summary strip, the
   table (NSH's `DataTable`: logos, category icons, sorting by date, amount
@@ -83,7 +83,7 @@ Build under the shared lock like every build here:
   day by day (steps, the threshold across when it comes near), the next 30
   days and your own entries: add, remove, set the threshold. Kept with the
   server's settings, else calendar.toml; the demo writes only a file
-  `FINANCE_DESKTOP_CALENDAR` names (budgets likewise), never your own.
+  `ANSER_DESKTOP_CALENDAR` names (budgets likewise), never your own.
 - **Banks:** the tiles, a banner when an export is stale, each bank's
   accounts and pockets, the currency mix, cash over time, net cashflow per
   month (in up, out down), and what you're owed (deposits, the partner,
@@ -146,7 +146,7 @@ Build under the shared lock like every build here:
   its row (the GPUI page kept them in a tooltip).
 - **Setup wizard** (`src/onboarding/`): the GPUI first-run wizard over the
   whole window (no sidebar, tab bar or banners). One centred card per step
-  with the shared rules of `finance_core::onboarding`: welcome ("Get
+  with the shared rules of `anser_core::onboarding`: welcome ("Get
   started" / "Just try it") → where (this machine's server, or another; on
   Android only the address) → sign in (pairing code, or a new account) →
   name → currency and home → picture (Settings, Account's editor) → your
@@ -156,7 +156,7 @@ Build under the shared lock like every build here:
   empty server and, with no local copy, when the sync fails; on the sign-in
   step when the server answers 401; from Settings, Account ("Run setup
   again", with an X); after "Add an account" (its X cancels the account);
-  and `FINANCE_DESKTOP_ONBOARDING=<step>` opens it at a step. Enter is the
+  and `ANSER_DESKTOP_ONBOARDING=<step>` opens it at a step. Enter is the
   primary button, Esc is Back; progress resumes from `onboarding_step`.
   On the phone layout the card scrolls under a progress bar and the buttons
   stack full width in a bar at the bottom. Changes: "Just try it" relaunches
@@ -203,7 +203,7 @@ Build under the shared lock like every build here:
   Assistants (the MCP switch, the key list
   with Revoke, Create key, the one-time key panel with a setup per client,
   Copy buttons and Test, and local mode for `anser mcp`; the secret is
-  dropped on Done or when the tab or Settings is left; `FINANCE_DESKTOP_MCP=stub`
+  dropped on Done or when the tab or Settings is left; `ANSER_DESKTOP_MCP=stub`
   fills it with made-up keys for looking at it in `--demo`); Account (the
   picture: a file, a Gravatar or initials on a colour; name, base currency
   and home; this device's pairing with a one-time code, "Pair another
@@ -226,7 +226,7 @@ Every page and Settings tab of the GPUI app is here.
   way to a bottom tab bar (Overview, Spending, Activity, Invest, More; More is
   a sheet with every page), the gutter shrinks, the header loses its
   subtitle and gets the avatar. Checked in `--demo` at 500 x 800
-  (`FINANCE_DESKTOP_WINDOW=500x800` sets the first size): Overview, Spending,
+  (`ANSER_DESKTOP_WINDOW=500x800` sets the first size): Overview, Spending,
   Budgets, Travel, Transactions and Crypto fit; Investments (its tab strip and
   the wide tables), Banks (the account card and the stale-export notice) and
   Travel's header still run past the edge and need compact work; the other
@@ -305,18 +305,18 @@ CARGO_TARGET_DIR=~/repos/finance/desktop/target flock -o -w 3600 $CARGO_TARGET_D
 ```
 
 It must be served from the server it talks to, same origin (the session cookie rides on `fetch`):
-put the `Anser` folder at `<FINANCE_HOME>/data/webapp` (a symlink does) and open `<server>/app/`
+put the `Anser` folder at `<ANSER_HOME>/data/webapp` (a symlink does) and open `<server>/app/`
 (`?demo=1` for the made-up household, no sign-in). Without a token it opens on the sign-in card.
 
 How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 
-* `Cargo.toml`: `finance-core` without `native`, and rusqlite, finance-engine, keyring only off wasm.
-* `src/web.rs`: `fetch()` hooks for `finance_core::client`, the resume key in localStorage, `?demo=1`.
-  `store::load_web` fetches `/api/ledger.json` + `/api/export.json` into `finance_core::preload`.
+* `Cargo.toml`: `anser-core` without `native`, and rusqlite, anser-engine, keyring only off wasm.
+* `src/web.rs`: `fetch()` hooks for `anser_core::client`, the resume key in localStorage, `?demo=1`.
+  `store::load_web` fetches `/api/ledger.json` + `/api/export.json` into `anser_core::preload`.
 * `upload_web.rs`: the browser's file dialog, the server's dry run (`POST /api/preview`), then
   `POST /upload`; a saved upload reloads the page. *Paste a message* as on the desktop. No column
   mapper (that writes a format file on the desktop).
-* the look: `theme.toml`'s text kept in localStorage (`finance-theme`), one per browser.
+* the look: `theme.toml`'s text kept in localStorage (`anser-theme`), one per browser.
 * `ui::WEB`: wording that says "this machine" or "the local copy" on the desktop; Settings hides
   Sync & storage and Assistants (the origin is the server, nothing is kept on disk).
 * `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Doctor, Backups,

@@ -3,7 +3,7 @@
 //! start, off the UI thread.
 //!
 //! This app doesn't sync yet: it reads the copy the GPUI app keeps current
-//! (`finance_core::cache`). `--demo` builds the demo household (made-up data)
+//! (`anser_core::cache`). `--demo` builds the demo household (made-up data)
 //! into the demo profile's folder first, as the GPUI app's demo does.
 
 use std::cell::RefCell;
@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context as _, Result};
 use chrono::NaiveDate;
-use finance_core::{Bundle, Ledger, filter::Trips, recurring, search::Searcher};
+use anser_core::{Bundle, Ledger, filter::Trips, recurring, search::Searcher};
 use serde::Deserialize;
 
 static DEMO: AtomicBool = AtomicBool::new(false);
@@ -25,9 +25,9 @@ pub fn set_demo(on: bool) {
     // every request (client::send, sync, uploads) is the demo's: answered
     // locally, never sent to the real server
     #[cfg(not(target_family = "wasm"))]
-    finance_core::demo::force(on);
+    anser_core::demo::force(on);
     #[cfg(target_family = "wasm")]
-    finance_core::demo::set_active(on);
+    anser_core::demo::set_active(on);
 }
 
 pub fn demo() -> bool {
@@ -40,16 +40,16 @@ pub struct Store {
     pub ledger: Ledger,
     pub series: Vec<recurring::Series>,
     pub budgets: BTreeMap<String, f64>,
-    /// spending per month and category (`finance_core::budget`), for Budgets
-    pub by_month: finance_core::budget::ByMonth,
+    /// spending per month and category (`anser_core::budget`), for Budgets
+    pub by_month: anser_core::budget::ByMonth,
     pub calendar: Calendar,
     /// the Investments page's portfolio and simulations
     pub invest: crate::pages::invest::Model,
     /// what `trip:` can name (the trips travel finds)
     pub trips: Trips,
     /// the trips, oldest first, and their routes (the Travel page)
-    pub trip_list: Vec<finance_core::travel::Trip>,
-    pub atlas: finance_core::travel::Atlas,
+    pub trip_list: Vec<anser_core::travel::Trip>,
+    pub atlas: anser_core::travel::Atlas,
     /// the Transactions search (its matcher keeps buffers between keystrokes)
     pub searcher: RefCell<Searcher>,
 }
@@ -74,19 +74,19 @@ pub enum Missing {
 #[cfg(not(target_family = "wasm"))]
 pub fn load() -> Result<Store, Missing> {
     let dir = if demo() {
-        let dir = finance_core::profiles::dir_of(finance_core::demo::ID);
-        finance_engine::demo::write(&dir, today()).map_err(|e| Missing::NoCopy(format!("the demo couldn't be built: {e:#}")))?;
+        let dir = anser_core::profiles::dir_of(anser_core::demo::ID);
+        anser_engine::demo::write(&dir, today()).map_err(|e| Missing::NoCopy(format!("the demo couldn't be built: {e:#}")))?;
         dir
     } else {
-        // a keyring-kept key (or FINANCE_DESKTOP_PASSPHRASE) unlocks at
+        // a keyring-kept key (or ANSER_DESKTOP_PASSPHRASE) unlocks at
         // once; else the unlock screen asks (crate::unlock)
-        if finance_core::replica::unlock_for_tools().is_err() && finance_core::replica::locked() {
+        if anser_core::replica::unlock_for_tools().is_err() && anser_core::replica::locked() {
             return Err(Missing::Locked);
         }
-        finance_core::cache::dir()
+        anser_core::cache::dir()
     };
     // never synced: nothing to explain
-    if !dir.join("finance.db").exists() {
+    if !dir.join("anser.db").exists() {
         return Err(Missing::NoCopy(String::new()));
     }
     read(dir).map_err(|e| Missing::NoCopy(format!("{e:#}")))
@@ -94,7 +94,7 @@ pub fn load() -> Result<Store, Missing> {
 
 /// The web's copy: the ledger and the export bundle, fetched from the server
 /// that served the page (`/api/ledger.json`, `/api/export.json`; the demo's
-/// are `/api/demo/*`, no sign-in), parked in `finance_core::preload` where
+/// are `/api/demo/*`, no sign-in), parked in `anser_core::preload` where
 /// `Ledger::load` and `Bundle::load` find them, then read as on the desktop.
 /// A 401 is no copy yet (the sign-in screen), not an error.
 #[cfg(target_family = "wasm")]
@@ -107,51 +107,51 @@ pub async fn load_web() -> Result<Store, Missing> {
         (Err(crate::web::Fetch::SignIn), _) | (_, Err(crate::web::Fetch::SignIn)) => return Err(Missing::NoCopy(String::new())),
         (l, b) => return Err(Missing::NoCopy(l.err().or(b.err()).map(|e| e.to_string()).unwrap_or_default())),
     };
-    finance_core::preload::set(&l, &b).map_err(|e| Missing::NoCopy(format!("{e:#}")))?;
+    anser_core::preload::set(&l, &b).map_err(|e| Missing::NoCopy(format!("{e:#}")))?;
     // the avatar, best effort (404: initials; the demo has none)
     if !demo() {
         if let Ok(png) = crate::web::fetch_bytes("/api/profile/avatar").await {
             if png.starts_with(b"\x89PNG") {
-                finance_core::preload::set_avatar(Some(png));
+                anser_core::preload::set_avatar(Some(png));
             }
         }
     }
-    read(finance_core::cache::dir()).map_err(|e| Missing::NoCopy(format!("{e:#}")))
+    read(anser_core::cache::dir()).map_err(|e| Missing::NoCopy(format!("{e:#}")))
 }
 
 fn read(dir: PathBuf) -> Result<Store> {
-    let ledger = Ledger::load(&dir.join("finance.db")).context("reading the ledger")?;
+    let ledger = Ledger::load(&dir.join("anser.db")).context("reading the ledger")?;
     let bundle = Bundle::load(&dir.join("export.json")).context("reading the export bundle")?;
     // settings the server keeps (budgets, the calendar) ride in the bundle
-    finance_core::user_settings::set_from_bundle(&bundle);
+    anser_core::user_settings::set_from_bundle(&bundle);
     let series = recurring::detect(&ledger);
-    let trip_list = finance_core::travel::discover(&ledger);
-    let atlas = finance_core::travel::atlas(&ledger, &trip_list);
+    let trip_list = anser_core::travel::discover(&ledger);
+    let atlas = anser_core::travel::atlas(&ledger, &trip_list);
     let trips = Trips::from_trips(&trip_list);
     let mut searcher = Searcher::default();
     searcher.set_trips(trips.clone());
-    let by_month = finance_core::budget::by_month(&ledger);
-    let invest = crate::pages::invest::Model::build(&ledger, &bundle, &dir.join("finance.db"), &today().format("%Y-%m-%d").to_string());
+    let by_month = anser_core::budget::by_month(&ledger);
+    let invest = crate::pages::invest::Model::build(&ledger, &bundle, &dir.join("anser.db"), &today().format("%Y-%m-%d").to_string());
     Ok(Store { budgets: budgets(), by_month, calendar: Calendar::load(), invest, bundle, ledger, series, trips, trip_list, atlas, searcher: RefCell::new(searcher) })
 }
 
-/// Today, for the running month. `FINANCE_DESKTOP_TODAY=2026-09-18` pins it
+/// Today, for the running month. `ANSER_DESKTOP_TODAY=2026-09-18` pins it
 /// (dev and screenshots), as in the GPUI app.
 pub fn today() -> NaiveDate {
-    std::env::var("FINANCE_DESKTOP_TODAY").ok()
+    std::env::var("ANSER_DESKTOP_TODAY").ok()
         .and_then(|d| NaiveDate::parse_from_str(&d, "%Y-%m-%d").ok())
         .unwrap_or_else(|| chrono::Local::now().date_naive())
 }
 
 fn config_dir() -> PathBuf {
-    dirs::config_dir().unwrap_or_default().join("finance-desktop")
+    dirs::config_dir().unwrap_or_default().join("anser")
 }
 
 /// Monthly budgets per category: the server's (user_settings), else
-/// `budgets.toml` next to theme.toml (`FINANCE_DESKTOP_BUDGETS` moves it).
+/// `budgets.toml` next to theme.toml (`ANSER_DESKTOP_BUDGETS` moves it).
 /// The Budgets page writes them (pages/budgets.rs).
 pub fn budgets_path() -> PathBuf {
-    std::env::var_os("FINANCE_DESKTOP_BUDGETS").map(PathBuf::from).unwrap_or_else(|| config_dir().join("budgets.toml"))
+    std::env::var_os("ANSER_DESKTOP_BUDGETS").map(PathBuf::from).unwrap_or_else(|| config_dir().join("budgets.toml"))
 }
 
 fn budgets() -> BTreeMap<String, f64> {
@@ -160,7 +160,7 @@ fn budgets() -> BTreeMap<String, f64> {
     struct File {
         monthly: BTreeMap<String, f64>,
     }
-    if let Some(v) = finance_core::user_settings::get("budgets") {
+    if let Some(v) = anser_core::user_settings::get("budgets") {
         return serde_json::from_value::<File>(v).unwrap_or_default().monthly;
     }
     std::fs::read_to_string(budgets_path()).ok().and_then(|s| toml::from_str::<File>(&s).ok()).unwrap_or_default().monthly
@@ -187,14 +187,14 @@ impl Default for Calendar {
     }
 }
 
-/// `calendar.toml` next to theme.toml (`FINANCE_DESKTOP_CALENDAR` moves it).
+/// `calendar.toml` next to theme.toml (`ANSER_DESKTOP_CALENDAR` moves it).
 pub fn calendar_path() -> PathBuf {
-    std::env::var_os("FINANCE_DESKTOP_CALENDAR").map(PathBuf::from).unwrap_or_else(|| config_dir().join("calendar.toml"))
+    std::env::var_os("ANSER_DESKTOP_CALENDAR").map(PathBuf::from).unwrap_or_else(|| config_dir().join("calendar.toml"))
 }
 
 impl Calendar {
     fn load() -> Self {
-        if let Some(v) = finance_core::user_settings::get("calendar") {
+        if let Some(v) = anser_core::user_settings::get("calendar") {
             return serde_json::from_value(v).unwrap_or_default();
         }
         std::fs::read_to_string(calendar_path()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
@@ -214,7 +214,7 @@ impl Calendar {
 /// writes only a file its env var names, and otherwise keeps the change
 /// until quit: it never writes over your own settings.
 pub fn keep_setting(key: &str, value: serde_json::Value, file: Option<PathBuf>, body: impl FnOnce() -> anyhow::Result<String>) -> anyhow::Result<String> {
-    if !demo() && finance_core::user_settings::save(key, value) {
+    if !demo() && anser_core::user_settings::save(key, value) {
         return Ok("the server".into());
     }
     let Some(p) = file else { return Ok("this session (the demo saves nothing)".into()) };
