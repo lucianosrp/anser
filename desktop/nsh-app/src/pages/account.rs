@@ -27,7 +27,8 @@
 //!   own characters, with a Paste button; the sending rule (once per code,
 //!   `finance_core::signin::CodeSubmit`) is the same.
 //! * "Run setup again" (by Save) opens the setup wizard (crate::onboarding)
-//!   over the whole window.
+//!   over the whole window; in the demo it is "Set up for real" (a restart
+//!   on your own data, into the wizard), as in the demo menu.
 //! * The demo: nobody is signed in, so there is nothing to sign out of,
 //!   pair or delete; the Device card says so and offers none of it.
 //! * One `Acct` of signals replaces the entities, the `fill_*` flags and the
@@ -800,7 +801,12 @@ fn you(a: Acct, setup: Rc<dyn Fn()>) -> View {
             .child(labelled("Home city", field(a.p_city, "City (optional)", move || a.save_profile()), 160.0)))
         .child(view().flex_row().gap(px(8.0))
             .child(ui::button("Save", None, Btn::Outline, move || a.save_profile()))
-            .child(ui::button("Run setup again", None, Btn::Ghost, move || setup())))
+            // the demo's setup is "for real": a restart on your own data, into the wizard
+            .child(if crate::store::demo() {
+                ui::button("Set up for real", None, Btn::Ghost, crate::accounts_menu::set_up_for_real)
+            } else {
+                ui::button("Run setup again", None, Btn::Ghost, move || setup())
+            }))
         .child(ui::caption_wrap("The name helps recognise transfers between your own accounts. Amounts are shown in the base currency."))
         .when_some(note(a.profile_note.get()), |d, n| d.child(n))
 }
