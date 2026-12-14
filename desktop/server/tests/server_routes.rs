@@ -3,23 +3,23 @@
 //! the not-installed root, an installed web app's service worker and
 //! manifest, format definitions, and the push contract (/api/files,
 //! /upload, /api/overrides), with a paired device's token (an existing tree
-//! defaults to FINANCE_AUTH=writes).
+//! defaults to ANSER_AUTH=writes).
 
 use std::time::Duration;
 
-use finance_server::{auth, server, upload};
+use anser_server::{auth, server, upload};
 
 fn tree() -> std::path::PathBuf {
-    let home = std::env::temp_dir().join(format!("finance-routes-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-routes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    let c = rusqlite::Connection::open(home.join("data/finance.db")).unwrap();
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    let c = rusqlite::Connection::open(home.join("data/anser.db")).unwrap();
     c.execute_batch(
         "CREATE TABLE ingested_files (path TEXT NOT NULL, source TEXT NOT NULL, file_hash TEXT NOT NULL, row_count INTEGER NOT NULL,
            rows_added INTEGER, ingested_at INTEGER NOT NULL, size INTEGER, mtime_ns INTEGER, PRIMARY KEY (path, file_hash));
@@ -35,9 +35,9 @@ fn tree() -> std::path::PathBuf {
 #[test]
 fn routes_and_push_contract() {
     let home = tree();
-    std::env::remove_var("FINANCE_AUTH");
+    std::env::remove_var("ANSER_AUTH");
     let boot = auth::bootstrap().unwrap();
-    assert_eq!(boot.default_mode, Some(auth::Mode::All), "a tree with a finance.db starts closed");
+    assert_eq!(boot.default_mode, Some(auth::Mode::All), "a tree with a anser.db starts closed");
     auth::set_mode(auth::Mode::Writes).unwrap(); // this test exercises the open-read routes
     let (code, _) = auth::new_pair_code(1).unwrap();
     let (token, _) = auth::pair(&code, "routes test").unwrap();
@@ -64,7 +64,7 @@ fn routes_and_push_contract() {
     let v: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!((v["kind"].as_str(), v["bundle_version"].as_i64()), (Some("anser-server"), Some(1)));
     // the build's version, and nothing else on a route that needs no sign-in
-    assert_eq!(v["version"].as_str(), Some(finance_core::VERSION));
+    assert_eq!(v["version"].as_str(), Some(anser_core::VERSION));
     assert_eq!(v.as_object().unwrap().keys().collect::<Vec<_>>(), ["kind", "version", "bundle_version"]);
     assert_eq!(get("/favicon.ico").0, 204);
     let (s, _, body) = get("/nope");
@@ -145,12 +145,12 @@ fn routes_and_push_contract() {
     // a file nobody reads yet sits in transactions/ ...
     std::fs::write(home.join("transactions/acme.csv"), "When,What,How much\n2026-03-01,Coffee,-3.20\n2026-03-02,Salary,100\n").unwrap();
     // a write like the others: no device token, no format
-    let unauth = agent.put(&format!("{base}/api/formats/acme")).header("X-Finance-Format", "1").send(def.as_bytes()).unwrap();
+    let unauth = agent.put(&format!("{base}/api/formats/acme")).header("X-Anser-Format", "1").send(def.as_bytes()).unwrap();
     assert_eq!(unauth.status().as_u16(), 401, "PUT /api/formats needs a device token");
     let put = |id: &str, guard: bool, body: &str| {
         let mut r = agent.put(&format!("{base}/api/formats/{id}")).header("Authorization", &bearer);
         if guard {
-            r = r.header("X-Finance-Format", "1");
+            r = r.header("X-Anser-Format", "1");
         }
         let mut r = r.send(body.as_bytes()).unwrap();
         (r.status().as_u16(), String::from_utf8_lossy(&r.body_mut().read_to_vec().unwrap()).into_owned())
@@ -162,16 +162,16 @@ fn routes_and_push_contract() {
     assert_eq!(put("acme", true, def), (200, r#"{"id":"acme","saved":true}"#.into()));
     assert_eq!(std::fs::read_to_string(home.join("formats/acme.toml")).unwrap(), def);
     // ... and is ingested once its definition arrives
-    let c = rusqlite::Connection::open(home.join("data/finance.db")).unwrap();
+    let c = rusqlite::Connection::open(home.join("data/anser.db")).unwrap();
     let n: i64 = c.query_row("SELECT COUNT(*) FROM bank_transactions WHERE source='acme'", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 2);
     // the desktop app's client half: refused unpaired, then (paired) an
     // idempotent re-put, and the list
-    assert!(finance_core::upload::put_format(&agent, &base, "acme", def).is_err());
-    std::env::set_var("FINANCE_TOKEN", &token);
-    finance_core::upload::put_format(&agent, &base, "acme", def).unwrap();
-    assert!(finance_core::upload::put_format(&agent, &base, "acme", "nope").is_err());
-    let remote = finance_core::upload::server_formats(&agent, &base).unwrap().unwrap();
+    assert!(anser_core::upload::put_format(&agent, &base, "acme", def).is_err());
+    std::env::set_var("ANSER_TOKEN", &token);
+    anser_core::upload::put_format(&agent, &base, "acme", def).unwrap();
+    assert!(anser_core::upload::put_format(&agent, &base, "acme", "nope").is_err());
+    let remote = anser_core::upload::server_formats(&agent, &base).unwrap().unwrap();
     assert!(remote.iter().any(|f| f.id == "acme" && !f.builtin && f.toml == def));
 
     // POST /sync redirects back to the referring page

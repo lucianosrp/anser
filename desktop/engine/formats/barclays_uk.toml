@@ -1,5 +1,5 @@
 # Barclays (UK): the CSV from online banking's "Export" on an account.
-# A finance format definition (see desktop/docs/formats.md). Modeled on
+# An Anser format definition (see desktop/docs/formats.md). Modeled on
 # Barclays' export layout; the sample in docs/formats/samples is synthetic.
 # If your export differs, copy this file into your formats directory, fix
 # it, and your copy overrides this built-in one.

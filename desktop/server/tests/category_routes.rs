@@ -8,20 +8,20 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use finance_server::{auth, server};
+use anser_server::{auth, server};
 
 fn tree() -> std::path::PathBuf {
-    let home = std::env::temp_dir().join(format!("finance-cat-routes-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-cat-routes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::remove_var("FINANCE_AUTH");
-    let c = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::remove_var("ANSER_AUTH");
+    let c = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
     let mut rows = String::new();
     // a monthly streaming charge nobody has a rule for, a coffee chain, a
     // transfer from the owner's own name, a deposit, a partner payment
@@ -38,10 +38,10 @@ fn tree() -> std::path::PathBuf {
          INSERT INTO fx_rates(base, quote, month, rate, fetched_at) VALUES ('EUR', 'HKD', '2026-01-01', 8.5, 0);"
     ))
     .unwrap();
-    finance_engine::categorize::categorize_all(&c).unwrap();
+    anser_engine::categorize::categorize_all(&c).unwrap();
     // the owner's own rule for the partner (an existing tree's rules are theirs)
     c.execute("INSERT INTO category_rules(priority, pattern, category, is_transfer) VALUES (28, 'partnerly', 'Partner', 1)", []).unwrap();
-    finance_engine::categorize::categorize_all(&c).unwrap();
+    anser_engine::categorize::categorize_all(&c).unwrap();
     home
 }
 
@@ -52,10 +52,10 @@ fn categories_and_rules_end_to_end() {
     auth::set_mode(auth::Mode::Writes).unwrap(); // the reads below carry no device
     assert!(boot.categories_migrated, "an existing tree gets the categories table at startup");
     {
-        let c = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
-        let p = finance_engine::profile::Profile { base_currency: "HKD".into(), name: Some("Jane Doe".into()), aliases: vec!["Jane Q Doe".into()], ..Default::default() };
-        finance_engine::profile::put(&c, &p).unwrap();
-        finance_engine::profile::put_setting(&c, "budgets", &json!({"monthly": {"Dining": 2000.0, "Subscriptions": 100.0}})).unwrap();
+        let c = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
+        let p = anser_engine::profile::Profile { base_currency: "HKD".into(), name: Some("Jane Doe".into()), aliases: vec!["Jane Q Doe".into()], ..Default::default() };
+        anser_engine::profile::put(&c, &p).unwrap();
+        anser_engine::profile::put_setting(&c, "budgets", &json!({"monthly": {"Dining": 2000.0, "Subscriptions": 100.0}})).unwrap();
         let users: i64 = c.query_row("SELECT COUNT(*) FROM category_rules WHERE origin = 'user'", [], |r| r.get(0)).unwrap();
         let all: i64 = c.query_row("SELECT COUNT(*) FROM category_rules", [], |r| r.get(0)).unwrap();
         assert_eq!(users, all, "every existing rule is a user rule");

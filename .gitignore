@@ -16,6 +16,8 @@ data/
 *.db-journal
 *.db-wal
 *.db-shm
+*.anser
+# archives written before the rename (desktop/core/src/legacy.rs)
 *.finance
 *.png
 # the web app's icons (drawn from web/icon.svg, no data)

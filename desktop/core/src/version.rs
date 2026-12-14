@@ -1,8 +1,8 @@
-//! The one version string, stamped at build time (build.rs): FINANCE_VERSION
+//! The one version string, stamped at build time (build.rs): ANSER_VERSION
 //! when set, else `git describe`, else the crate's version.
 
 /// What this build is: "v0.1.0-3-gabc1234", "0.1.0+gabc1234" before any tag.
-pub const VERSION: &str = env!("FINANCE_VERSION");
+pub const VERSION: &str = env!("ANSER_VERSION");
 
 #[cfg(test)]
 include!("../version_string.rs");

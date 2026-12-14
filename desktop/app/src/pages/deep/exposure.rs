@@ -4,8 +4,8 @@
 //! The Investments page reuses `all_positions` and `cards` for its
 //! allocation view.
 
-use finance_core::exposure::{self, Exposure, Kind, Position, Venue, WEIGHTS_AS_OF};
-use finance_core::Bundle;
+use anser_core::exposure::{self, Exposure, Kind, Position, Venue, WEIGHTS_AS_OF};
+use anser_core::Bundle;
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::PieChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -36,9 +36,9 @@ pub fn all_positions(b: &Bundle) -> Vec<Position> {
     let mut v = broker_positions(b);
     let class = |k: &str| b.arr(&["investments", "classes"]).iter()
         .find(|c| c.get("key").and_then(Value::as_str) == Some(k)).and_then(|c| c.get("value")?.as_f64());
-    let fund = finance_core::base::get().fund_name();
+    let fund = anser_core::base::get().fund_name();
     if let Some(f) = class(&fund).filter(|x| *x > 0. && !fund.is_empty()) {
-        v.push(Position { symbol: finance_core::invest::fund_proxy(b), label: fund.clone(), description: String::new(), currency: fmt::base_ccy(),
+        v.push(Position { symbol: anser_core::invest::fund_proxy(b), label: fund.clone(), description: String::new(), currency: fmt::base_ccy(),
             value_hkd: f, kind: Kind::Fund, venue: Venue::FundHouse });
     }
     if let Some(total) = class("Crypto").filter(|x| *x > 0.) {

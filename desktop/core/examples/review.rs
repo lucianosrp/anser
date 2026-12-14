@@ -1,10 +1,10 @@
 //! Print a year in review and the budget suggestions from the local replica
 //! (a check for review.rs and budget.rs):
-//!   cargo run -p finance-core --example review [-- 2025]
-use finance_core::{budget, cache, review, travel, Bundle, Ledger};
+//!   cargo run -p anser-core --example review [-- 2025]
+use anser_core::{budget, cache, review, travel, Bundle, Ledger};
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let ledger = Ledger::load(&cache::db_path())?;
     let bundle = Bundle::load(&cache::bundle_path())?;
     let today = chrono::Local::now().date_naive();

@@ -160,7 +160,7 @@ mod tests {
 
     #[test]
     fn closed_months_served_from_cache_offline() {
-        std::env::set_var("FINANCE_OFFLINE", "1");
+        std::env::set_var("ANSER_OFFLINE", "1");
         let c = crate::db::memory().unwrap();
         c.execute_batch(
             "INSERT INTO fx_rates VALUES('EUR','HKD','2020-01-01',8.6,0),('USD','HKD','2020-01-01',7.77,0);",

@@ -15,7 +15,7 @@
 //! primary key (the remote's own choice wins on a clash). Repeating a push,
 //! or two laptops pushing, is harmless.
 //!
-//! Remote names resolve through finance_core::tailnet, so a `.ts.net` URL
+//! Remote names resolve through anser_core::tailnet, so a `.ts.net` URL
 //! works with a VPN owning the system DNS.
 
 use std::collections::{BTreeSet, HashMap};
@@ -27,8 +27,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use finance_core::upload::{self, md5_hex};
-use finance_engine::config;
+use anser_core::upload::{self, md5_hex};
+use anser_engine::config;
 
 /// The extensions ingest reads (and /upload accepts).
 pub const EXTS: [&str; 3] = ["csv", "xml", "pdf"];
@@ -130,19 +130,19 @@ pub fn accept_overrides(conn: &Connection, body: &[u8]) -> Result<Value> {
         )?;
     }
     if added > 0 {
-        finance_engine::categorize::categorize_all(conn)?;
+        anser_engine::categorize::categorize_all(conn)?;
     }
     Ok(json!({"received": rows.len(), "added": added}))
 }
 
 // --- client -------------------------------------------------------------------
 
-/// The remote to push to: --remote, else FINANCE_REMOTE (.env or the
+/// The remote to push to: --remote, else ANSER_REMOTE (.env or the
 /// environment), else the desktop app's saved server URL.
 pub fn default_remote(arg: Option<&str>) -> Option<String> {
     arg.map(String::from)
-        .or_else(|| config::env("FINANCE_REMOTE"))
-        .or_else(finance_core::cache::saved_server_url)
+        .or_else(|| config::env("ANSER_REMOTE"))
+        .or_else(anser_core::cache::saved_server_url)
         .map(|u| u.trim().trim_end_matches('/').to_string())
         .filter(|u| !u.is_empty())
 }
@@ -229,7 +229,7 @@ pub fn push(remote: &str, log_line: &dyn Fn(&str)) -> Result<Report> {
     }
 
     // overrides: by (source, raw_hash)
-    let local = finance_engine::db::open().ok().and_then(|c| load_overrides(&c).ok()).unwrap_or_default();
+    let local = anser_engine::db::open().ok().and_then(|c| load_overrides(&c).ok()).unwrap_or_default();
     let missing: Vec<&Override> = local
         .iter()
         .filter(|o| !known.overrides.contains(&OverrideKey { source: o.source.clone(), raw_hash: o.raw_hash.clone() }))
@@ -237,13 +237,13 @@ pub fn push(remote: &str, log_line: &dyn Fn(&str)) -> Result<Report> {
     if !missing.is_empty() {
         let body = serde_json::to_vec(&missing)?;
         let mut req = agent.post(&format!("{remote}/api/overrides")).header("Content-Type", "application/json");
-        // the remote's device token: $FINANCE_TOKEN, else the tokens file
-        if let Some(b) = finance_core::auth::bearer(remote) {
+        // the remote's device token: $ANSER_TOKEN, else the tokens file
+        if let Some(b) = anser_core::auth::bearer(remote) {
             req = req.header("Authorization", &b);
         }
         let mut r = req.send(&body[..])?;
         if r.status() == 401 {
-            bail!("{remote} wants a device token: pair this machine (anser-server pair on the remote, then the desktop app's Settings), or set FINANCE_TOKEN");
+            bail!("{remote} wants a device token: pair this machine (anser-server pair on the remote, then the desktop app's Settings), or set ANSER_TOKEN");
         }
         if r.status() != 200 {
             bail!("{remote}/api/overrides answered {}", r.status());
@@ -271,13 +271,13 @@ mod tests {
 
     #[test]
     fn known_hashes_and_override_merge() {
-        let dir = std::env::temp_dir().join(format!("finance-push-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-push-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.csv"), b"x").unwrap();
         std::fs::write(dir.join("note.txt"), b"ignored").unwrap();
         // the full schema: a landed override recategorizes for real
-        let conn = finance_engine::db::memory().unwrap();
+        let conn = anser_engine::db::memory().unwrap();
         conn.execute_batch(
             "INSERT INTO ingested_files(path,source,file_hash,row_count,rows_added,ingested_at,size,mtime_ns)
                VALUES('/gone/old.csv','n26','deadbeef',1,1,0,1,1);

@@ -1,5 +1,5 @@
 //! One capture: a fresh tab at a viewport, the clock pinned, the web app
-//! loaded until it says it has drawn (`window.__financeReady`, set by
+//! loaded until it says it has drawn (`window.__anserReady`, set by
 //! web/src/lib.rs) and its pixels stop changing.
 
 use std::time::{Duration, Instant};
@@ -95,7 +95,7 @@ impl Tab {
         cdp.call(Some(&self.session), "Page.navigate", json!({ "url": url }))?;
         let deadline = Instant::now() + timeout;
         loop {
-            let v = cdp.eval(&self.session, "[window.__financeReady === true, (document.getElementById('boot') || {}).textContent || '']")
+            let v = cdp.eval(&self.session, "[window.__anserReady === true, (document.getElementById('boot') || {}).textContent || '']")
                 .unwrap_or_default();
             if v[0] == true {
                 return Ok(());

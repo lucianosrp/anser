@@ -13,8 +13,8 @@
 
 use std::path::PathBuf;
 
-use finance_engine::sources::format::{self, Draft, FormatDef, FormatKind, Names, RowOut, Sign};
-use finance_engine::sources::grid::{ReadOpts, Val};
+use anser_engine::sources::format::{self, Draft, FormatDef, FormatKind, Names, RowOut, Sign};
+use anser_engine::sources::grid::{ReadOpts, Val};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -256,7 +256,7 @@ impl Mapper {
             cx.notify();
             return;
         }
-        if let Some(f) = finance_engine::sources::format::get(&def.id).filter(|f| f.builtin) {
+        if let Some(f) = anser_engine::sources::format::get(&def.id).filter(|f| f.builtin) {
             self.error = Some(format!("\"{}\" is a built-in format's id: pick another name.", f.def.id));
             cx.notify();
             return;

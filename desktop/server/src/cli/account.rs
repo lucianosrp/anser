@@ -1,7 +1,7 @@
 //! Accounts and secrets from the shell (on the server's machine):
 //!
 //! * `anser-server pair`: a one-time 8-character code, valid 10 minutes,
-//!   printed and written to `$FINANCE_HOME/secrets/pair-code` (0600). Enter
+//!   printed and written to `$ANSER_HOME/secrets/pair-code` (0600). Enter
 //!   it in the desktop app (Settings or the Doctor's Server row), or the
 //!   browser's /login page.
 //!   On a fresh install with no account yet, this makes the owner (user 1,
@@ -16,13 +16,13 @@
 //!   unless purged (which needs the confirmation flag). User 1 stays.
 //! * `anser-server user revoke DEVICE_ID`.
 //! * `anser-server auth [off|writes|all]`: show or set the stored auth mode
-//!   (FINANCE_AUTH in the environment still wins).
+//!   (ANSER_AUTH in the environment still wins).
 //! * `anser-server secrets import-env`: move the source keys from .env into
 //!   the encrypted store (.env.bak keeps the old file).
 
 use anyhow::{bail, Result};
 
-use finance_engine::secrets;
+use anser_engine::secrets;
 use crate::auth::{self, Mode};
 
 fn when(ms: i64) -> String {
@@ -41,7 +41,7 @@ pub fn pair(args: &[String]) -> Result<()> {
     let file = secrets::dir()?.join("pair-code");
     secrets::write_private(&file, format!("{code}\n").as_bytes())?;
     let uid = secrets::active_user();
-    let whose = if uid == finance_engine::tenant::OWNER_UID { String::new() } else { format!(" for user {uid}") };
+    let whose = if uid == anser_engine::tenant::OWNER_UID { String::new() } else { format!(" for user {uid}") };
     println!("Pairing code{whose}: {}-{}", &code[..4], &code[4..]);
     println!("Valid until {} (10 minutes), for one device. Also in {}", when(expires), file.display());
     println!("Enter it in the desktop app (Settings, or Doctor > Server) or at <server>/login in a browser.");
@@ -52,10 +52,10 @@ pub fn user(args: &[String]) -> Result<()> {
     match args.first().map(String::as_str) {
         Some("list") | None => {
             auth::bootstrap()?;
-            println!("auth mode: {}{}", auth::mode().as_str(), if auth::mode_from_env() { " (FINANCE_AUTH)" } else { "" });
+            println!("auth mode: {}{}", auth::mode().as_str(), if auth::mode_from_env() { " (ANSER_AUTH)" } else { "" });
             println!("new accounts: {}", match auth::signup_mode() {
                 "first" => "none yet: the first account made in the app becomes the admin",
-                "open" => "anyone who reaches the server (FINANCE_ALLOW_SIGNUP)",
+                "open" => "anyone who reaches the server (ANSER_ALLOW_SIGNUP)",
                 _ => "by invite (Settings, Admin, Invite someone)",
             });
             if auth::household() {
@@ -126,7 +126,7 @@ pub fn auth_mode(args: &[String]) -> Result<()> {
             let m = Mode::parse(m).ok_or_else(|| anyhow::anyhow!("usage: {} auth [off|writes|all]", super::prog()))?;
             auth::set_mode(m)?;
             println!("auth mode stored: {} (restart not needed{})", m.as_str(),
-                if auth::mode_from_env() { "; FINANCE_AUTH in the environment still overrides it" } else { "" });
+                if auth::mode_from_env() { "; ANSER_AUTH in the environment still overrides it" } else { "" });
         }
     }
     Ok(())

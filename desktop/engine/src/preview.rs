@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn unsupported_files() {
-        let dir = std::env::temp_dir().join(format!("finance-preview-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-preview-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.numbers"), b"PK").unwrap();
         std::fs::write(dir.join("b.csv"), b" \n").unwrap();
@@ -213,7 +213,7 @@ mod tests {
 
     #[test]
     fn copy_never_touches_the_original() {
-        let dir = std::env::temp_dir().join(format!("finance-preview-copy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-preview-copy-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("replica.db");

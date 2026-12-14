@@ -1,5 +1,5 @@
 //! Cash flow: a calendar of what's expected to come in and go out, this
-//! month or next. The recurring series finance_core::recurring detects are
+//! month or next. The recurring series anser_core::recurring detects are
 //! projected forward (salary, the card bill, the student loan, subscriptions);
 //! commitments the data can't show yet (a new lease) come from a small config
 //! file, editable here. Under the grid: the projected cash balance day by day,
@@ -11,8 +11,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use chrono::{Datelike, Duration, NaiveDate};
-use finance_core::recurring::{self, Manual, Origin, Outlook, Planned, Series};
-use finance_core::{Bundle, Ledger};
+use anser_core::recurring::{self, Manual, Origin, Outlook, Planned, Series};
+use anser_core::{Bundle, Ledger};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -40,7 +40,7 @@ fn default_low() -> f64 {
     50_000.
 }
 
-/// `~/.config/finance-desktop/calendar.toml` (next to theme.toml).
+/// `~/.config/anser/calendar.toml` (next to theme.toml).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Config {
     /// flag the days the projected balance dips under this (HKD)
@@ -65,10 +65,10 @@ impl Default for Config {
 pub const KEY: &str = "calendar";
 
 pub fn config_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_CALENDAR") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_CALENDAR") {
         return PathBuf::from(p); // dev/screenshots: a calendar file of its own
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("calendar.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("calendar.toml")
 }
 
 const HEADER: &str = "# anser cash-flow calendar (edited by the app; hand edits are fine).\n\
@@ -81,7 +81,7 @@ const HEADER: &str = "# anser cash-flow calendar (edited by the app; hand edits 
 impl Config {
     /// The config, or the default and why it couldn't be read.
     pub fn load() -> (Self, Option<String>) {
-        if let Some(v) = finance_core::user_settings::get(KEY) {
+        if let Some(v) = anser_core::user_settings::get(KEY) {
             return match serde_json::from_value(v) {
                 Ok(c) => (c, None),
                 Err(e) => (Config::default(), Some(format!("the server's calendar has an error, using defaults: {e}"))),
@@ -100,7 +100,7 @@ impl Config {
     /// To the server when it keeps settings, else the local file. Returns
     /// where it went.
     pub fn save(&self) -> Result<String, String> {
-        if finance_core::user_settings::save(KEY, serde_json::to_value(self).map_err(|e| e.to_string())?) {
+        if anser_core::user_settings::save(KEY, serde_json::to_value(self).map_err(|e| e.to_string())?) {
             return Ok("the server".into());
         }
         let path = config_path();
@@ -158,9 +158,9 @@ impl CashFlow {
         CashFlow {
             data: None,
             note,
-            // dev/screenshot aid: FINANCE_DESKTOP_CASHFLOW_MONTH=next
-            month: if std::env::var("FINANCE_DESKTOP_CASHFLOW_MONTH").is_ok_and(|v| v == "next") { 1 } else { 0 },
-            form_open: std::env::var_os("FINANCE_DESKTOP_CASHFLOW_FORM").is_some(),
+            // dev/screenshot aid: ANSER_DESKTOP_CASHFLOW_MONTH=next
+            month: if std::env::var("ANSER_DESKTOP_CASHFLOW_MONTH").is_ok_and(|v| v == "next") { 1 } else { 0 },
+            form_open: std::env::var_os("ANSER_DESKTOP_CASHFLOW_FORM").is_some(),
             money_in: false,
             f_label: input("Label, e.g. Rent", window, cx),
             f_amount: input(&fmt::local("Amount, HK$"), window, cx),
@@ -177,7 +177,7 @@ impl CashFlow {
     pub fn set_data(&mut self, ledger: Arc<Ledger>, bundle: Arc<Bundle>, series: Arc<Vec<Series>>, cx: &mut Context<Self>) {
         self.data = Some(Data { ledger, bundle, series });
         // the server's calendar, shared by every device (user_settings)
-        if finance_core::user_settings::server_side() {
+        if anser_core::user_settings::server_side() {
             let (config, note) = Config::load();
             self.config = config;
             if note.is_some() {

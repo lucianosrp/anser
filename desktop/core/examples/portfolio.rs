@@ -1,15 +1,15 @@
 //! The Investments page's numbers from the local replica (a check for
 //! portfolio.rs and jkb.rs):
-//!   cargo run -p finance-core --example portfolio [-- 2026-10-03]
-use finance_core::portfolio::{Account, Portfolio};
-use finance_core::{cache, invest, jkb, Bundle, Ledger};
+//!   cargo run -p anser-core --example portfolio [-- 2026-10-03]
+use anser_core::portfolio::{Account, Portfolio};
+use anser_core::{cache, invest, jkb, Bundle, Ledger};
 
 fn opt(v: Option<f64>) -> String {
     v.map(|x| format!("{x:+.2}%")).unwrap_or("—".into())
 }
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let today = std::env::args().nth(1).unwrap_or_else(|| chrono::Local::now().format("%Y-%m-%d").to_string());
     let ledger = Ledger::load(&cache::db_path())?;
     let b = Bundle::load(&cache::bundle_path())?;

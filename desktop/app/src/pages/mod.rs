@@ -51,7 +51,7 @@ pub mod upload;
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use finance_core::capabilities::Capabilities;
+use anser_core::capabilities::Capabilities;
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{Icon, IconName};
 

@@ -1,5 +1,5 @@
 //! Budgets, the calendar and saved filters follow the server's
-//! user_settings (finance_core::user_settings): on every load the app takes
+//! user_settings (anser_core::user_settings): on every load the app takes
 //! them from the bundle, and the desktop moves its old per-machine toml files
 //! up once.
 //!
@@ -9,7 +9,7 @@
 //! backup, and the sign it's done). When the server already has the key
 //! (another device moved first), the local file is left alone and unused.
 
-use finance_core::{user_settings, Bundle};
+use anser_core::{user_settings, Bundle};
 use gpui_kit::App;
 
 use crate::budgets::Budgets;
@@ -46,7 +46,7 @@ fn local_files() -> Vec<(&'static str, std::path::PathBuf, fn(&str) -> Option<se
 #[cfg(not(target_family = "wasm"))]
 fn migrate_once() {
     // the demo's settings are made up: this machine's files stay where they are
-    if !user_settings::server_side() || finance_core::demo::active() {
+    if !user_settings::server_side() || anser_core::demo::active() {
         return;
     }
     for (key, path, to_json) in local_files() {
@@ -91,18 +91,18 @@ mod tests {
 
     #[test]
     fn migrates_once_with_a_backup() {
-        let dir = std::env::temp_dir().join(format!("finance-migrate-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-migrate-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let budgets = dir.join("budgets.toml");
         let calendar = dir.join("calendar.toml");
         std::fs::write(&budgets, "[monthly]\nDining = 2200\n").unwrap();
         std::fs::write(&calendar, "low_balance = 1000.0\n").unwrap();
-        unsafe { std::env::set_var("FINANCE_DESKTOP_BUDGETS", &budgets); }
-        unsafe { std::env::set_var("FINANCE_DESKTOP_CALENDAR", &calendar); }
-        unsafe { std::env::set_var("FINANCE_DESKTOP_FILTERS", dir.join("filters.toml")); }
+        unsafe { std::env::set_var("ANSER_DESKTOP_BUDGETS", &budgets); }
+        unsafe { std::env::set_var("ANSER_DESKTOP_CALENDAR", &calendar); }
+        unsafe { std::env::set_var("ANSER_DESKTOP_FILTERS", dir.join("filters.toml")); }
         // nothing listens here: the write fails quietly, the local copy holds
-        unsafe { std::env::set_var("FINANCE_SERVER", "http://127.0.0.1:9"); }
+        unsafe { std::env::set_var("ANSER_SERVER", "http://127.0.0.1:9"); }
         // an older server: nothing moves
         user_settings::set_from_bundle(&Bundle(serde_json::json!({"version": 1})));
         migrate_once();

@@ -5,7 +5,7 @@
 //! know: a pizzeria, a supermarket), the amounts come from a fixed seed.
 //!
 //! It is built the way real data is, so every page computes from the same
-//! code paths: a finance.db with the server's schema (db, profile,
+//! code paths: a anser.db with the server's schema (db, profile,
 //! categories, invest_setup), the rows the parsers and fetchers would
 //! write, [`crate::categorize::categorize_all`] over them, then the export
 //! bundle from [`crate::export::bundle`] on the cache-only feed. Market
@@ -435,7 +435,7 @@ fn trip(g: &mut Gen, t: &Trip, fx: &BTreeMap<(&'static str, String), f64>) {
 // the build
 // ---------------------------------------------------------------------------
 
-/// Fill an empty finance.db (the server's schema already applied) with the
+/// Fill an empty anser.db (the server's schema already applied) with the
 /// household as of `today`.
 pub fn build(conn: &Connection, today: NaiveDate) -> Result<()> {
     let start = add_months(first_of(today), -(MONTHS - 1));
@@ -519,9 +519,9 @@ pub fn build(conn: &Connection, today: NaiveDate) -> Result<()> {
     crate::profile::put_setting(conn, "accounts", &json!({}))?;
     // the flat: rent mode, a lease that ends soon (the renewal reminder shows)
     // and the deposit paid when moving in
-    // FINANCE_DEMO_HOME=mortgage (screenshots only): the household owns instead,
+    // ANSER_DEMO_HOME=mortgage (screenshots only): the household owns instead,
     // so net worth shows the mortgage and the home
-    let owns = std::env::var("FINANCE_DEMO_HOME").is_ok_and(|v| v == "mortgage");
+    let owns = std::env::var("ANSER_DEMO_HOME").is_ok_and(|v| v == "mortgage");
     let loan_start = add_months(first_of(today), -26);
     crate::profile::put_setting(conn, "home", &if owns { json!({
         "mode": "mortgage", "currency": BASE,
@@ -760,7 +760,7 @@ pub fn bundle(conn: &Connection, today: NaiveDate) -> Value {
     b
 }
 
-/// Build the demo replica into `dir`: `finance.db` and `export.json`, each
+/// Build the demo replica into `dir`: `anser.db` and `export.json`, each
 /// written whole and renamed into place. The work happens in a scratch
 /// folder inside `dir` (the tenant the build runs as), removed after.
 pub fn write(dir: &Path, today: NaiveDate) -> Result<()> {
@@ -770,7 +770,7 @@ pub fn write(dir: &Path, today: NaiveDate) -> Result<()> {
     std::fs::create_dir_all(work.join("data"))?;
     let tenant = crate::tenant::Tenant::user_at(UID, &work);
     let made = tenant.enter(|| -> Result<Vec<u8>> {
-        let db_path = work.join("data").join("finance.db");
+        let db_path = work.join("data").join("anser.db");
         let conn = db::connect(&db_path)?;
         build(&conn, today)?;
         let b = bundle(&conn, today);
@@ -780,7 +780,7 @@ pub fn write(dir: &Path, today: NaiveDate) -> Result<()> {
         Ok(serde_json::to_vec(&b)?)
     });
     let result = made.and_then(|bundle| {
-        std::fs::rename(work.join("data").join("finance.db"), dir.join("finance.db")).context("placing the demo finance.db")?;
+        std::fs::rename(work.join("data").join("anser.db"), dir.join("anser.db")).context("placing the demo anser.db")?;
         let tmp = dir.join("export.json.tmp");
         std::fs::write(&tmp, &bundle)?;
         std::fs::rename(&tmp, dir.join("export.json")).context("placing the demo export.json")?;
@@ -795,7 +795,7 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> std::path::PathBuf {
-        let d = std::env::temp_dir().join(format!("finance-demo-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("anser-demo-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }
@@ -842,15 +842,15 @@ mod tests {
         assert!(b["user_settings"]["budgets"]["monthly"]["Groceries"].as_f64().is_some());
         // the home setup: rent, a lease ending in 45 days, the deposit one-off
         let home = &b["user_settings"]["home"];
-        let setup = finance_core::home::HomeSetup::parse(home).expect("the demo's home setup is valid");
+        let setup = anser_core::home::HomeSetup::parse(home).expect("the demo's home setup is valid");
         assert_eq!((setup.mode.as_str(), setup.rent.monthly), ("rent", 1250.0));
         let end = chrono::NaiveDate::parse_from_str(home["rent"]["lease"]["end"].as_str().unwrap(), "%Y-%m-%d").unwrap();
         assert!(matches!(setup.rent.lease.state(&(end - Duration::days(45)).to_string()),
-            Some(finance_core::home::LeaseState::Active { days_left: 45, renew: true })));
+            Some(anser_core::home::LeaseState::Active { days_left: 45, renew: true })));
         assert_eq!(setup.deposit().map(|o| o.amount), Some(2400.0));
         assert!(b["receivables"]["deposits_hkd"].as_f64().unwrap() > 0.0, "the deposit is still held");
         // a plain SQLite file, nothing left of the build
-        assert!(std::fs::read(d.join("finance.db")).unwrap().starts_with(b"SQLite format 3\0"));
+        assert!(std::fs::read(d.join("anser.db")).unwrap().starts_with(b"SQLite format 3\0"));
         assert!(!d.join(".demo-build").exists());
         let _ = std::fs::remove_dir_all(d);
     }
@@ -859,7 +859,7 @@ mod tests {
     fn the_same_day_builds_the_same_data() {
         let rows = |tag: &str| {
             let (d, _) = built(tag);
-            let c = Connection::open(d.join("finance.db")).unwrap();
+            let c = Connection::open(d.join("anser.db")).unwrap();
             let v: (i64, f64, i64, i64) = c.query_row(
                 "SELECT COUNT(*), ROUND(SUM(amount), 2), (SELECT COUNT(*) FROM ibkr_trades), (SELECT COUNT(*) FROM crypto_events) FROM bank_transactions",
                 [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).unwrap();

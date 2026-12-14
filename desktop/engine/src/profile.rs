@@ -1,5 +1,5 @@
 //! Who the data belongs to, and the settings every device shares: two
-//! tables in the user's finance.db. Neither holds a secret, so both are safe
+//! tables in the user's anser.db. Neither holds a secret, so both are safe
 //! to replicate (`/api/db.sqlite`) and both ride in the export bundle
 //! (`profile`, `user_settings`; Rust-only sections).
 //!
@@ -72,10 +72,10 @@ fn check_accounts(v: &Value) -> Result<()> {
     Ok(())
 }
 
-/// `home`: the home setup (finance_core::home::HomeSetup); mortgage mode
+/// `home`: the home setup (anser_core::home::HomeSetup); mortgage mode
 /// isn't accepted yet.
 fn check_home(v: &Value) -> Result<()> {
-    finance_core::home::HomeSetup::check(v).map(|_| ()).map_err(|e| anyhow::anyhow!(e))
+    anser_core::home::HomeSetup::check(v).map(|_| ()).map_err(|e| anyhow::anyhow!(e))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

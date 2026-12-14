@@ -248,6 +248,132 @@ dependencies = [
 ]
 
 [[package]]
+name = "anser-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "chacha20poly1305",
+ "chrono",
+ "dirs 7.0.0",
+ "keyring",
+ "libc",
+ "lzma-rs",
+ "md-5 0.11.0",
+ "nucleo-matcher",
+ "qrcodegen",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tar",
+ "ureq",
+]
+
+[[package]]
+name = "anser-desktop"
+version = "0.1.0"
+dependencies = [
+ "anser-core",
+ "anser-engine",
+ "anser-server",
+ "anyhow",
+ "chrono",
+ "dirs 7.0.0",
+ "gpui-kit",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "toml 1.1.8+spec-1.1.0",
+ "web-time",
+]
+
+[[package]]
+name = "anser-engine"
+version = "0.1.0"
+dependencies = [
+ "age",
+ "anser-core",
+ "anyhow",
+ "base64 0.23.1",
+ "calamine",
+ "chacha20poly1305",
+ "chrono",
+ "getrandom 0.4.3",
+ "hex",
+ "hmac 0.13.0",
+ "md-5 0.11.0",
+ "quick-xml 0.42.0",
+ "regex",
+ "rusqlite",
+ "rust_xlsxwriter",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tar",
+ "toml 1.1.8+spec-1.1.0",
+ "ureq",
+ "zstd",
+]
+
+[[package]]
+name = "anser-server"
+version = "0.1.0"
+dependencies = [
+ "anser-core",
+ "anser-engine",
+ "anyhow",
+ "chrono",
+ "flate2",
+ "hex",
+ "image",
+ "libc",
+ "md-5 0.11.0",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.11.0",
+ "tiny_http",
+ "ureq",
+]
+
+[[package]]
+name = "anser-shots"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "image",
+ "libc",
+ "serde",
+ "serde_json",
+ "tiny-skia",
+ "toml 1.1.8+spec-1.1.0",
+ "tungstenite",
+]
+
+[[package]]
+name = "anser-web"
+version = "0.1.0"
+dependencies = [
+ "anser-core",
+ "anyhow",
+ "chrono",
+ "dirs 7.0.0",
+ "gpui-kit",
+ "js-sys",
+ "log",
+ "serde",
+ "serde_json",
+ "toml 1.1.8+spec-1.1.0",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+]
+
+[[package]]
 name = "anstyle"
 version = "1.0.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2005,132 +2131,6 @@ checksum = "5c287a33c7f0a620c38e641e7f60827713987b3c0f26e8ddc9462cc69cf75759"
 dependencies = [
  "cfg-if",
  "libc",
-]
-
-[[package]]
-name = "finance-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "argon2",
- "chacha20poly1305",
- "chrono",
- "dirs 7.0.0",
- "keyring",
- "libc",
- "lzma-rs",
- "md-5 0.11.0",
- "nucleo-matcher",
- "qrcodegen",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tar",
- "ureq",
-]
-
-[[package]]
-name = "finance-desktop"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "dirs 7.0.0",
- "finance-core",
- "finance-engine",
- "finance-server",
- "gpui-kit",
- "rusqlite",
- "serde",
- "serde_json",
- "toml 1.1.8+spec-1.1.0",
- "web-time",
-]
-
-[[package]]
-name = "finance-engine"
-version = "0.1.0"
-dependencies = [
- "age",
- "anyhow",
- "base64 0.23.1",
- "calamine",
- "chacha20poly1305",
- "chrono",
- "finance-core",
- "getrandom 0.4.3",
- "hex",
- "hmac 0.13.0",
- "md-5 0.11.0",
- "quick-xml 0.42.0",
- "regex",
- "rusqlite",
- "rust_xlsxwriter",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tar",
- "toml 1.1.8+spec-1.1.0",
- "ureq",
- "zstd",
-]
-
-[[package]]
-name = "finance-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "finance-core",
- "finance-engine",
- "flate2",
- "hex",
- "image",
- "libc",
- "md-5 0.11.0",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.11.0",
- "tiny_http",
- "ureq",
-]
-
-[[package]]
-name = "finance-shots"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64 0.23.1",
- "image",
- "libc",
- "serde",
- "serde_json",
- "tiny-skia",
- "toml 1.1.8+spec-1.1.0",
- "tungstenite",
-]
-
-[[package]]
-name = "finance-web"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "chrono",
- "dirs 7.0.0",
- "finance-core",
- "gpui-kit",
- "js-sys",
- "log",
- "serde",
- "serde_json",
- "toml 1.1.8+spec-1.1.0",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
- "web-time",
 ]
 
 [[package]]

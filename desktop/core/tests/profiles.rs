@@ -1,26 +1,26 @@
-//! The accounts on this machine (finance_core::profiles): the first run
+//! The accounts on this machine (anser_core::profiles): the first run
 //! moves the single replica into the first account's folder without a
 //! download and keeps its token key (the URL), a second account on the
 //! same server gets its own folder and token key, switching moves
 //! cache::dir and the server URL, removing one forgets its token and its
 //! copy.
 
-use finance_core::{auth, cache, profiles};
+use anser_core::{auth, cache, profiles};
 
 #[test]
 fn profiles_migrate_add_switch_remove() {
-    let root = std::env::temp_dir().join(format!("finance-profiles-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("anser-profiles-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (data, cfg) = (root.join("data"), root.join("config"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&cfg).unwrap();
-    std::env::set_var("FINANCE_DESKTOP_DATA", &data);
-    std::env::set_var("FINANCE_DESKTOP_SERVER_FILE", cfg.join("server"));
-    std::env::remove_var("FINANCE_SERVER");
-    std::env::remove_var("FINANCE_TOKEN");
+    std::env::set_var("ANSER_DESKTOP_DATA", &data);
+    std::env::set_var("ANSER_DESKTOP_SERVER_FILE", cfg.join("server"));
+    std::env::remove_var("ANSER_SERVER");
+    std::env::remove_var("ANSER_TOKEN");
     // the machine as it was: one replica, one server, one token
     std::fs::write(cfg.join("server"), "https://server.tail1234.ts.net/\n").unwrap();
-    std::fs::write(data.join("finance.db"), b"SQLite format 3\0owner").unwrap();
+    std::fs::write(data.join("anser.db"), b"SQLite format 3\0owner").unwrap();
     std::fs::write(data.join("export.json"), b"{}").unwrap();
     std::fs::write(data.join("replica.json"), b"{}").unwrap();
     std::fs::write(cfg.join("tokens.json"), br#"{"https://server.tail1234.ts.net": "fin_owner"}"#).unwrap();
@@ -33,9 +33,9 @@ fn profiles_migrate_add_switch_remove() {
     // the app: the replica moves into the first account's folder
     let dir = cache::dir();
     assert_eq!(dir, data.join("profiles/server.tail1234.ts.net"));
-    assert_eq!(std::fs::read(dir.join("finance.db")).unwrap(), b"SQLite format 3\0owner", "moved, not fetched again");
+    assert_eq!(std::fs::read(dir.join("anser.db")).unwrap(), b"SQLite format 3\0owner", "moved, not fetched again");
     assert!(dir.join("export.json").exists() && dir.join("replica.json").exists());
-    assert!(!data.join("finance.db").exists());
+    assert!(!data.join("anser.db").exists());
     let first = profiles::active();
     assert_eq!(first.token_key, "https://server.tail1234.ts.net");
     assert_eq!(auth::token(&cache::server_url()).as_deref(), Some("fin_owner"), "the pairing carried over");
@@ -63,7 +63,7 @@ fn profiles_migrate_add_switch_remove() {
 
     // removing Sam's account forgets his token and his copy
     std::fs::create_dir_all(profiles::dir_of(&sam.id)).unwrap();
-    std::fs::write(profiles::dir_of(&sam.id).join("finance.db"), b"sam").unwrap();
+    std::fs::write(profiles::dir_of(&sam.id).join("anser.db"), b"sam").unwrap();
     profiles::remove(&sam.id).unwrap();
     assert!(!profiles::dir_of(&sam.id).exists());
     let tokens = std::fs::read_to_string(cfg.join("tokens.json")).unwrap();

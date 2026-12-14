@@ -1,13 +1,13 @@
 //! Where the uncached bundle time goes: every export section timed on a
 //! fresh Ctx, in bundle order, then the whole bundle.
 //!
-//!   FINANCE_DB=/path/to/copy.db FINANCE_OFFLINE=1 FINANCE_TODAY=2026-10-03 \
-//!     cargo run -p finance-engine --release --example profile_views [ROUNDS]
+//!   ANSER_DB=/path/to/copy.db ANSER_OFFLINE=1 ANSER_TODAY=2026-10-03 \
+//!     cargo run -p anser-engine --release --example profile_views [ROUNDS]
 
 use std::time::Instant;
 
-use finance_engine::views::{api, crypto, prices, Ctx};
-use finance_engine::{db, export};
+use anser_engine::views::{api, crypto, prices, Ctx};
+use anser_engine::{db, export};
 
 fn main() {
     let conn = db::open().expect("open db");
@@ -39,7 +39,7 @@ fn main() {
                 let _ = api::get_month_range(&ctx);
                 let _ = api::get_receivables(&ctx);
             } else {
-                finance_engine::views::cache::clear();
+                anser_engine::views::cache::clear();
                 let ctx = Ctx::offline(&conn);
                 let _ = api::get_net_worth_now(&ctx, true);
                 let _ = export::bundle(&ctx, None);
@@ -56,7 +56,7 @@ fn main() {
         None => rows.push((name, vec![ms])),
     };
     for _ in 0..rounds {
-        finance_engine::views::cache::clear();
+        anser_engine::views::cache::clear();
         let ctx = Ctx::offline(&conn);
         macro_rules! time {
             ($name:expr, $e:expr) => {{
@@ -67,7 +67,7 @@ fn main() {
             }};
         }
         time!("db::open", db::open().ok());
-        time!("run_ingest", finance_engine::ingest::run_ingest(&conn).ok());
+        time!("run_ingest", anser_engine::ingest::run_ingest(&conn).ok());
         time!("fingerprint", ctx.fingerprint().is_some());
         time!("ctx.bank", ctx.bank());
         time!("ctx.export", ctx.export());
@@ -88,7 +88,7 @@ fn main() {
         let (px, _, _) = time!("crypto prices", prices::live_or_cached_prices(&ctx, &crypto::ASSETS));
         time!("crypto compute", crypto::compute(&ctx.export(), &px, &ctx.ym_now()).is_some());
         let b = time!("bundle (warm caches)", export::bundle(&Ctx::offline(&conn), None));
-        finance_engine::views::cache::clear();
+        anser_engine::views::cache::clear();
         let c2 = db::open().unwrap();
         time!("bundle (cold caches)", export::bundle(&Ctx::offline(&c2), None));
         time!("serialize bundle", serde_json::to_vec(&b).map(|v| v.len()).ok());

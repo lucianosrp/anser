@@ -1,7 +1,7 @@
 //! `anser-server stats`: raw row counts per table, as JSON with a one-space
 //! indent (one key per line).
 
-use finance_engine::db;
+use anser_engine::db;
 use serde::Serialize;
 
 pub fn run(args: &[String]) -> anyhow::Result<()> {

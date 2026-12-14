@@ -41,13 +41,13 @@ pub fn is_loopback(url: &str) -> bool {
 /// The documented install's data tree. Set explicitly: the server built from a
 /// checkout would otherwise fall back to that checkout's own data.
 pub fn default_home() -> PathBuf {
-    dirs::data_dir().unwrap_or_default().join("finance")
+    dirs::data_dir().unwrap_or_default().join("anser-server")
 }
 
 /// What the child runs with, on top of the app's own environment.
 pub fn child_env(url: &str, home: &Path) -> Vec<(&'static str, String)> {
-    let mut env = vec![("FINANCE_HOME", home.display().to_string())];
-    env.extend(host_port(url).map(|b| ("FINANCE_BIND", b)));
+    let mut env = vec![("ANSER_HOME", home.display().to_string())];
+    env.extend(host_port(url).map(|b| ("ANSER_BIND", b)));
     env
 }
 
@@ -176,7 +176,7 @@ mod tests {
         for u in ["http://127.0.0.1:8787", "http://localhost:8787/", "http://[::1]:9000", "http://127.1.2.3", "http://LOCALHOST:1"] {
             assert!(is_loopback(u), "{u}");
         }
-        for u in ["http://192.168.1.5:8787", "https://finance.example.com", "http://100.64.0.1:8787", "http://127.0.0.1.evil.com", "", "http://user@evil.com/@127.0.0.1"] {
+        for u in ["http://192.168.1.5:8787", "https://anser.example.com", "http://100.64.0.1:8787", "http://127.0.0.1.evil.com", "", "http://user@evil.com/@127.0.0.1"] {
             assert!(!is_loopback(u), "{u}");
         }
     }
@@ -185,18 +185,18 @@ mod tests {
     fn bind_is_the_urls_host_and_port() {
         assert_eq!(host_port("http://127.0.0.1:8787/x"), Some("127.0.0.1:8787".into()));
         assert_eq!(host_port("http://[::1]:9000"), Some("[::1]:9000".into()));
-        let env = child_env("http://localhost:8800", Path::new("/h/finance"));
-        assert_eq!(env, vec![("FINANCE_HOME", "/h/finance".to_string()), ("FINANCE_BIND", "localhost:8800".to_string())]);
+        let env = child_env("http://localhost:8800", Path::new("/h/anser"));
+        assert_eq!(env, vec![("ANSER_HOME", "/h/anser".to_string()), ("ANSER_BIND", "localhost:8800".to_string())]);
     }
 
     #[test]
     fn the_child_is_this_binary_running_server_serve() {
-        let cmd = child_command("http://127.0.0.1:8800", Path::new("/h/finance")).unwrap();
+        let cmd = child_command("http://127.0.0.1:8800", Path::new("/h/anser")).unwrap();
         assert_eq!(Path::new(cmd.get_program()), crate::selfupdate::exe_path().unwrap());
         assert_eq!(cmd.get_args().collect::<Vec<_>>(), ["server", "serve"]);
         let mut env: Vec<_> = cmd.get_envs().map(|(k, v)| (k.to_str().unwrap(), v.and_then(|v| v.to_str()))).collect();
         env.sort();
-        assert_eq!(env, [("FINANCE_BIND", Some("127.0.0.1:8800")), ("FINANCE_HOME", Some("/h/finance"))]);
+        assert_eq!(env, [("ANSER_BIND", Some("127.0.0.1:8800")), ("ANSER_HOME", Some("/h/anser"))]);
     }
 
     #[cfg(unix)]

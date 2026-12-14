@@ -11,7 +11,7 @@
 //! No financial math is invented here. Net worth, the monthly balance
 //! sheet, investment returns (time-weighted, money-weighted), fees and cash
 //! drag come from the views (through the same fingerprint cache the pages
-//! use), subscriptions and DCA from finance_core. What this module adds is
+//! use), subscriptions and DCA from anser_core. What this module adds is
 //! one definition of income and spending (every non-transfer bank row, the
 //! owner's share, at the month's rate: the spending view's trend) so that
 //! summary, trend and breakdown always tie out.
@@ -614,7 +614,7 @@ fn transactions(env: &Env, a: &Args) -> Result<Value> {
 
 fn recurring(env: &Env) -> Result<Value> {
     let v = cache::view(&env.ctx, "mcp_recurring", "", || {
-        use finance_core::recurring::{detect, Flow as Kind};
+        use anser_core::recurring::{detect, Flow as Kind};
         let ledger = env.src.ledger()?;
         let series = detect(&ledger);
         let mut items = Vec::new();
@@ -663,8 +663,8 @@ struct Pos {
 }
 
 /// An asset class as the tools name it.
-fn class_key(c: finance_core::exposure::class::AssetClass) -> &'static str {
-    use finance_core::exposure::class::AssetClass::*;
+fn class_key(c: anser_core::exposure::class::AssetClass) -> &'static str {
+    use anser_core::exposure::class::AssetClass::*;
     match c {
         Equity => "equity",
         Bond => "bond",
@@ -682,7 +682,7 @@ struct Held {
 }
 
 fn held(env: &Env) -> Result<Held> {
-    use finance_core::exposure::class::{classify, classify_coin};
+    use anser_core::exposure::class::{classify, classify_coin};
     let nw = env.src.net_worth();
     let setup = env.ctx.invest();
     let rates = env.ctx.rates();
@@ -1230,11 +1230,11 @@ fn activity(env: &Env, a: &Args) -> Result<Value> {
     Ok(Value::Object(out))
 }
 
-/// The repeated buys of one symbol as a DCA plan (finance_core::dca): the
+/// The repeated buys of one symbol as a DCA plan (anser_core::dca): the
 /// broker's through its holding plan, BTC through the coin plan. In the
 /// instrument's own currency.
 fn dca_summary(env: &Env, symbol: &str) -> Result<Option<Value>> {
-    use finance_core::dca;
+    use anser_core::dca;
     let ledger = env.src.ledger()?;
     let today = env.ctx.today.to_string();
     let plan: Option<(dca::Dca, String)> = if ledger.trades.iter().any(|t| t.symbol.to_uppercase() == symbol) {
@@ -1245,7 +1245,7 @@ fn dca_summary(env: &Env, symbol: &str) -> Result<Option<Value>> {
             .flatten()
             .filter_map(|p| Some((p["symbol"].as_str()?.to_string(), p["mark_price"].as_f64()?)))
             .collect();
-        finance_core::invest::holding_plans(&ledger, &finance_core::invest::Fx::default(), &today, &marks)
+        anser_core::invest::holding_plans(&ledger, &anser_core::invest::Fx::default(), &today, &marks)
             .into_iter()
             .find(|h| h.symbol.to_uppercase() == symbol)
             .map(|h| (h.dca, h.currency))

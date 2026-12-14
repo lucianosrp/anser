@@ -1,12 +1,12 @@
 [package]
-name = "finance-server"
+name = "anser-server"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
-description = "The finance server: HTTP API + sync contract + web app hosting + MCP + CLI. Runs on your server, or locally and pushes to it when it is reachable."
+description = "The Anser server: HTTP API + sync contract + web app hosting + MCP + CLI. Runs on your server, or locally and pushes to it when it is reachable."
 
 [lib]
 path = "src/lib.rs"
@@ -17,14 +17,14 @@ path = "src/main.rs"
 
 [features]
 # hold/panic hooks and engine tail counters for warm-start tests
-test-hooks = ["finance-engine/test-hooks"]
+test-hooks = ["anser-engine/test-hooks"]
 
 [dependencies]
 anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 # tailnet resolver (push) and the desktop app's saved server URL
-finance-core = { path = "../core" }
-finance-engine = { path = "../engine" }
+anser-core = { path = "../core" }
+anser-engine = { path = "../engine" }
 # gzip for /api/ledger.json (the web app's data) on the phone's link
 flate2 = "1"
 hex = "0.4"
@@ -42,4 +42,4 @@ tiny_http = "0.12"
 ureq = "3"
 
 [dev-dependencies]
-finance-engine = { path = "../engine", features = ["test-hooks"] }
+anser-engine = { path = "../engine", features = ["test-hooks"] }

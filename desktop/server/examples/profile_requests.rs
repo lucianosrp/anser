@@ -1,15 +1,15 @@
 //! Request-path timings without HTTP: the export bundle and the ledger the
 //! web app reads, cold (view cache cleared) and warm.
 //!
-//!   FINANCE_DB=/path/to/copy.db FINANCE_TRANSACTIONS_DIR=/empty/dir FINANCE_OFFLINE=1 \
-//!     FINANCE_TODAY=2026-10-03 cargo run -p finance-server --release --example profile_requests [ROUNDS]
+//!   ANSER_DB=/path/to/copy.db ANSER_TRANSACTIONS_DIR=/empty/dir ANSER_OFFLINE=1 \
+//!     ANSER_TODAY=2026-10-03 cargo run -p anser-server --release --example profile_requests [ROUNDS]
 
 use std::time::Instant;
 
-use finance_engine::views::{cache, Ctx};
-use finance_engine::{db, export};
-use finance_server::feed::REQUEST_FEED;
-use finance_server::{live, server, webapp};
+use anser_engine::views::{cache, Ctx};
+use anser_engine::{db, export};
+use anser_server::feed::REQUEST_FEED;
+use anser_server::{live, server, webapp};
 
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());

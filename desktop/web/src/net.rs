@@ -1,12 +1,12 @@
-//! The browser's side of `finance_core::client`: `fetch()` on the page's
+//! The browser's side of `anser_core::client`: `fetch()` on the page's
 //! own origin with the session cookie (`credentials: same-origin`) and the
-//! `X-Finance-Request` header the server wants from a browser on any write;
+//! `X-Anser-Request` header the server wants from a browser on any write;
 //! a spawner on the page's event loop; and the file picker for Upload
 //! (an `<input type=file>`, its files sent as multipart `files`).
 
 use std::cell::RefCell;
 
-use finance_core::client::{self, BoxFuture, Reply, Request, Response};
+use anser_core::client::{self, BoxFuture, Reply, Request, Response};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -25,7 +25,7 @@ async fn send(method: String, path: String, body: Option<JsValue>, content_type:
     init.set_method(&method);
     init.set_credentials(web_sys::RequestCredentials::SameOrigin);
     let headers = web_sys::Headers::new().map_err(err)?;
-    headers.set("X-Finance-Request", "1").map_err(err)?;
+    headers.set("X-Anser-Request", "1").map_err(err)?;
     headers.set("Accept", "application/json").map_err(err)?;
     if let Some(ct) = &content_type {
         headers.set("Content-Type", ct).map_err(err)?;

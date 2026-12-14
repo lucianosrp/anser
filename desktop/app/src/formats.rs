@@ -2,8 +2,8 @@
 //! Upload page's preview finds them, and how a definition made with the
 //! column mapper reaches the server.
 //!
-//! * `~/.config/finance-desktop/formats/*.toml`: the user's own
-//!   (`$FINANCE_DESKTOP_FORMATS` for another directory). The mapper's
+//! * `~/.config/anser/formats/*.toml`: the user's own
+//!   (`$ANSER_DESKTOP_FORMATS` for another directory). The mapper's
 //!   *Save as format* writes here; drop a file here to install one by hand.
 //! * `<cache>/formats/`: a copy of the server's (`GET /api/formats`), so a
 //!   definition saved on another machine previews here too. The user's own
@@ -13,14 +13,14 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
-use finance_core::{cache, upload};
-use finance_engine::sources::format;
+use anser_core::{cache, upload};
+use anser_engine::sources::format;
 
 pub fn local_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_FORMATS") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_FORMATS") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("formats")
+    dirs::config_dir().unwrap_or_default().join("anser").join("formats")
 }
 
 pub fn server_dir() -> PathBuf {

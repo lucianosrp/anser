@@ -4,7 +4,7 @@
 //! swept a week after they expire; a refused signup makes no user and no
 //! device; removing a user takes its devices and codes.
 
-use finance_server::auth;
+use anser_server::auth;
 use rusqlite::{params, Connection};
 
 fn count(db: &Connection, table: &str) -> i64 {
@@ -13,21 +13,21 @@ fn count(db: &Connection, table: &str) -> i64 {
 
 #[test]
 fn half_made_sign_ins_expire_and_are_swept() {
-    let home = std::env::temp_dir().join(format!("finance-half-made-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-half-made-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::remove_var("FINANCE_AUTH");
-    std::env::remove_var("FINANCE_ALLOW_SIGNUP");
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::remove_var("ANSER_AUTH");
+    std::env::remove_var("ANSER_ALLOW_SIGNUP");
     auth::bootstrap().unwrap();
     let owner = auth::signup("Owner", None, None, "laptop").unwrap();
     assert!(owner.first);
     let db = Connection::open(auth::path()).unwrap();
-    let now = || finance_engine::db::now_ms();
+    let now = || anser_engine::db::now_ms();
 
     // a code that was never used: refused once it's past 10 minutes ...
     let (stale, expires) = auth::new_pair_code(owner.user_id).unwrap();

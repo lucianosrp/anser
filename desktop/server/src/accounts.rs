@@ -3,9 +3,9 @@
 //!
 //! * `POST /api/signup` {name, email?, invite?, device_name?} -> a device
 //!   token (the desktop); `POST /api/signup/session` the same for a browser:
-//!   a session cookie instead (with `X-Finance-Request`). The first account
+//!   a session cookie instead (with `X-Anser-Request`). The first account
 //!   on a server with no users becomes the admin; any other needs an invite
-//!   (or FINANCE_ALLOW_SIGNUP) and has no data yet (auth.rs). Wrong invites
+//!   (or ANSER_ALLOW_SIGNUP) and has no data yet (auth.rs). Wrong invites
 //!   count against the same throttle as pairing codes.
 //! * `POST /api/admin/invite` -> {code, expires}: one account, 24 hours.
 //! * `GET /api/profile/avatar[?refresh=1]`: the picture (PNG, 256×256), 404
@@ -19,7 +19,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use finance_engine::{db, profile};
+use anser_engine::{db, profile};
 
 use crate::auth::{self, CodeError, SignupError};
 use crate::avatar::{self, Gravatar, PictureError};
@@ -97,7 +97,7 @@ fn signup(req: &mut Request, browser: bool) -> Result<Reply> {
                 if let Ok(conn) = db::open() {
                     let p = profile::get(&conn).ok().flatten();
                     if p.as_ref().is_none_or(|p| p.name.is_none()) {
-                        let mut p = p.unwrap_or_else(|| profile::Profile { base_currency: finance_engine::config::NEW_PROFILE_CURRENCY.into(), ..Default::default() });
+                        let mut p = p.unwrap_or_else(|| profile::Profile { base_currency: anser_engine::config::NEW_PROFILE_CURRENCY.into(), ..Default::default() });
                         p.name = Some(name.trim().to_string());
                         let _ = profile::put(&conn, &p);
                     }

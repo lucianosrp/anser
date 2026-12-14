@@ -1,5 +1,5 @@
 //! The local replica of the active account (crate::profiles):
-//! `~/.local/share/finance-desktop/profiles/<id>/{finance.db,export.json}`.
+//! `~/.local/share/anser/profiles/<id>/{anser.db,export.json}`.
 //! Files are replaced atomically (write to `*.tmp`, rename), so a sync that
 //! dies halfway never leaves a torn cache behind.
 
@@ -7,11 +7,11 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 
-pub const DB_FILE: &str = "finance.db";
+pub const DB_FILE: &str = "anser.db";
 pub const BUNDLE_FILE: &str = "export.json";
 
 /// The active profile's replica folder (each account on this machine has
-/// its own; `$FINANCE_DESKTOP_DATA` moves the parent).
+/// its own; `$ANSER_DESKTOP_DATA` moves the parent).
 pub fn dir() -> PathBuf {
     crate::profiles::dir_of(&crate::profiles::active().id)
 }
@@ -24,12 +24,12 @@ pub fn bundle_path() -> PathBuf {
     dir().join(BUNDLE_FILE)
 }
 
-/// Where the server URL is kept: `$FINANCE_DESKTOP_SERVER_FILE` (dev and
-/// screenshots: a file of their own), else `~/.config/finance-desktop/server`.
+/// Where the server URL is kept: `$ANSER_DESKTOP_SERVER_FILE` (dev and
+/// screenshots: a file of their own), else `~/.config/anser/server`.
 pub fn server_file() -> PathBuf {
-    std::env::var_os("FINANCE_DESKTOP_SERVER_FILE")
+    std::env::var_os("ANSER_DESKTOP_SERVER_FILE")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("finance-desktop").join("server"))
+        .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("anser").join("server"))
 }
 
 pub const DEFAULT_SERVER: &str = "http://127.0.0.1:8787";
@@ -53,13 +53,13 @@ pub fn saved_server_url() -> Option<String> {
 }
 
 /// Server base URL: the demo's when it is the active account (crate::demo),
-/// else `$FINANCE_SERVER`, else the active account's, else a local dev server.
+/// else `$ANSER_SERVER`, else the active account's, else a local dev server.
 pub fn server_url() -> String {
     // the demo account talks to nobody, whatever the environment says
     if crate::demo::active() {
         return crate::demo::URL.into();
     }
-    if let Ok(url) = std::env::var("FINANCE_SERVER") {
+    if let Ok(url) = std::env::var("ANSER_SERVER") {
         return url.trim_end_matches('/').to_string();
     }
     saved_server_url().unwrap_or_else(|| DEFAULT_SERVER.into())

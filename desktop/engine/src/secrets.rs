@@ -1,15 +1,15 @@
 //! The secrets store: API keys at rest, encrypted, per user.
 //!
-//! * `$FINANCE_HOME/secrets/<uid>.json.enc`: a JSON object {KEY: value},
+//! * `$ANSER_HOME/secrets/<uid>.json.enc`: a JSON object {KEY: value},
 //!   sealed with XChaCha20-Poly1305 (a fresh 24-byte nonce per write, the
 //!   file's user id as associated data, so a file copied onto another user
 //!   doesn't open).
-//! * `$FINANCE_HOME/secrets/master.key` (or `$FINANCE_MASTER_KEY_FILE`): 32
+//! * `$ANSER_HOME/secrets/master.key` (or `$ANSER_MASTER_KEY_FILE`): 32
 //!   random bytes, created 0600 on the first write. A key file rather than a
 //!   passphrase, so the server restarts unattended (the owner's decision).
 //!
 //! Never under data/ (the replicated, backed-up, served tree) and never in
-//! finance.db: [`dir`] refuses a location inside the data dir.
+//! anser.db: [`dir`] refuses a location inside the data dir.
 //!
 //! Provider order for a secret key ([`lookup`]): the store, then `.env`, then
 //! the process environment; [`configured_via`] says which one answered.
@@ -46,7 +46,7 @@ pub fn is_secret_key(key: &str) -> bool {
     SECRET_KEYS.contains(&key)
 }
 
-/// `$FINANCE_HOME/secrets` (the server's, shared by every user: one file
+/// `$ANSER_HOME/secrets` (the server's, shared by every user: one file
 /// per uid), refused when it would sit inside the data dir.
 pub fn dir() -> Result<PathBuf> {
     let d = config::root_home().join("secrets");
@@ -59,7 +59,7 @@ pub fn dir() -> Result<PathBuf> {
 }
 
 pub fn master_key_path() -> Result<PathBuf> {
-    match std::env::var_os("FINANCE_MASTER_KEY_FILE").filter(|v| !v.is_empty()) {
+    match std::env::var_os("ANSER_MASTER_KEY_FILE").filter(|v| !v.is_empty()) {
         Some(p) => Ok(PathBuf::from(p)),
         None => Ok(dir()?.join("master.key")),
     }
@@ -138,6 +138,8 @@ fn master_key(create: bool) -> Result<Option<[u8; 32]>> {
     }
 }
 
+/// A fixed label inside the encryption: it keeps the name it was created
+/// with (changing it makes every sealed secrets file unreadable).
 fn aad(uid: i64) -> Vec<u8> {
     format!("finance-secrets:{uid}").into_bytes()
 }

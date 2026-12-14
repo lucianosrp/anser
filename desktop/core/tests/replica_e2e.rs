@@ -1,12 +1,12 @@
 //! The encrypted replica through the app's own readers, on the parity db
-//! ($FINANCE_PARITY_DIR; skips without it): a plain sync, the switch on
+//! ($ANSER_PARITY_DIR; skips without it): a plain sync, the switch on
 //! (passphrase, no keyring under a scratch server file), no plaintext left,
 //! Ledger, Extra, Bundle, the Upload page's reads and the Doctor's check all
 //! the same, a sync while encrypted, then the switch off.
 
 use std::path::{Path, PathBuf};
 
-use finance_core::{bundle::Bundle, cache, doctor, invest, replica, upload, Ledger};
+use anser_core::{bundle::Bundle, cache, doctor, invest, replica, upload, Ledger};
 
 fn no_plaintext(dir: &Path) {
     for e in std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().is_file()) {
@@ -19,17 +19,17 @@ fn no_plaintext(dir: &Path) {
 
 #[test]
 fn encrypted_replica_end_to_end() {
-    let Some(p) = std::env::var_os("FINANCE_PARITY_DIR").map(PathBuf::from).filter(|p| p.join("prod.db").exists()) else {
-        eprintln!("skipping: FINANCE_PARITY_DIR unset");
+    let Some(p) = std::env::var_os("ANSER_PARITY_DIR").map(PathBuf::from).filter(|p| p.join("prod.db").exists()) else {
+        eprintln!("skipping: ANSER_PARITY_DIR unset");
         return;
     };
-    let root = std::env::temp_dir().join(format!("finance-replica-e2e-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("anser-replica-e2e-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (data, cfg) = (root.join("data"), root.join("config"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&cfg).unwrap();
-    std::env::set_var("FINANCE_DESKTOP_DATA", &data);
-    std::env::set_var("FINANCE_DESKTOP_SERVER_FILE", cfg.join("server"));
+    std::env::set_var("ANSER_DESKTOP_DATA", &data);
+    std::env::set_var("ANSER_DESKTOP_SERVER_FILE", cfg.join("server"));
     let db = std::fs::read(p.join("prod.db")).unwrap();
     let bundle = br#"{"version":1,"generated_at":1,"net_worth":{"total_hkd":1.0}}"#;
     // a plain sync

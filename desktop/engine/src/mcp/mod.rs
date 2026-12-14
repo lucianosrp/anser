@@ -30,7 +30,7 @@ use serde_json::{json, Map, Value};
 use std::io::{BufRead, Write};
 
 use crate::views::{Ctx, MarketFeed};
-use finance_core::Ledger;
+use anser_core::Ledger;
 
 const TOOLS_JSON: &str = include_str!("../../assets/mcp_tools.json");
 /// Newest first: the answer to a client asking for one we don't know.
@@ -42,7 +42,7 @@ pub trait Source {
     fn conn(&self) -> &Connection;
     /// What prices the views fetch through (the offline feed on a replica).
     fn feed(&self) -> &dyn MarketFeed;
-    /// Every bank row, crypto event and broker trade (finance_core::Ledger,
+    /// Every bank row, crypto event and broker trade (anser_core::Ledger,
     /// which the engine can't load itself), for the subscription detection
     /// and the DCA maths. Implementations keep it between calls.
     fn ledger(&self) -> Result<Arc<Ledger>>;
@@ -191,7 +191,7 @@ pub fn handle(src: &dyn Source, msg: &Value) -> Option<Value> {
             json!({
                 "protocolVersion": version,
                 "capabilities": {"tools": {"listChanged": false}},
-                "serverInfo": {"name": "anser", "version": finance_core::VERSION},
+                "serverInfo": {"name": "anser", "version": anser_core::VERSION},
                 "instructions": instructions(src),
             })
         }

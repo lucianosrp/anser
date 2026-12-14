@@ -1,10 +1,10 @@
-//! "Just try it": the demo account (finance_core::demo), from the window's
+//! "Just try it": the demo account (anser_core::demo), from the window's
 //! side. The wizard's first card, the no-data page and the avatar menu
 //! start it; a pill in the header says it is on and leads back out ("Set
 //! up for real"), as does the avatar menu ("Leave the demo").
 //!
 //! * Desktop: the household is built on this machine
-//!   (finance_engine::demo, a fraction of a second, off the UI thread) into
+//!   (anser_engine::demo, a fraction of a second, off the UI thread) into
 //!   the demo profile's own folder; then the app restarts on that profile,
 //!   like any switch of account. A copy older than [`STALE`] is rebuilt
 //!   at start, so its months stay current. Leaving deletes the profile and
@@ -20,7 +20,7 @@ use gpui_kit::component::{
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::FinanceApp;
+use super::AnserApp;
 use crate::ui;
 use crate::zoom::px;
 
@@ -28,18 +28,18 @@ use crate::zoom::px;
 #[cfg(not(target_family = "wasm"))]
 const STALE: u64 = 6 * 3600;
 
-pub use finance_core::demo::active;
+pub use anser_core::demo::active;
 
 /// Build the demo's copy into its profile folder, as of today.
 #[cfg(not(target_family = "wasm"))]
 pub fn rebuild() -> anyhow::Result<()> {
-    finance_engine::demo::write(&finance_core::profiles::dir_of(finance_core::demo::ID), finance_engine::config::utc_today())
+    anser_engine::demo::write(&anser_core::profiles::dir_of(anser_core::demo::ID), anser_engine::config::utc_today())
 }
 
 /// At start, before the copy is read: a missing or stale demo copy is built again.
 #[cfg(not(target_family = "wasm"))]
 pub fn refresh_if_stale() {
-    if !active() || finance_core::cache::age_secs().is_some_and(|a| a <= STALE) {
+    if !active() || anser_core::cache::age_secs().is_some_and(|a| a <= STALE) {
         return;
     }
     if let Err(e) = rebuild() {
@@ -54,7 +54,7 @@ pub fn start(cx: &mut App, failed: impl FnOnce(String, &mut App) + 'static) {
     {
         let task = cx.background_spawn(async move {
             rebuild()?;
-            finance_core::profiles::enter_demo()
+            anser_core::profiles::enter_demo()
         });
         cx.spawn(async move |cx| match task.await {
             Ok(()) => super::accounts_menu::relaunch_with(false),
@@ -66,7 +66,7 @@ pub fn start(cx: &mut App, failed: impl FnOnce(String, &mut App) + 'static) {
     }
     #[cfg(target_family = "wasm")]
     {
-        if !finance_core::demo::enter_web() {
+        if !anser_core::demo::enter_web() {
             failed("This build can't open the demo.".into(), cx);
         }
     }
@@ -77,17 +77,17 @@ pub fn start(cx: &mut App, failed: impl FnOnce(String, &mut App) + 'static) {
 pub fn leave(setup: bool) {
     #[cfg(not(target_family = "wasm"))]
     {
-        let has_copy = finance_core::profiles::leave_demo().unwrap_or(false);
+        let has_copy = anser_core::profiles::leave_demo().unwrap_or(false);
         super::accounts_menu::relaunch_with(setup || !has_copy);
     }
     #[cfg(target_family = "wasm")]
     {
         let _ = setup;
-        finance_core::demo::leave_web();
+        anser_core::demo::leave_web();
     }
 }
 
-impl FinanceApp {
+impl AnserApp {
     /// The header's demo pill: what this is, and the way out.
     pub(super) fn demo_pill(&self, compact: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme().clone();
@@ -115,7 +115,7 @@ impl FinanceApp {
                         .text_size(px(12.))
                         .text_color(t.muted_foreground)
                         .child(ui::dot(t.warning, 7.))
-                        .child(div().whitespace_nowrap().child(finance_core::demo::LABEL)),
+                        .child(div().whitespace_nowrap().child(anser_core::demo::LABEL)),
                 )
             })
             .child(out)
@@ -125,7 +125,7 @@ impl FinanceApp {
     /// A page that only means something with a real setup (the Doctor),
     /// while the demo is on.
     pub(super) fn render_demo_only(&self, what: &str, cx: &mut Context<Self>) -> AnyElement {
-        ui::empty_with(gpui_kit::component::IconName::Info, &format!("{what} checks a real setup"), finance_core::demo::NOTE, cx)
+        ui::empty_with(gpui_kit::component::IconName::Info, &format!("{what} checks a real setup"), anser_core::demo::NOTE, cx)
             .child(div().mt_2().child(Button::new("demo-only-real").small().primary().label("Set up for real").on_click(|_, _, _| leave(true))))
             .into_any_element()
     }

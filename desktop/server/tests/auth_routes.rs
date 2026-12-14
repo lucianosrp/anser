@@ -6,8 +6,8 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use finance_engine::fetch::verify::Verdict;
-use finance_server::{api, auth, server};
+use anser_engine::fetch::verify::Verdict;
+use anser_server::{api, auth, server};
 use serde_json::{json, Value};
 
 const SECRET: &str = "sk_live_SUPERSECRET_abcdefghijklmnopWXYZ";
@@ -25,22 +25,22 @@ fn tester(key: &str, fields: &BTreeMap<String, String>) -> Verdict {
 
 #[test]
 fn pairing_login_sources_settings() {
-    let home = std::env::temp_dir().join(format!("finance-auth-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-auth-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::remove_var("FINANCE_AUTH");
-    for k in finance_engine::secrets::SECRET_KEYS {
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::remove_var("ANSER_AUTH");
+    for k in anser_engine::secrets::SECRET_KEYS {
         std::env::remove_var(k);
     }
     api::set_tester(tester);
 
     let boot = auth::bootstrap().unwrap();
-    assert_eq!(boot.default_mode, Some(auth::Mode::All), "no finance.db before: a new install locks reads too");
+    assert_eq!(boot.default_mode, Some(auth::Mode::All), "no anser.db before: a new install locks reads too");
     assert!(boot.backup.is_none());
     // a fresh install has no users until someone claims it (signup.rs tests
     // the app's way); `anser-server pair` claims it for the shell's user
@@ -121,8 +121,8 @@ fn pairing_login_sources_settings() {
     let (s, _, b) = call("POST", "/api/admin/pair-code", auth_h, None);
     assert_eq!(s, 200);
     let code2 = js(&b)["code"].as_str().unwrap().to_string();
-    assert_eq!(call("POST", "/api/login", &[], Some(json!({"code": code2}))).0, 403, "no X-Finance-Request");
-    let (s, h, _) = call("POST", "/api/login", &[("X-Finance-Request", "1"), ("Origin", &base)], Some(json!({"code": code2})));
+    assert_eq!(call("POST", "/api/login", &[], Some(json!({"code": code2}))).0, 403, "no X-Anser-Request");
+    let (s, h, _) = call("POST", "/api/login", &[("X-Anser-Request", "1"), ("Origin", &base)], Some(json!({"code": code2})));
     assert_eq!(s, 200);
     let cookie = h.iter().find(|(k, _)| k.eq_ignore_ascii_case("set-cookie")).map(|(_, v)| v.clone()).unwrap();
     assert!(cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Strict"), "{cookie}");
@@ -130,9 +130,9 @@ fn pairing_login_sources_settings() {
     let browser: &[(&str, &str)] = &[("Cookie", &session)];
     assert_eq!(call("GET", "/api/ledger.json", browser, None).0, 200);
     assert_eq!(call("PUT", "/api/settings/budgets", browser, Some(json!({"monthly": {}}))).0, 403, "cookie write without the header");
-    let browser_w: &[(&str, &str)] = &[("Cookie", &session), ("X-Finance-Request", "1"), ("Origin", "https://evil.example")];
+    let browser_w: &[(&str, &str)] = &[("Cookie", &session), ("X-Anser-Request", "1"), ("Origin", "https://evil.example")];
     assert_eq!(call("PUT", "/api/settings/budgets", browser_w, Some(json!({"monthly": {}}))).0, 403, "foreign Origin");
-    let browser_ok: &[(&str, &str)] = &[("Cookie", &session), ("X-Finance-Request", "1"), ("Origin", &base)];
+    let browser_ok: &[(&str, &str)] = &[("Cookie", &session), ("X-Anser-Request", "1"), ("Origin", &base)];
     assert_eq!(call("PUT", "/api/settings/budgets", browser_ok, Some(json!({"monthly": {"Dining": 2200.0}}))).0, 200);
 
     // settings and profile land in the bundle
@@ -185,7 +185,7 @@ fn pairing_login_sources_settings() {
     assert_eq!((bin["configured"].clone(), bin["configured_via"].clone()), (json!(true), json!("store")));
     assert_eq!(bin["fields"][1]["hint"], json!("…WXYZ"));
     // the fetchers read it live, no restart
-    assert_eq!(finance_engine::config::env("BINANCE_API_SECRET").as_deref(), Some(SECRET));
+    assert_eq!(anser_engine::config::env("BINANCE_API_SECRET").as_deref(), Some(SECRET));
     let (_, _, b) = call("GET", "/api/capabilities", auth_h, None);
     let caps = js(&b);
     let c = caps["sources"].as_array().unwrap().iter().find(|s| s["key"] == "binance").unwrap().clone();
@@ -194,7 +194,7 @@ fn pairing_login_sources_settings() {
     let (s, _, b) = call("POST", "/api/sources/binance/test", auth_h, None);
     assert_eq!((s, js(&b)["ok"].clone()), (200, json!(true)));
     assert_eq!(call("DELETE", "/api/sources/binance/secret", auth_h, None).0, 200);
-    assert_eq!(finance_engine::config::env("BINANCE_API_SECRET"), None);
+    assert_eq!(anser_engine::config::env("BINANCE_API_SECRET"), None);
 
     // the auth mode switch is admin-only, and takes effect at once
     let (s, _, _) = call("POST", "/api/admin/auth-mode", auth_h, Some(json!({"mode": "writes"})));
@@ -203,7 +203,7 @@ fn pairing_login_sources_settings() {
     assert_eq!(auth::mode(), auth::Mode::Writes);
 
     // preview: nothing written
-    let mp = finance_core::upload::encode_multipart("B0und", &[("x.xlsx".into(), b"PK".to_vec())]);
+    let mp = anser_core::upload::encode_multipart("B0und", &[("x.xlsx".into(), b"PK".to_vec())]);
     let mut r = agent.post(&format!("{base}/api/preview")).header("Authorization", &bearer)
         .header("Content-Type", "multipart/form-data; boundary=B0und").send(&mp[..]).unwrap();
     assert_eq!(r.status().as_u16(), 200);

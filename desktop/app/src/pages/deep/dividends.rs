@@ -2,8 +2,8 @@
 //! IBKR income rows (ibkr_income, carried by the ledger, so the web build
 //! has them too); or, while there are none, what data is needed.
 
-use finance_core::exposure;
-use finance_core::invest;
+use anser_core::exposure;
+use anser_core::invest;
 use gpui_kit::component::{ActiveTheme as _, IconName, h_flex, v_flex};
 use gpui_kit::*;
 

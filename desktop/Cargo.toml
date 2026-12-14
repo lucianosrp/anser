@@ -2,7 +2,7 @@
 resolver = "2"
 members = ["core", "app", "engine", "server", "web", "shots"]
 # shots (README screenshots through headless Chrome) is opt-in: a plain
-# `cargo build` / `cargo test` here leaves it out; `-p finance-shots` or
+# `cargo build` / `cargo test` here leaves it out; `-p anser-shots` or
 # `--workspace` take it in
 default-members = ["core", "app", "engine", "server", "web"]
 

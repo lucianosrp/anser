@@ -2,17 +2,17 @@
 //! owner's replica (the ledger's base-currency amounts, trips and their
 //! routes, recurring series and their flags, budget suggestions) must not
 //! move across the de-personalization (Phase 4). Needs personal data, so it
-//! reads $FINANCE_PARITY_DIR (prod.db) and skips when that is unset or absent.
+//! reads $ANSER_PARITY_DIR (prod.db) and skips when that is unset or absent.
 //!
 //! On a COPY of prod.db with the server's startup migrations and the owner's
 //! setup (invest_setup.json, owner_profile.json), the computed text must equal
-//! `$FINANCE_PARITY_DIR/client-hkd.txt`, written by the code before Phase 4
-//! (FINANCE_BLESS_CLIENT=1 writes it; bless only from a known-good commit).
+//! `$ANSER_PARITY_DIR/client-hkd.txt`, written by the code before Phase 4
+//! (ANSER_BLESS_CLIENT=1 writes it; bless only from a known-good commit).
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
-use finance_core::ledger::Ledger;
+use anser_core::ledger::Ledger;
 
 /// The owner's own setup, which lives with the parity data and not in the
 /// repo: the investment accounts and instruments (invest_setup.json) and the
@@ -20,12 +20,12 @@ use finance_core::ledger::Ledger;
 /// gets (profile::seed_owner).
 fn apply_owner_setup(conn: &rusqlite::Connection, dir: &std::path::Path) {
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_else(|_| panic!("{f} missing from the parity dir"));
-    finance_engine::invest_setup::ensure(conn).unwrap();
-    finance_engine::invest_setup::import_json(conn, &read("invest_setup.json")).unwrap();
-    finance_engine::profile::seed_owner(conn).unwrap();
-    let mut p = finance_engine::profile::get(conn).unwrap().unwrap();
+    anser_engine::invest_setup::ensure(conn).unwrap();
+    anser_engine::invest_setup::import_json(conn, &read("invest_setup.json")).unwrap();
+    anser_engine::profile::seed_owner(conn).unwrap();
+    let mut p = anser_engine::profile::get(conn).unwrap().unwrap();
     p.home_country = serde_json::from_str::<serde_json::Value>(&read("owner_profile.json")).unwrap()["home_country"].as_str().map(String::from);
-    finance_engine::profile::put(conn, &p).unwrap();
+    anser_engine::profile::put(conn, &p).unwrap();
 }
 
 fn snapshot(ledger: &Ledger) -> String {
@@ -34,34 +34,34 @@ fn snapshot(ledger: &Ledger) -> String {
     for e in &ledger.entries {
         writeln!(out, "{} {:?} {} {:?} {} {} {:?} {}", e.date, e.kind, e.source, e.category, e.amount, e.currency, e.hkd, e.share).unwrap();
     }
-    let trips = finance_core::travel::discover(ledger);
+    let trips = anser_core::travel::discover(ledger);
     writeln!(out, "# trips ({})", trips.len()).unwrap();
     for t in &trips {
         writeln!(out, "{t:?}").unwrap();
     }
-    let atlas = finance_core::travel::atlas(ledger, &trips);
+    let atlas = anser_core::travel::atlas(ledger, &trips);
     writeln!(out, "# routes").unwrap();
     for r in &atlas.routes {
         writeln!(out, "{r:?}").unwrap();
     }
-    let series = finance_core::recurring::detect(ledger);
+    let series = anser_core::recurring::detect(ledger);
     let newest = ledger.entries.first().map(|e| e.date.clone()).unwrap_or_default();
-    let flags = finance_core::recurring::flags(&series, &newest);
-    writeln!(out, "# recurring ({}), home {}", series.len(), finance_core::recurring::home_currency(&series)).unwrap();
+    let flags = anser_core::recurring::flags(&series, &newest);
+    writeln!(out, "# recurring ({}), home {}", series.len(), anser_core::recurring::home_currency(&series)).unwrap();
     for (s, f) in series.iter().zip(&flags) {
         writeln!(out, "{s:?} {f:?}").unwrap();
     }
-    let by = finance_core::budget::by_month(ledger);
+    let by = anser_core::budget::by_month(ledger);
     for m in ["2026-08", "2026-09", "2026-10"] {
-        writeln!(out, "# budget suggest {m}: {:?}", finance_core::budget::suggest(&by, m)).unwrap();
+        writeln!(out, "# budget suggest {m}: {:?}", anser_core::budget::suggest(&by, m)).unwrap();
     }
     out
 }
 
 #[test]
 fn owner_client_views_are_identical() {
-    let Some(dir) = std::env::var_os("FINANCE_PARITY_DIR").map(PathBuf::from) else {
-        eprintln!("skipping: FINANCE_PARITY_DIR unset");
+    let Some(dir) = std::env::var_os("ANSER_PARITY_DIR").map(PathBuf::from) else {
+        eprintln!("skipping: ANSER_PARITY_DIR unset");
         return;
     };
     let db = dir.join("prod.db");
@@ -70,25 +70,25 @@ fn owner_client_views_are_identical() {
         return;
     }
     let golden = dir.join("client-hkd.txt");
-    let bless = std::env::var_os("FINANCE_BLESS_CLIENT").is_some();
+    let bless = std::env::var_os("ANSER_BLESS_CLIENT").is_some();
     if !golden.exists() && !bless {
         eprintln!("skipping: no {} (bless it from a known-good commit)", golden.display());
         return;
     }
-    let tmp = std::env::temp_dir().join(format!("finance-client-identity-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("anser-client-identity-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).unwrap();
-    let copy = tmp.join("finance.db");
+    let copy = tmp.join("anser.db");
     std::fs::copy(&db, &copy).unwrap();
     {
-        let conn = finance_engine::db::connect(&copy).unwrap();
-        finance_engine::profile::ensure(&conn).unwrap();
-        finance_engine::categories::ensure(&conn).unwrap();
+        let conn = anser_engine::db::connect(&copy).unwrap();
+        anser_engine::profile::ensure(&conn).unwrap();
+        anser_engine::categories::ensure(&conn).unwrap();
         apply_owner_setup(&conn, &dir);
         // what Bundle::load does with the bundle's profile and user_settings
-        finance_core::base::set(finance_core::base::Home::from_sections(
-            &finance_engine::profile::bundle_profile(&conn),
-            &finance_engine::profile::bundle_settings(&conn),
+        anser_core::base::set(anser_core::base::Home::from_sections(
+            &anser_engine::profile::bundle_profile(&conn),
+            &anser_engine::profile::bundle_settings(&conn),
         ));
     }
     let ledger = Ledger::load(&copy).unwrap();

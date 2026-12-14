@@ -1,4 +1,4 @@
-//! The first-run wizard (finance_core::onboarding has the steps and their
+//! The first-run wizard (anser_core::onboarding has the steps and their
 //! rules), on the desktop and in the browser. It opens by itself on an empty
 //! server (no data, no configured source, onboarding not done), from
 //! Settings ("Run setup again"), and on the sign-in step whenever the server
@@ -37,9 +37,9 @@ use std::sync::OnceLock;
 // std's Instant panics in the browser; web_time is std's on native
 use web_time::Instant;
 
-use finance_core::client::{Request, WhoAmI};
-use finance_core::onboarding::{self, Choice, Group, Place, Protect, Step, Wizard};
-use finance_core::signin::{self, Signup};
+use anser_core::client::{Request, WhoAmI};
+use anser_core::onboarding::{self, Choice, Group, Place, Protect, Step, Wizard};
+use anser_core::signin::{self, Signup};
 use gpui_kit::assets::IconName as Lucide;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
@@ -56,7 +56,7 @@ use serde_json::{json, Value};
 
 use super::avatar_edit::{AvatarChanged, AvatarEdit};
 use super::sources::{call, json_of, SourcesChanged, SourcesView};
-use finance_core::supported::Source;
+use anser_core::supported::Source;
 use crate::fmt;
 use crate::ui::{self, ts};
 use crate::zoom::px;
@@ -81,7 +81,7 @@ const APP_NAME: &str = "Anser";
 const CARD: f32 = 520.;
 const CARD_MIN_H: f32 = 400.;
 
-/// The browser's stand-in for FINANCE_DESKTOP_ONBOARDING (`?onboarding=money`).
+/// The browser's stand-in for ANSER_DESKTOP_ONBOARDING (`?onboarding=money`).
 static DEV_AID: OnceLock<String> = OnceLock::new();
 
 #[cfg(target_family = "wasm")]
@@ -89,10 +89,10 @@ pub fn set_dev_aid(v: String) {
     let _ = DEV_AID.set(v);
 }
 
-/// Dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING (or the browser's
+/// Dev/screenshot aid: ANSER_DESKTOP_ONBOARDING (or the browser's
 /// `?onboarding=`) opens the wizard at start; a step key starts it there.
 pub fn dev_aid() -> Option<String> {
-    std::env::var("FINANCE_DESKTOP_ONBOARDING").ok().or_else(|| DEV_AID.get().cloned()).filter(|s| !s.is_empty())
+    std::env::var("ANSER_DESKTOP_ONBOARDING").ok().or_else(|| DEV_AID.get().cloned()).filter(|s| !s.is_empty())
 }
 
 pub struct Onboarding {
@@ -200,7 +200,7 @@ impl Onboarding {
             let ph = ph.to_string();
             cx.new(|cx| InputState::new(window, cx).placeholder(ph).default_value(v))
         };
-        // dev/screenshot aid: FINANCE_DESKTOP_ONBOARDING=money starts on that step
+        // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=money starts on that step
         if let Some(s) = dev_aid().as_deref().and_then(Step::from_key) {
             w.step = s;
             // the first cards run for real, so the server's answer decides
@@ -238,12 +238,12 @@ impl Onboarding {
             }),
         ];
         // the device's locale pre-fills the currency and country (USD, none when it has no region)
-        let locale = finance_core::locale::detect();
+        let locale = anser_core::locale::detect();
         let mut o = Onboarding {
             w,
             files: vec![],
             how_toggled: Default::default(),
-            url: input("https://your-server.tailXXXX.ts.net", finance_core::cache::server_url(), window, cx),
+            url: input("https://your-server.tailXXXX.ts.net", anser_core::cache::server_url(), window, cx),
             name: input("Your name", String::new(), window, cx),
             ccy: input("USD", locale.0, window, cx),
             country: input("US", locale.1, window, cx),
@@ -260,7 +260,7 @@ impl Onboarding {
             close_when_set_up,
             closable,
             #[cfg(not(target_family = "wasm"))]
-            cancel: finance_core::profiles::cancellable(),
+            cancel: anser_core::profiles::cancellable(),
             #[cfg(target_family = "wasm")]
             cancel: false,
             avatar,
@@ -281,7 +281,7 @@ impl Onboarding {
             pass2: cx.new(|cx| InputState::new(window, cx).placeholder("Once more").masked(true)),
             seal_backups: true,
             protected: false,
-            sealed: finance_core::replica::status().encrypted,
+            sealed: anser_core::replica::status().encrypted,
             key_missing: false,
             server_recipient: None,
             qr: false,
@@ -309,7 +309,7 @@ impl Onboarding {
         #[cfg(not(target_family = "wasm"))]
         {
             let probe = cx.background_spawn(async move {
-                (finance_core::replica::keyring_available(), finance_core::backups::identity().is_none())
+                (anser_core::replica::keyring_available(), anser_core::backups::identity().is_none())
             });
             cx.spawn(async move |this, cx| {
                 let (ok, key_missing) = probe.await;
@@ -327,7 +327,7 @@ impl Onboarding {
     /// The checklist from a catalog answer (the server's, or the demo's compiled-in one).
     fn set_catalog(&mut self, v: &Value) {
         {
-            self.files = finance_core::supported::parse(v);
+            self.files = anser_core::supported::parse(v);
             let list: Vec<Choice> = self.files.iter().filter(|e| e.api).chain(self.files.iter().filter(|e| !e.api))
                 .map(|e| Choice { key: e.key.clone(), label: e.label.clone(), api: e.api, group: e.group })
                 .collect();
@@ -336,9 +336,9 @@ impl Onboarding {
                 self.w.chosen = list.iter().filter(|c| c.api).map(|c| c.key.clone()).collect();
             }
             // jumping straight to the bank exports (dev aid): N26's, or the keys in
-            // FINANCE_DESKTOP_SOURCES_OPEN (?sources_open=n26,mox)
+            // ANSER_DESKTOP_SOURCES_OPEN (?sources_open=n26,mox)
             if self.w.step == Step::FileSources && self.w.chosen.is_empty() {
-                let want = crate::app::dev_aid("FINANCE_DESKTOP_SOURCES_OPEN").unwrap_or_else(|| "n26".into());
+                let want = crate::app::dev_aid("ANSER_DESKTOP_SOURCES_OPEN").unwrap_or_else(|| "n26".into());
                 self.w.chosen = want.split(',').map(String::from).filter(|k| list.iter().any(|c| &c.key == k)).collect();
             }
             self.w.catalog = list;
@@ -365,7 +365,7 @@ impl Onboarding {
         if signin::needed() {
             return;
         }
-        // the demo answers the catalog itself (finance_core::demo)
+        // the demo answers the catalog itself (anser_core::demo)
         call(Request::new("GET", "/api/sources/catalog"), cx, |this, r, cx| {
             let v = match json_of(r) {
                 Ok(v) => v,
@@ -562,23 +562,23 @@ impl Onboarding {
     fn connect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = Self::val(&self.url, cx);
         // any way of writing the address: with or without http(s)://, a port
-        let Some(first) = finance_core::sync::server_candidates(&typed).into_iter().next() else {
+        let Some(first) = anser_core::sync::server_candidates(&typed).into_iter().next() else {
             self.note = Some((false, "Enter the server's address.".into()));
             return;
         };
         self.busy = true;
         // this machine's server: reused when it answers, else started (the app owns it)
-        let local = finance_core::local_server::is_loopback(&first);
+        let local = anser_core::local_server::is_loopback(&first);
         self.note = Some((true, if local { "Starting the local server…" } else { "Looking for the server…" }.to_string()));
         let task = cx.background_spawn(async move {
             let url = if local {
-                finance_core::local_server::ensure(&first, &finance_core::cache::dir().join("anser-server.log"))?;
+                anser_core::local_server::ensure(&first, &anser_core::cache::dir().join("anser-server.log"))?;
                 first
             } else {
-                finance_core::sync::find_server(&typed).map_err(|e| format!("{e:#}"))?
+                anser_core::sync::find_server(&typed).map_err(|e| format!("{e:#}"))?
             };
-            finance_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
-            finance_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
+            anser_core::cache::save_server_url(&url).map_err(|e| e.to_string())?;
+            anser_core::auth::whoami(&url).map(|who| (who, url)).map_err(|e| format!("{e:#}"))
         });
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -659,9 +659,9 @@ impl Onboarding {
         });
         #[cfg(not(target_family = "wasm"))]
         {
-            let server = finance_core::cache::server_url();
+            let server = anser_core::cache::server_url();
             let task = cx.background_spawn(async move {
-                finance_core::auth::pair(&server, &code, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))
+                anser_core::auth::pair(&server, &code, &anser_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))
             });
             cx.spawn(async move |this, cx| {
                 let r = task.await;
@@ -714,9 +714,9 @@ impl Onboarding {
         });
         #[cfg(not(target_family = "wasm"))]
         {
-            let server = finance_core::cache::server_url();
+            let server = anser_core::cache::server_url();
             let task = cx.background_spawn(async move {
-                finance_core::auth::signup(&server, &name, &email, &invite, &finance_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))
+                anser_core::auth::signup(&server, &name, &email, &invite, &anser_core::auth::default_device_name()).map_err(|e| format!("{e:#}"))
             });
             cx.spawn(async move |this, cx| {
                 let r = task.await;
@@ -807,7 +807,7 @@ impl Onboarding {
     /// backups sealed to the old.
     #[cfg(not(target_family = "wasm"))]
     fn protect(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use finance_core::{backups, replica};
+        use anser_core::{backups, replica};
         let want_enc = self.protect_on && !self.sealed;
         let want_key = self.seal_backups && self.offer_key();
         let plan = onboarding::protect_plan(self.protect_on, self.passphrase, self.keyring);
@@ -845,7 +845,7 @@ impl Onboarding {
             }
             let mut public = None;
             if want_key {
-                let (text, p) = finance_engine::archive::generate_identity();
+                let (text, p) = anser_engine::archive::generate_identity();
                 backups::store_identity(&text).map_err(|e| format!("couldn't keep the backup key: {e:#}"))?;
                 public = Some(p);
             }
@@ -887,7 +887,7 @@ impl Onboarding {
                         }
                         Err(e) => {
                             // the copy may be encrypted already: a retry does only what's left
-                            this.sealed = finance_core::replica::status().encrypted;
+                            this.sealed = anser_core::replica::status().encrypted;
                             this.note = Some((false, e));
                         }
                     }
@@ -941,7 +941,7 @@ impl Onboarding {
         let s = |a: &str, b: &str| (a.to_string(), b.to_string());
         match self.w.step {
             Step::Welcome => s(APP_NAME, "Your money, all in one place."),
-            Step::Where => s("Where should your data live?", "A finance server keeps it: on this computer, or on another one you own."),
+            Step::Where => s("Where should your data live?", "An Anser server keeps it: on this computer, or on another one you own."),
             Step::SignIn if self.no_data.is_some() => s("Signed in", "Your account is made."),
             Step::SignIn if self.w.paired => s("Signed in", "This device can see the data on this server."),
             Step::SignIn => match self.have_code {
@@ -1108,7 +1108,7 @@ impl Onboarding {
                             this.w.place = Some(p);
                             this.w.connected = false;
                             this.note = None;
-                            let url = if p == Place::Local { finance_core::cache::DEFAULT_SERVER.to_string() } else { String::new() };
+                            let url = if p == Place::Local { anser_core::cache::DEFAULT_SERVER.to_string() } else { String::new() };
                             this.url.update(cx, |i, cx| { i.set_value(url, window, cx); i.focus(window, cx) });
                             cx.notify();
                         }))
@@ -1239,7 +1239,7 @@ impl Onboarding {
             let mut d = v_flex().gap_4();
             if self.sealed {
                 d = d.child(h_flex().gap_2().items_center().child(ui::dot(fmt::money_in(), 8.))
-                    .child(div().text_sm().child(format!("Already encrypted: {}.", finance_core::replica::status().label()))));
+                    .child(div().text_sm().child(format!("Already encrypted: {}.", anser_core::replica::status().label()))));
             } else {
                 d = d.child(row("ob-seal", "Encrypt this computer's copy",
                     "The key stays in your OS keyring, never next to the data. Nothing to type at start.", on, cx, |this, v| this.protect_on = v));
@@ -1249,7 +1249,7 @@ impl Onboarding {
                 }
                 if plan == Protect::Passphrase {
                     let (a, b) = (self.pass1.read(cx).value().to_string(), self.pass2.read(cx).value().to_string());
-                    let (_, hint) = finance_core::backups::strength(&a);
+                    let (_, hint) = anser_core::backups::strength(&a);
                     d = d.child(v_flex().gap_2()
                         .child(div().text_size(px(ts::CAPTION)).text_color(t.warning).child(if self.keyring == Some(false) {
                             "There's no OS keyring here, so a passphrase keeps it on. You type it at every start; forget it and the copy is unreadable (it can always be synced again)."
@@ -1295,10 +1295,10 @@ impl Onboarding {
     /// reach).
     fn phone_body(&mut self, cx: &mut Context<Self>) -> Div {
         #[cfg(not(target_family = "wasm"))]
-        if let Some(url) = finance_core::doctor::phone_url(&finance_core::cache::server_url()) {
+        if let Some(url) = anser_core::doctor::phone_url(&anser_core::cache::server_url()) {
             let t = cx.theme().clone();
             let open = self.qr;
-            let qr = finance_core::qr::Qr::encode(&url).map(|q| super::doctor::qr_view(std::rc::Rc::new(q), 132.));
+            let qr = anser_core::qr::Qr::encode(&url).map(|q| super::doctor::qr_view(std::rc::Rc::new(q), 132.));
             return v_flex().gap_2()
                 .child(h_flex().child(Button::new("ob-qr").small().ghost().icon(Icon::new(Lucide::Smartphone)).label("Open it on your phone")
                     .on_click(cx.listener(|this, _, _, cx| { this.qr = !this.qr; cx.notify(); }))))
@@ -1523,7 +1523,7 @@ fn merged_profile(server: &Value, pr: &onboarding::Profile, step: Step, seen: bo
         p.insert("base_currency".into(), json!(pr.base_currency.to_uppercase()));
     }
     if !p.get("base_currency").and_then(Value::as_str).is_some_and(|c| !c.is_empty()) {
-        p.insert("base_currency".into(), json!(finance_core::locale::detect().0));
+        p.insert("base_currency".into(), json!(anser_core::locale::detect().0));
     }
     for (k, v) in [("name", &pr.name), ("home_country", &pr.home_country), ("home_city", &pr.home_city)] {
         if !v.is_empty() {

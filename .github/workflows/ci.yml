@@ -1,5 +1,5 @@
 # Build and test the Rust workspace on every push and pull request.
-# The owner-data tests (FINANCE_PARITY_DIR) skip here: CI never sees personal data.
+# The owner-data tests (ANSER_PARITY_DIR) skip here: CI never sees personal data.
 name: CI
 
 on:
@@ -79,7 +79,7 @@ jobs:
       - name: Check the web build
         env:
           RUSTC_BOOTSTRAP: wasm_thread
-        run: cargo check -p finance-web --target wasm32-unknown-unknown --locked
+        run: cargo check -p anser-web --target wasm32-unknown-unknown --locked
       - name: Service worker tests
         run: node --test web/sw.test.mjs
 

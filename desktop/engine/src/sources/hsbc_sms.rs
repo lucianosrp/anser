@@ -19,7 +19,7 @@ use super::{suffix_lower, BalanceMethod, FileSource, FundRow, Kind, Parsed, Sour
 /// The unit-trust confirmation regex lives in core (`paste`), where the
 /// web build's pasted-text check shares it.
 fn sub_re() -> &'static Regex {
-    finance_core::paste::units_re()
+    anser_core::paste::units_re()
 }
 
 /// SMS timestamp attr -> ms; '0', '', missing and garbage all -> 0

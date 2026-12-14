@@ -112,7 +112,7 @@ const RULES: &[(&str, Lucide)] = &[
 /// table), else one matched from the name. Unknown names get a tag; an
 /// empty one, "Other".
 pub fn icon(category: &str) -> Lucide {
-    if let Some(i) = finance_core::categories::icon(category).as_deref().and_then(by_name) {
+    if let Some(i) = anser_core::categories::icon(category).as_deref().and_then(by_name) {
         return i;
     }
     from_name(category)

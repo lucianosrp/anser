@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use finance_core::avatar::{Color, Spec};
+use anser_core::avatar::{Color, Spec};
 use gpui_kit::component::{tooltip::Tooltip, ActiveTheme as _};
 use gpui_kit::*;
 
@@ -33,7 +33,7 @@ fn image_of(png: Vec<u8>) -> Arc<Image> {
 /// From a bundle's (or /api/profile's) profile, and the cached picture.
 pub fn refresh(profile: &serde_json::Value, cx: &mut App) {
     let spec = Spec::from_profile(profile);
-    let picture = if spec.has_picture() { finance_core::cache::avatar_bytes().map(image_of) } else { None };
+    let picture = if spec.has_picture() { anser_core::cache::avatar_bytes().map(image_of) } else { None };
     cx.set_global(Avatar { known: !profile.is_null(), spec, picture });
 }
 
@@ -48,7 +48,7 @@ pub fn set_spec(profile: &serde_json::Value, cx: &mut App) {
 /// A new picture arrived (an upload, a Gravatar); None = back to initials.
 /// Kept in the replica / the page too, so the next start has it.
 pub fn set_picture(png: Option<Vec<u8>>, cx: &mut App) {
-    let _ = finance_core::cache::set_avatar(png.as_deref());
+    let _ = anser_core::cache::set_avatar(png.as_deref());
     let mut a = cx.try_global::<Avatar>().map(|a| Avatar { spec: a.spec.clone(), picture: None, known: a.known }).unwrap_or_default();
     a.picture = png.map(image_of);
     cx.set_global(a);

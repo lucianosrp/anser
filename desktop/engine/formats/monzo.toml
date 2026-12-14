@@ -1,5 +1,5 @@
 # Monzo (UK) current account: the CSV from the app's "Export transactions".
-# A finance format definition (see desktop/docs/formats.md). Modeled on
+# An Anser format definition (see desktop/docs/formats.md). Modeled on
 # Monzo's published export layout; the sample in docs/formats/samples is
 # synthetic. If your export differs, copy this file into your formats
 # directory, fix it, and your copy overrides this built-in one.

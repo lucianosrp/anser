@@ -21,9 +21,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use finance_engine::fetch::verify::Verdict;
-use finance_engine::tenant::{self, Tenant};
-use finance_server::{api, auth, server, upload};
+use anser_engine::fetch::verify::Verdict;
+use anser_engine::tenant::{self, Tenant};
+use anser_server::{api, auth, server, upload};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -46,7 +46,7 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/"),
     ("GET", "/app"),
     ("GET", "/app/"),
-    ("GET", "/app/finance.wasm"),
+    ("GET", "/app/anser.wasm"),
     ("GET", "/sw.js"),
     ("GET", "/login"),
     ("GET", "/api/whoami"),
@@ -188,14 +188,14 @@ fn strict_mode_refuses_an_unscoped_path() {
     // a fresh thread: the flag is process-wide, the tenant per thread
     let r = std::thread::spawn(|| {
         tenant::set_strict(true);
-        let unscoped = std::panic::catch_unwind(finance_engine::config::db_path);
-        let scoped = Tenant::user_at(9, Path::new("/x/users/9")).enter(finance_engine::config::db_path);
+        let unscoped = std::panic::catch_unwind(anser_engine::config::db_path);
+        let scoped = Tenant::user_at(9, Path::new("/x/users/9")).enter(anser_engine::config::db_path);
         (unscoped.is_err(), scoped)
     })
     .join()
     .unwrap();
     assert!(r.0, "no tenant in strict mode: refused");
-    assert_eq!(r.1, PathBuf::from("/x/users/9/data/finance.db"));
+    assert_eq!(r.1, PathBuf::from("/x/users/9/data/anser.db"));
 }
 
 // ---------------------------------------------------------------------------
@@ -313,7 +313,7 @@ fn files_digest(dir: &Path, out: &mut BTreeMap<String, String>) {
 /// (server-wide files and the users/ trees aside).
 fn owner_digest(home: &Path) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
-    out.insert("finance.db".into(), db_digest(&home.join("data/finance.db")));
+    out.insert("anser.db".into(), db_digest(&home.join("data/anser.db")));
     for d in ["transactions", "formats", "data/avatar", "data/backups"] {
         files_digest(&home.join(d), &mut out);
     }
@@ -330,31 +330,31 @@ fn has(b: &[u8], needle: &str) -> bool {
 
 #[test]
 fn a_household_member_never_reaches_another_members_data() {
-    let home = std::env::temp_dir().join(format!("finance-isolation-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-isolation-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("transactions")).unwrap();
     std::fs::create_dir_all(home.join("formats")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    for k in ["FINANCE_DATA_DIR", "FINANCE_DB", "FINANCE_TRANSACTIONS_DIR", "FINANCE_FORMATS_DIR", "FINANCE_AUTH", "FINANCE_ALLOW_SIGNUP"] {
+    std::env::set_var("ANSER_HOME", &home);
+    for k in ["ANSER_DATA_DIR", "ANSER_DB", "ANSER_TRANSACTIONS_DIR", "ANSER_FORMATS_DIR", "ANSER_AUTH", "ANSER_ALLOW_SIGNUP"] {
         std::env::remove_var(k);
     }
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    for k in finance_engine::secrets::SECRET_KEYS {
+    std::env::set_var("ANSER_OFFLINE", "1");
+    for k in anser_engine::secrets::SECRET_KEYS {
         std::env::remove_var(k);
     }
     api::set_tester(tester);
 
     // ---- the owner's tree, an existing install ----
     {
-        let c = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
+        let c = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
         c.execute_batch("INSERT INTO fx_rates(base,quote,month,rate,fetched_at) VALUES('EUR','HKD','2026-01',8.5,0);").unwrap();
-        finance_engine::db::insert_bank_transactions(&c, &[finance_engine::db::NewBankTxn {
+        anser_engine::db::insert_bank_transactions(&c, &[anser_engine::db::NewBankTxn {
             source: "hsbc".into(), account: "OWNERMARK-acct".into(), currency: "HKD".into(), txn_date: "2026-09-01".into(), amount: Some(-5.0),
             balance: Some(1234.5), description: "OWNERMARK tea house".into(), raw_hash: "owner-h1".into(), source_file: "owner.csv".into(), ingested_at: 1,
         }]).unwrap();
     }
     std::fs::write(home.join("transactions/owner-OWNERMARK.csv"), "OWNERMARK,1\n").unwrap();
-    let monzo = finance_engine::sources::format::BUILTIN[0].1;
+    let monzo = anser_engine::sources::format::BUILTIN[0].1;
     let def: String = monzo
         .lines()
         .map(|l| if l.starts_with("id ") || l.starts_with("id=") { "id = \"ownermark_bank\"".to_string() } else if l.starts_with("label") { "label = \"OWNERMARK Bank\"".to_string() } else { l.to_string() })
@@ -362,16 +362,16 @@ fn a_household_member_never_reaches_another_members_data() {
         .join("\n");
     std::fs::write(home.join("formats/ownermark.toml"), def).unwrap();
     std::fs::create_dir_all(home.join("data/backups/archives")).unwrap();
-    std::fs::write(home.join("data/backups/archives/finance-20260101-000000.finance"), "OWNERMARK archive").unwrap();
+    std::fs::write(home.join("data/backups/archives/anser-20260101-000000.anser"), "OWNERMARK archive").unwrap();
     auth::bootstrap().unwrap();
-    finance_engine::secrets::put(1, &[("OKX_API_KEY".to_string(), OWNER_SECRET.to_string())].into()).unwrap();
+    anser_engine::secrets::put(1, &[("OKX_API_KEY".to_string(), OWNER_SECRET.to_string())].into()).unwrap();
     Tenant::owner().enter(|| {
-        let c = finance_engine::db::open().unwrap();
-        let mut p = finance_engine::profile::get(&c).unwrap().unwrap_or_default();
+        let c = anser_engine::db::open().unwrap();
+        let mut p = anser_engine::profile::get(&c).unwrap().unwrap_or_default();
         p.name = Some("OWNERMARK Owner".into());
-        finance_engine::profile::put(&c, &p).unwrap();
-        finance_server::avatar::save_upload(&finance_server::avatar::to_square_png(&png()).unwrap()).unwrap();
-        finance_engine::profile::picture_changed(&c, "upload", None).unwrap();
+        anser_engine::profile::put(&c, &p).unwrap();
+        anser_server::avatar::save_upload(&anser_server::avatar::to_square_png(&png()).unwrap()).unwrap();
+        anser_engine::profile::picture_changed(&c, "upload", None).unwrap();
     });
 
     // ---- the household: Sam (a user) and Ada (a second admin) ----
@@ -382,8 +382,8 @@ fn a_household_member_never_reaches_another_members_data() {
     let sam_t = auth::tenant_of(&sam_id.to_string()).unwrap();
     assert_eq!(sam_t.home, home.join("users").join(sam_id.to_string()));
     sam_t.enter(|| {
-        let c = finance_engine::db::open().unwrap();
-        finance_engine::db::insert_bank_transactions(&c, &[finance_engine::db::NewBankTxn {
+        let c = anser_engine::db::open().unwrap();
+        anser_engine::db::insert_bank_transactions(&c, &[anser_engine::db::NewBankTxn {
             source: "hsbc".into(), account: "SAMMARK-acct".into(), currency: "HKD".into(), txn_date: "2026-09-02".into(), amount: Some(-7.0),
             balance: Some(99.0), description: "SAMMARK coffee".into(), raw_hash: "sam-h1".into(), source_file: "sam.csv".into(), ingested_at: 1,
         }]).unwrap();
@@ -419,7 +419,7 @@ fn a_household_member_never_reaches_another_members_data() {
     assert_eq!(c.json("PUT", "/api/settings/home", o, loan(500000.0, 45.0)).0, 400);
     assert_eq!(c.json("PUT", "/api/settings/home", o, json!({"mode": "rent", "rent": {"lease": {"end": "someday"}}})).0, 400);
     assert_eq!(c.json("PUT", "/api/settings/home", o, json!({"rent": {}})).0, 400);
-    let (_, owner_key) = finance_engine::archive::generate_identity();
+    let (_, owner_key) = anser_engine::archive::generate_identity();
     assert_eq!(c.json("PUT", "/api/admin/backup-recipient", o, json!({"recipient": owner_key})).0, 200);
     let (s0, b0) = c.call("GET", "/api/export.json", o, None, &[]);
     assert!(s0 == 200 && has(&b0, "OWNERMARK"), "the owner sees their own data");
@@ -460,10 +460,10 @@ fn a_household_member_never_reaches_another_members_data() {
     assert_eq!(c.call("GET", "/api/profile/avatar", s, None, &[]).0, 404);
     // archives: none of the owner's
     let (st, b) = c.call("GET", "/api/admin/archives", s, None, &[]);
-    assert!(st == 200 && !has(&b, "finance-20260101"), "{}", String::from_utf8_lossy(&b));
+    assert!(st == 200 && !has(&b, "anser-20260101"), "{}", String::from_utf8_lossy(&b));
     assert_eq!(c.call("GET", "/api/admin/archives/latest", s, None, &[]).0, 404);
     // path tricks on the static and dynamic routes
-    for p in ["/app/../data/finance.db", "/app/..%2Fdata%2Ffinance.db", "/app/%2e%2e/server.db", "/api/formats/../../data", "/api/txn/../export.json"] {
+    for p in ["/app/../data/anser.db", "/app/..%2Fdata%2Fanser.db", "/app/%2e%2e/server.db", "/api/formats/../../data", "/api/txn/../export.json"] {
         let (st, b) = c.call("GET", p, s, None, &[]);
         leak("sam", "GET", p, st, &b, &owner_marks);
     }
@@ -474,8 +474,8 @@ fn a_household_member_never_reaches_another_members_data() {
     let up = upload::encode_multipart("B0und", &[("sam-SAMMARK.csv".into(), b"Date,Amount\n2026-01-01,1\n".to_vec())]);
     let (act, abody) = multipart(&[], Some(("p.png", &png())));
     let writes: Vec<(&str, String, Option<(String, Vec<u8>)>, Vec<(&str, &str)>)> = vec![
-        ("PUT", "/api/formats/sammark_bank".into(), Some(("text/plain".into(), fmt.into_bytes())), vec![("X-Finance-Format", "1")]),
-        ("PUT", "/api/formats/ownermark_bank".into(), Some(("text/plain".into(), monzo.replace("monzo", "ownermark_bank").into_bytes())), vec![("X-Finance-Format", "1")]),
+        ("PUT", "/api/formats/sammark_bank".into(), Some(("text/plain".into(), fmt.into_bytes())), vec![("X-Anser-Format", "1")]),
+        ("PUT", "/api/formats/ownermark_bank".into(), Some(("text/plain".into(), monzo.replace("monzo", "ownermark_bank").into_bytes())), vec![("X-Anser-Format", "1")]),
         ("POST", "/upload".into(), Some(("multipart/form-data; boundary=B0und".into(), up)), vec![("Accept", "application/json")]),
         ("POST", "/sync".into(), None, vec![]),
         ("POST", "/api/refresh".into(), None, vec![]),
@@ -509,7 +509,7 @@ fn a_household_member_never_reaches_another_members_data() {
         ("POST", "/api/sources/okx/test".into(), Some(("application/json".into(), br#"{"fields":{}}"#.to_vec())), vec![]),
         ("PUT", "/api/sources/binance/secret".into(), Some(("application/json".into(), br#"{"fields":{"BINANCE_API_KEY":"SAMMARK-binance-key-0005","BINANCE_API_SECRET":"SAMMARK-binance-secret-0006"}}"#.to_vec())), vec![]),
         ("DELETE", "/api/sources/binance/secret".into(), None, vec![]),
-        ("PUT", "/api/admin/backup-recipient".into(), Some(("application/json".into(), serde_json::to_vec(&json!({"recipient": finance_engine::archive::generate_identity().1})).unwrap())), vec![]),
+        ("PUT", "/api/admin/backup-recipient".into(), Some(("application/json".into(), serde_json::to_vec(&json!({"recipient": anser_engine::archive::generate_identity().1})).unwrap())), vec![]),
         ("POST", "/api/me/pair-code".into(), None, vec![]),
         ("PUT", "/api/mcp".into(), Some(("application/json".into(), br#"{"enabled":true}"#.to_vec())), vec![]),
         ("POST", "/api/mcp/keys".into(), Some(("application/json".into(), br#"{"name":"sam key"}"#.to_vec())), vec![]),
@@ -525,7 +525,7 @@ fn a_household_member_never_reaches_another_members_data() {
         ("PATCH", "/api/admin/users/1".into(), Some(("application/json".into(), br#"{"name":"pwned"}"#.to_vec())), vec![]),
         ("DELETE", "/api/admin/users/1".into(), None, vec![]),
         ("POST", "/api/secrets/import-env".into(), None, vec![]),
-        ("POST", "/api/webapp".into(), None, vec![("X-Finance-Install", "1")]),
+        ("POST", "/api/webapp".into(), None, vec![("X-Anser-Install", "1")]),
         // public account routes with a device: nothing of the owner's
         ("POST", "/api/pair".into(), Some(("application/json".into(), br#"{"code":"AAAABBBB"}"#.to_vec())), vec![]),
         ("POST", "/api/signup".into(), Some(("application/json".into(), br#"{"name":"x"}"#.to_vec())), vec![]),
@@ -551,19 +551,19 @@ fn a_household_member_never_reaches_another_members_data() {
     // his archive: his data only, and importing it back stays on his tree
     let (st, file) = c.call("POST", "/api/account/export", s, Some(("application/json", br#"{"passphrase":"sam passphrase!"}"#.to_vec())), &[]);
     assert_eq!(st, 200);
-    let a = finance_engine::archive::open(&file[..], &finance_engine::archive::Unseal::Passphrase("sam passphrase!".into())).unwrap();
+    let a = anser_engine::archive::open(&file[..], &anser_engine::archive::Unseal::Passphrase("sam passphrase!".into())).unwrap();
     let mut plain = vec![];
     for (_, d) in a.originals() {
         plain.extend_from_slice(d);
     }
     plain.extend_from_slice(a.db_bytes());
     assert!(has(&plain, "SAMMARK") && !has(&plain, "OWNERMARK"), "the archive is Sam's tree");
-    let (ct, body) = multipart(&[("passphrase", "sam passphrase!"), ("mode", "merge"), ("dry_run", "0")], Some(("a.finance", &file)));
+    let (ct, body) = multipart(&[("passphrase", "sam passphrase!"), ("mode", "merge"), ("dry_run", "0")], Some(("a.anser", &file)));
     let (st, b) = c.call("POST", "/api/account/import", s, Some((&ct, body)), &[]);
     assert_eq!(st, 200, "{}", String::from_utf8_lossy(&b));
     leak("sam", "POST", "/api/account/import", st, &b, &owner_marks);
     // an owner's archive is no way in either: Sam can't open what isn't his
-    let (ct, body) = multipart(&[("identity", "AGE-SECRET-KEY-1QQQ"), ("mode", "merge")], Some(("o.finance", b"OWNERMARK archive")));
+    let (ct, body) = multipart(&[("identity", "AGE-SECRET-KEY-1QQQ"), ("mode", "merge")], Some(("o.anser", b"OWNERMARK archive")));
     let (st, b) = c.call("POST", "/api/account/import", s, Some((&ct, body)), &[]);
     leak("sam", "POST", "/api/account/import", st, &b, &owner_marks);
     // signing out revokes the device: one of Sam's others, so he carries on
@@ -606,7 +606,7 @@ fn a_household_member_never_reaches_another_members_data() {
     // ---- no device on a household server: no data at all ----
     for p in &reads {
         let (st, b) = c.call("GET", p, None, None, &[]);
-        let public = matches!(*p, "/healthz" | "/api/version" | "/favicon.ico" | "/favicon.png" | "/" | "/app" | "/app/" | "/app/finance.wasm" | "/sw.js" | "/login" | "/api/whoami" | "/api/demo/ledger.json" | "/api/demo/export.json");
+        let public = matches!(*p, "/healthz" | "/api/version" | "/favicon.ico" | "/favicon.png" | "/" | "/app" | "/app/" | "/app/anser.wasm" | "/sw.js" | "/login" | "/api/whoami" | "/api/demo/ledger.json" | "/api/demo/export.json");
         if !public {
             assert_eq!(st, 401, "anonymous GET {p}");
         }
@@ -620,12 +620,12 @@ fn a_household_member_never_reaches_another_members_data() {
 
     // ---- the sync scheduler's view: each user's own sources ----
     let ada_t = auth::tenant_of("Ada").unwrap();
-    assert!(sam_t.enter(finance_server::syncer::has_sources), "Sam set OKX up");
-    assert!(!ada_t.enter(finance_server::syncer::has_sources), "Ada has nothing set up (the owner's keys aren't hers)");
-    let ts = finance_server::syncer::tenants();
+    assert!(sam_t.enter(anser_server::syncer::has_sources), "Sam set OKX up");
+    assert!(!ada_t.enter(anser_server::syncer::has_sources), "Ada has nothing set up (the owner's keys aren't hers)");
+    let ts = anser_server::syncer::tenants();
     assert_eq!(ts.iter().map(|t| t.uid).collect::<Vec<_>>(), vec![1, sam_id, ada_id]);
-    assert_eq!(ts[1].enter(finance_engine::fetch::status::path), home.join(format!("users/{sam_id}/data/fetch_status.json")));
-    assert_eq!(ts[0].enter(finance_engine::fetch::status::path), home.join("data/fetch_status.json"), "the owner's, unchanged");
+    assert_eq!(ts[1].enter(anser_engine::fetch::status::path), home.join(format!("users/{sam_id}/data/fetch_status.json")));
+    assert_eq!(ts[0].enter(anser_engine::fetch::status::path), home.join("data/fetch_status.json"), "the owner's, unchanged");
 
     // ---- MCP --user: one tree ----
     let bin = env!("CARGO_BIN_EXE_anser-server");
@@ -638,8 +638,8 @@ fn a_household_member_never_reaches_another_members_data() {
         use std::io::Write;
         let mut child = std::process::Command::new(bin)
             .args(args)
-            .env("FINANCE_HOME", &home)
-            .env("FINANCE_OFFLINE", "1")
+            .env("ANSER_HOME", &home)
+            .env("ANSER_OFFLINE", "1")
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())

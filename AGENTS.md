@@ -1,4 +1,4 @@
-# finance — notes for agents
+# Anser — notes for agents
 
 Personal-finance app, all Rust: one Cargo workspace in `desktop/`
 (`engine` store/ingest/valuation, `server` = `anser-server`, `core` client
@@ -21,11 +21,11 @@ screenshots). Start here:
 ## Working
 
 - Build and test from `desktop/`: `cargo test --workspace`; with
-  `FINANCE_PARITY_DIR=$PWD/../data/parity` the optional private golden tests run
+  `ANSER_PARITY_DIR=$PWD/../data/parity` the optional private golden tests run
   too and must stay green (they pin one install's output byte for byte). The
-  web build: `RUSTC_BOOTSTRAP=wasm_thread cargo check -p finance-web --target wasm32-unknown-unknown`.
-- Build the server with `-p finance-server`; GPUI makes the app crate slow.
-- Screenshots of the app: the demo household only (`finance-shots`, or
+  web build: `RUSTC_BOOTSTRAP=wasm_thread cargo check -p anser-web --target wasm32-unknown-unknown`.
+- Build the server with `-p anser-server`; GPUI makes the app crate slow.
+- Screenshots of the app: the demo household only (`anser-shots`, or
   `desktop/scripts/shot.sh`).
 
 ## Rules
@@ -33,7 +33,7 @@ screenshots). Start here:
 - Personal data (`transactions/`, `data/`, `.env`,
   `knowledge/*`) never goes into git, nor anything derived from it (goldens,
   fixtures, screenshots, docs with real amounts or names).
-- The laptop `data/finance.db` is a dev copy and may lag prod. For analysis,
-  pull a snapshot: run `cd ~/finance && FINANCE_HOME=$PWD ~/.local/bin/anser-server backup` on the server, then scp it. Open it read-only.
+- The laptop `data/anser.db` is a dev copy and may lag prod. For analysis,
+  pull a snapshot: run `cd ~/anser && ANSER_HOME=$PWD ~/.local/bin/anser-server backup` on the server, then scp it. Open it read-only.
 - API keys are read-only. Nothing in this app may place trades or move money.
 - Pages must never 500: fall back to cached data with a stale badge.

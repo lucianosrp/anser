@@ -2,7 +2,7 @@
 //!
 //! A household server has several users, and a laptop may talk to more
 //! than one server, so the app keeps a list of profiles in `profiles.json`
-//! next to the server file (`~/.config/finance-desktop/`):
+//! next to the server file (`~/.config/anser/`):
 //!
 //! ```json
 //! {"active": "server.tail1234.ts.net",
@@ -10,7 +10,7 @@
 //!                "label": "Alex", "user_id": 1, "token_key": "https://server.tail1234.ts.net"}]}
 //! ```
 //!
-//! * `id` is also the profile's cache segment: its replica (finance.db,
+//! * `id` is also the profile's cache segment: its replica (anser.db,
 //!   export.json, the avatar, replica.json; encrypted or not, with its own
 //!   key) lives in `<data dir>/profiles/<id>/`, so two accounts never share
 //!   a local copy.
@@ -29,8 +29,8 @@
 //! **Unfinished accounts** ([`is_unfinished`]). *Add an account…* makes a
 //! profile and restarts on the wizard; until it signs in it has nothing. A
 //! profile is unfinished when it is not the demo, has no device token under
-//! its `token_key` (`$FINANCE_TOKEN` counts as one), and has no local copy
-//! (no `finance.db` or `export.json`, plain or `.enc`, in its folder). The
+//! its `token_key` (`$ANSER_TOKEN` counts as one), and has no local copy
+//! (no `anser.db` or `export.json`, plain or `.enc`, in its folder). The
 //! name doesn't matter: an account signed out elsewhere (its token gone,
 //! no copy left) is as unusable as one that never signed in. One with a
 //! copy stays whatever else it lacks: the owner can still look at it and
@@ -93,12 +93,12 @@ pub fn file() -> PathBuf {
     cache::server_file().with_file_name("profiles.json")
 }
 
-/// The data dir the profiles' segments live under: `$FINANCE_DESKTOP_DATA`,
-/// else `~/.local/share/finance-desktop`.
+/// The data dir the profiles' segments live under: `$ANSER_DESKTOP_DATA`,
+/// else `~/.local/share/anser`.
 pub fn base_dir() -> PathBuf {
-    std::env::var_os("FINANCE_DESKTOP_DATA")
+    std::env::var_os("ANSER_DESKTOP_DATA")
         .map(PathBuf::from)
-        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| ".".into()).join("finance-desktop"))
+        .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(|| ".".into()).join("anser"))
 }
 
 pub fn dir_of(id: &str) -> PathBuf {
@@ -326,7 +326,7 @@ pub fn wipe_local(keep_backup_key: bool) -> Result<()> {
         let _ = crate::auth::forget_resume_key(&p.url);
     }
     let base = base_dir();
-    if base.ends_with("finance-desktop") || std::env::var_os("FINANCE_DESKTOP_DATA").is_some() {
+    if base.ends_with("anser") || std::env::var_os("ANSER_DESKTOP_DATA").is_some() {
         match std::fs::remove_dir_all(&base) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).with_context(|| format!("removing {}", base.display())),
             _ => {}

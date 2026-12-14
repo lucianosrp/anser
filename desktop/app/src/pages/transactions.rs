@@ -1,12 +1,12 @@
 //! Transactions: every row from every source in one virtualized table,
-//! narrowed by the search box on each keystroke (finance_core::search).
+//! narrowed by the search box on each keystroke (anser_core::search).
 //! Enter or a double-click opens a row in a side sheet with every field and
 //! the same merchant's history.
 
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::{Entry, Ledger, drill};
+use anser_core::{Entry, Ledger, drill};
 use gpui_kit::component::table::{Column, ColumnSort, TableDelegate, TableState};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
@@ -152,7 +152,7 @@ impl TableDelegate for TxnTable {
         let (Some(ix), Some(cb)) = (self.entry_at(row_ix), self.menu.clone()) else { return menu };
         let Some(e) = self.ledger.entries.get(ix) else { return menu };
         let key = drill::merchant_key(&e.description);
-        let name = finance_core::filter::title(&key);
+        let name = anser_core::filter::title(&key);
         let item = |label: String, a: RowAction| {
             let cb = cb.clone();
             PopupMenuItem::new(label).on_click(move |_, window, cx| cb(a, ix, window, cx))
@@ -161,7 +161,7 @@ impl TableDelegate for TxnTable {
         if !e.raw_hash.is_empty() {
             m = m.item(item("Change category…".into(), RowAction::ChangeCategory));
             let sub = PopupMenu::build(window, cx, |mut sub, _, _| {
-                for (i, c) in finance_core::home::HOME_CATEGORIES.iter().enumerate() {
+                for (i, c) in anser_core::home::HOME_CATEGORIES.iter().enumerate() {
                     sub = sub.item(item(c.name.into(), RowAction::MarkAs(i)));
                 }
                 sub
@@ -347,7 +347,7 @@ pub fn detail_sheet(sheet: Sheet, ledger: &Ledger, d: &Detail, on_search: OnSear
     let mark = (!e.raw_hash.is_empty()).then(|| {
         let ix = d.ix;
         tap(Button::new("detail-mark").xsmall().outline().icon(gpui_kit::assets::IconName::House).label("Mark as").dropdown_caret(true)).dropdown_menu(move |mut menu, _, _| {
-            for (i, c) in finance_core::home::HOME_CATEGORIES.iter().enumerate() {
+            for (i, c) in anser_core::home::HOME_CATEGORIES.iter().enumerate() {
                 let on_mark = on_mark.clone();
                 menu = menu.item(PopupMenuItem::new(c.name).on_click(move |_, window, cx| on_mark(ix, i, window, cx)));
             }
@@ -383,7 +383,7 @@ pub fn detail_sheet(sheet: Sheet, ledger: &Ledger, d: &Detail, on_search: OnSear
             "{:.0}% = {}. A shared row: only your part counts in spending and savings.",
             e.share * 100., mine.map(|m| fmt::hkd(m.abs())).unwrap_or_default()), cx));
     }
-    if e.amount < 0. && matches!(e.kind, finance_core::Kind::Bank | finance_core::Kind::Card) && !drill::is_spending(e) {
+    if e.amount < 0. && matches!(e.kind, anser_core::Kind::Bank | anser_core::Kind::Card) && !drill::is_spending(e) {
         fields = fields.child(field("Counted", "not as spending (a transfer, investment or settlement)", cx));
     }
 

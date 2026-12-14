@@ -14,8 +14,8 @@
 
 use std::sync::Arc;
 
-use finance_core::categories::{self as cats, Preview, RuleDraft};
-use finance_core::{drill, Entry, Ledger};
+use anser_core::categories::{self as cats, Preview, RuleDraft};
+use anser_core::{drill, Entry, Ledger};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -73,7 +73,7 @@ impl EventEmitter<PickerEvent> for CategoryPicker {}
 pub fn category_names(ledger: &Ledger) -> Vec<String> {
     let mut v: Vec<String> = if ledger.categories.is_empty() {
         let mut v: Vec<String> = ledger.entries.iter()
-            .filter(|e| matches!(e.kind, finance_core::Kind::Bank | finance_core::Kind::Card))
+            .filter(|e| matches!(e.kind, anser_core::Kind::Bank | anser_core::Kind::Card))
             .map(|e| e.category.clone())
             .collect();
         v.sort_by_key(|a| a.to_lowercase());
@@ -139,11 +139,11 @@ impl CategoryPicker {
             error: None,
             _subs: subs,
         };
-        // dev/screenshot aids: FINANCE_DESKTOP_PICK=Dining, FINANCE_DESKTOP_PICK_ALL=1
-        if let Ok(c) = std::env::var("FINANCE_DESKTOP_PICK") {
+        // dev/screenshot aids: ANSER_DESKTOP_PICK=Dining, ANSER_DESKTOP_PICK_ALL=1
+        if let Ok(c) = std::env::var("ANSER_DESKTOP_PICK") {
             p.selected = Some(c);
         }
-        if std::env::var_os("FINANCE_DESKTOP_PICK_ALL").is_some() {
+        if std::env::var_os("ANSER_DESKTOP_PICK_ALL").is_some() {
             p.scope = Scope::All;
             p.run_preview(cx);
         }
@@ -247,7 +247,7 @@ impl CategoryPicker {
         self.busy = true;
         self.error = None;
         let create = self.create.clone().filter(|(n, _)| *n == cat).map(|(_, body)| body);
-        let write: Box<dyn FnOnce() -> finance_core::client::BoxFuture> = match self.scope {
+        let write: Box<dyn FnOnce() -> anser_core::client::BoxFuture> = match self.scope {
             Scope::Row => {
                 let share = (self.entry.share < 1.).then_some(self.entry.share);
                 let (source, hash) = (self.entry.source.clone(), self.entry.raw_hash.clone());
@@ -271,7 +271,7 @@ impl CategoryPicker {
 
     /// Run the write, after creating the category first when `create` says so
     /// (the write is only built once that went through).
-    fn send(&mut self, create: Option<Value>, write: Box<dyn FnOnce() -> finance_core::client::BoxFuture>, cx: &mut Context<Self>) {
+    fn send(&mut self, create: Option<Value>, write: Box<dyn FnOnce() -> anser_core::client::BoxFuture>, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             let r = match create {
                 Some(body) => match json_of(cats::create_category(body).await) {

@@ -1,4 +1,4 @@
-//! Per-user data trees (finance_engine::tenant has the layout): making
+//! Per-user data trees (anser_engine::tenant has the layout): making
 //! one when an account is made, and purging one when an admin removes a
 //! user with `--purge`.
 //!
@@ -6,14 +6,14 @@
 //! schema, the categories and investment tables (empty: none of the
 //! owner's accounts, instruments or rules), a profile with the user's name
 //! and no settings; the onboarding wizard does the rest. The owner's tree
-//! is never made or purged here: it is $FINANCE_HOME, in place.
+//! is never made or purged here: it is $ANSER_HOME, in place.
 
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-use finance_engine::tenant::{self, Tenant};
-use finance_engine::{categories, config, db, invest_setup, profile};
+use anser_engine::tenant::{self, Tenant};
+use anser_engine::{categories, config, db, invest_setup, profile};
 
 #[cfg(unix)]
 fn private_dir(d: &Path) -> Result<()> {
@@ -30,11 +30,11 @@ fn private_dir(d: &Path) -> Result<()> {
 }
 
 /// Make (or complete: idempotent) user `uid`'s tree under
-/// `$FINANCE_HOME/users/<uid>` and return its tenant. `name` seeds the
+/// `$ANSER_HOME/users/<uid>` and return its tenant. `name` seeds the
 /// profile when it has none.
 pub fn init(uid: i64, name: &str) -> Result<Tenant> {
     if uid == tenant::OWNER_UID {
-        bail!("user 1 is the owner: their tree is $FINANCE_HOME");
+        bail!("user 1 is the owner: their tree is $ANSER_HOME");
     }
     let t = Tenant::user_at(uid, &Tenant::default_home(uid));
     private_dir(&config::root_home().join("users"))?;
@@ -59,8 +59,8 @@ pub fn init(uid: i64, name: &str) -> Result<Tenant> {
 }
 
 /// Delete user `uid`'s tree. Only a users/<uid> directory of this server
-/// is ever removed (never $FINANCE_HOME); the secrets file is the caller's
-/// (finance_engine::secrets::purge).
+/// is ever removed (never $ANSER_HOME); the secrets file is the caller's
+/// (anser_engine::secrets::purge).
 pub fn purge(uid: i64, home: &str) -> Result<bool> {
     let Some(t) = Tenant::for_user(uid, home) else { return Ok(false) };
     if t.legacy || uid == tenant::OWNER_UID {

@@ -1,7 +1,7 @@
-//! Startup trace: `FINANCE_DESKTOP_TIMING=1` prints each milestone's time
+//! Startup trace: `ANSER_DESKTOP_TIMING=1` prints each milestone's time
 //! since process start to stderr (what to look at when startup feels slow).
 //!
-//! Render trace: `FINANCE_DESKTOP_RENDER_TIMING=1` prints, every 60 frames,
+//! Render trace: `ANSER_DESKTOP_RENDER_TIMING=1` prints, every 60 frames,
 //! how long building each page's element tree took (mean and worst): the
 //! work a scroll frame repeats. `=all` prints every frame; `=spin` also
 //! builds the page 60 more times on each frame with data, so an idle page
@@ -20,7 +20,7 @@ pub fn start() {
 }
 
 pub fn mark(what: &str) {
-    if std::env::var_os("FINANCE_DESKTOP_TIMING").is_some() {
+    if std::env::var_os("ANSER_DESKTOP_TIMING").is_some() {
         let ms = START.get().map_or(0., |s| s.elapsed().as_secs_f64() * 1e3);
         eprintln!("[timing] {ms:8.1} ms  {what}");
     }
@@ -61,7 +61,7 @@ pub fn render_mode() -> Render {
     const ALL: [Render; 4] = [Render::Off, Render::Every60, Render::All, Render::Spin];
     match MODE.load(Ordering::Relaxed) {
         0 => {
-            let m = Render::parse(&std::env::var("FINANCE_DESKTOP_RENDER_TIMING").unwrap_or_default());
+            let m = Render::parse(&std::env::var("ANSER_DESKTOP_RENDER_TIMING").unwrap_or_default());
             MODE.store(1 + m as u8, Ordering::Relaxed);
             m
         }

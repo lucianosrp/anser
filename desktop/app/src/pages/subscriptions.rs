@@ -1,4 +1,4 @@
-//! Subscriptions: an audit of every recurring charge finance_core::recurring
+//! Subscriptions: an audit of every recurring charge anser_core::recurring
 //! finds (subscriptions, bills, the loan, the gym, office rent). What each
 //! costs a year, when it lands next, where it's paid from, and what deserves
 //! a look: a price rise, something easy to forget, a duplicate, an ending.
@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use finance_core::recurring::{Cadence, Flag, Flow, Series};
-use finance_core::{Ledger, recurring};
+use anser_core::recurring::{Cadence, Flag, Flow, Series};
+use anser_core::{Ledger, recurring};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, chart::BarChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;

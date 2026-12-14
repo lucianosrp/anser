@@ -11,7 +11,7 @@ use super::args::Args;
 pub fn run(rest: &[String]) -> Result<()> {
     let a = Args::parse(rest, &["--remote"], &[])?;
     let Some(remote) = push::default_remote(a.value("--remote").as_deref()) else {
-        bail!("no remote: pass --remote URL, set FINANCE_REMOTE in .env, or save a server in the desktop app");
+        bail!("no remote: pass --remote URL, set ANSER_REMOTE in .env, or save a server in the desktop app");
     };
     if let Err(e) = push::probe(&remote) {
         println!("{remote} not reachable ({e}); nothing pushed.");

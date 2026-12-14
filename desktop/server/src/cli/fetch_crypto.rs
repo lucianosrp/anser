@@ -4,7 +4,7 @@
 
 use anyhow::{bail, Result};
 
-use finance_engine::fetch;
+use anser_engine::fetch;
 use crate::syncer;
 
 use super::args::Args;
@@ -16,7 +16,7 @@ pub fn run(rest: &[String]) -> Result<()> {
         bail!("--exchange must be one of all, binance, okx, ibkr");
     }
     let _lock = syncer::try_lock()?;
-    let conn = finance_engine::db::open()?;
+    let conn = anser_engine::db::open()?;
     for key in fetch::API_SOURCES.iter().filter(|k| want == "all" || want == **k) {
         println!("Fetching {key} …");
         fetch::fetch_source(&conn, key, a.has("--full"), &|l| println!("{l}"))?;

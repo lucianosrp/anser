@@ -9,17 +9,17 @@
 //! Continue saves it ([`SourcesView::save`]).
 //!
 //! Below the API sources, Account countries (Phase 4): where each bank or
-//! card account is, so a trip is told from home (finance_core::base). The
+//! card account is, so a trip is told from home (anser_core::base). The
 //! catalog's default (an HSBC Hong Kong account is in Hong Kong), another
 //! country, or none (its rows are placed by their currency). Kept in
 //! `user_settings.accounts`.
 //!
 //! The same view on the desktop and in the browser: it talks to the server
-//! through `finance_core::client` (the device token, or the browser's
+//! through `anser_core::client` (the device token, or the browser's
 //! session cookie). Keys typed here go to the server and are never shown
 //! again; an empty field on Edit keeps the stored value.
 
-use finance_core::client::{self, Request};
+use anser_core::client::{self, Request};
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -50,7 +50,7 @@ pub struct SourcesView {
     busy: bool,
     /// (ok, text) of the last test / save / remove
     note: Option<(bool, String)>,
-    /// dev/screenshot aid: FINANCE_DESKTOP_SOURCE_EDIT=binance opens its form
+    /// dev/screenshot aid: ANSER_DESKTOP_SOURCE_EDIT=binance opens its form
     edit_on_load: Option<String>,
     /// the wizard's card: one source, its form always open, no buttons
     single: bool,
@@ -86,7 +86,7 @@ pub fn json_of(r: client::Reply) -> Result<Value, String> {
 impl SourcesView {
     pub fn new(only: Option<Vec<String>>, cx: &mut Context<Self>) -> Self {
         let mut v = SourcesView { only, catalog: None, status: None, load_error: None, editing: None, inputs: vec![], busy: false, note: None,
-            edit_on_load: std::env::var("FINANCE_DESKTOP_SOURCE_EDIT").ok(), single: false, how: false };
+            edit_on_load: std::env::var("ANSER_DESKTOP_SOURCE_EDIT").ok(), single: false, how: false };
         v.refresh(cx);
         v
     }
@@ -125,7 +125,7 @@ impl SourcesView {
 
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         // turned away: these would only hear 401 (Settings refreshes after signing in)
-        if finance_core::signin::needed() {
+        if anser_core::signin::needed() {
             return;
         }
         call(Request::new("GET", "/api/sources/catalog"), cx, |this, r, _| match json_of(r) {
@@ -321,9 +321,9 @@ impl SourcesView {
         if shown.is_empty() {
             return None;
         }
-        let home = finance_core::base::get();
+        let home = anser_core::base::get();
         let label = |cc: Option<&str>| match cc {
-            Some(c) => format!("{} ({c})", finance_core::travel::place_name(c)),
+            Some(c) => format!("{} ({c})", anser_core::travel::place_name(c)),
             None => "By currency".to_string(),
         };
         let mut card = ui::card(cx).gap_2();
@@ -333,7 +333,7 @@ impl SourcesView {
             let now = home.account_country(&key);
             let view = cx.entity().downgrade();
             let mut choices: Vec<Option<String>> = vec![None];
-            for c in default.iter().cloned().chain(home.country.clone()).chain(finance_core::base::COUNTRY_CHOICES.iter().map(|c| c.to_string())) {
+            for c in default.iter().cloned().chain(home.country.clone()).chain(anser_core::base::COUNTRY_CHOICES.iter().map(|c| c.to_string())) {
                 if !choices.contains(&Some(c.clone())) {
                     choices.push(Some(c));
                 }
@@ -348,7 +348,7 @@ impl SourcesView {
                         menu = menu.item(PopupMenuItem::new(format!("{}{suffix}", label(c.as_deref()))).on_click(move |_, _, cx| {
                             // the catalog's default goes back to "unset"
                             let set = if c2 == d { None } else { Some(c2.clone()) };
-                            let write = finance_core::base::set_account_country(&k, set);
+                            let write = anser_core::base::set_account_country(&k, set);
                             // re-sync once the server has it (the trips follow at once meanwhile)
                             let _ = view.update(cx, |_, cx| {
                                 cx.notify();

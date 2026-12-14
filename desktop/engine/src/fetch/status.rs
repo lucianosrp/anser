@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn record_and_load_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("finance-fetch-status-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-fetch-status-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("fetch_status.json");
         let token = "tok_0123456789abcdef0123456789".to_string();

@@ -5,25 +5,25 @@
 
 use std::time::Duration;
 
-use finance_engine::archive::{self, Unseal};
-use finance_server::{auth, backups, server};
+use anser_engine::archive::{self, Unseal};
+use anser_server::{auth, backups, server};
 use serde_json::{json, Value};
 
 #[test]
 fn backups_and_archives_over_http() {
-    let home = std::env::temp_dir().join(format!("finance-backups-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-backups-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_DATA_DIR", home.join("data"));
-    std::env::set_var("FINANCE_DB", home.join("data/finance.db"));
-    std::env::set_var("FINANCE_TRANSACTIONS_DIR", home.join("transactions"));
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::remove_var("FINANCE_AUTH");
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_DATA_DIR", home.join("data"));
+    std::env::set_var("ANSER_DB", home.join("data/anser.db"));
+    std::env::set_var("ANSER_TRANSACTIONS_DIR", home.join("transactions"));
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::remove_var("ANSER_AUTH");
     {
-        let c = finance_engine::db::connect(&home.join("data/finance.db")).unwrap();
+        let c = anser_engine::db::connect(&home.join("data/anser.db")).unwrap();
         c.execute_batch("INSERT INTO fx_rates(base,quote,month,rate,fetched_at) VALUES('EUR','HKD','2026-01',8.5,0);").unwrap();
-        finance_engine::db::insert_bank_transactions(&c, &[finance_engine::db::NewBankTxn {
+        anser_engine::db::insert_bank_transactions(&c, &[anser_engine::db::NewBankTxn {
             source: "hsbc".into(), account: "a".into(), currency: "HKD".into(), txn_date: "2026-09-01".into(), amount: Some(-5.0),
             balance: Some(10.0), description: "tea".into(), raw_hash: "h1".into(), source_file: "x.csv".into(), ingested_at: 1,
         }]).unwrap();
@@ -31,7 +31,7 @@ fn backups_and_archives_over_http() {
     std::fs::write(home.join("transactions/x.csv"), "a,b\n").unwrap();
     auth::bootstrap().unwrap();
     // a secret in the store: never exported unless asked
-    finance_engine::secrets::put(1, &[("OKX_API_KEY".to_string(), "okx-secret-value-123".to_string())].into()).unwrap();
+    anser_engine::secrets::put(1, &[("OKX_API_KEY".to_string(), "okx-secret-value-123".to_string())].into()).unwrap();
 
     let srv = server::bind("127.0.0.1:0").unwrap();
     let base = format!("http://{}", srv.server_addr().to_ip().unwrap());
@@ -96,7 +96,7 @@ fn backups_and_archives_over_http() {
         for (k, v) in fields {
             body.extend_from_slice(format!("--XB\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").as_bytes());
         }
-        body.extend_from_slice(b"--XB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.finance\"\r\nContent-Type: application/octet-stream\r\n\r\n");
+        body.extend_from_slice(b"--XB\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.anser\"\r\nContent-Type: application/octet-stream\r\n\r\n");
         body.extend_from_slice(data);
         body.extend_from_slice(b"\r\n--XB--\r\n");
         let mut r = agent.post(&format!("{base}/api/account/import")).header("Authorization", &bearer)

@@ -1,4 +1,4 @@
-//! finance-core: everything the desktop app knows that isn't pixels.
+//! anser-core: everything the desktop app knows that isn't pixels.
 //!
 //! * [`cache`]  -- where the local replica lives, and the server URL
 //! * [`profiles`] -- the accounts this machine signs in with (server, user), each with its own replica
@@ -33,7 +33,7 @@
 //! * [`version`] -- the one build version string (git describe, stamped by build.rs)
 //! * [`selfupdate`] -- the desktop app updating itself from a GitHub release (offered, one click)
 //! * [`webapp`] -- build the web app (wasm) and install it on the server
-//! * [`backups`] -- the backup key (age identity) and .finance archive downloads/uploads
+//! * [`backups`] -- the backup key (age identity) and .anser archive downloads/uploads
 //! * [`auth`]   -- this machine's device token per server: pairing, keyring or 0600 file
 //! * [`client`] -- async calls to the server from a page (native thread or browser fetch)
 //! * [`locale`] -- a new user's base currency and country, guessed from the device's locale
@@ -71,6 +71,7 @@ pub mod demo;
 pub mod supported;
 #[cfg(feature = "native")]
 pub mod doctor;
+pub mod legacy;
 #[cfg(feature = "native")]
 pub mod local_server;
 pub mod dive;

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Screenshot the running app's own window (Hyprland + grim + jq), not the whole screen.
 #
-#   scripts/shot.sh OUT.png [VAR=value ...]     e.g. FINANCE_DESKTOP_PAGE=banks
+#   scripts/shot.sh OUT.png [VAR=value ...]     e.g. ANSER_DESKTOP_PAGE=banks
 #
 # Runs target/release/anser with the given env, waits for its window,
 # captures exactly that window (found by PID via hyprctl, so parallel runs never
 # capture each other), then stops it by PID. Build first:
-#   cargo build -p finance-desktop --release
+#   cargo build -p anser-desktop --release
 set -euo pipefail
 out=$1; shift
 here=$(cd "$(dirname "$0")/.." && pwd)

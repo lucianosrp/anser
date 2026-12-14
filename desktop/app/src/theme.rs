@@ -1,6 +1,6 @@
 //! Theme: dark by default; a palette, then an accent source over it.
 //!
-//! `~/.config/finance-desktop/theme.toml` (written with defaults on first run):
+//! `~/.config/anser/theme.toml` (written with defaults on first run):
 //!
 //!   mode = "system"          # "system" (the OS appearance, live) | "dark" | "light"
 //!   palette = "warm"         # warm | nord | catppuccin | gruvbox | tokyo-night | rose-pine | glass | terminal
@@ -150,10 +150,10 @@ impl Default for ThemeConfig {
 }
 
 pub fn config_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_THEME") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_THEME") {
         return PathBuf::from(p); // dev/screenshots: a theme file of its own
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("theme.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("theme.toml")
 }
 
 fn expand(p: &str) -> PathBuf {
@@ -454,7 +454,7 @@ const ACCENT_BYTES: &[u8] = include_bytes!("../../web/fonts/NotoSerif-Italic-sub
 pub fn register_fonts(cx: &mut App) {
     let fonts = TERMINAL_FONTS.iter().copied().chain([BRAILLE_BYTES, ACCENT_BYTES]).map(std::borrow::Cow::Borrowed).collect();
     if let Err(e) = cx.text_system().add_fonts(fonts) {
-        eprintln!("finance: terminal font: {e:#}");
+        eprintln!("anser: terminal font: {e:#}");
     }
 }
 

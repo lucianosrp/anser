@@ -5,19 +5,19 @@
 //! short ones (date, amount, direction) are dropdowns.
 //!
 //! The bar holds no state of its own: it reads a query string and writes a
-//! new one through `on_query` (`finance_core::filter` does the editing), so
+//! new one through `on_query` (`anser_core::filter` does the editing), so
 //! the search box and the chips can never disagree.
 //!
 //! Saved filters live next to theme.toml (`filters.toml`), or in
-//! `$FINANCE_DESKTOP_FILTERS` (dev and screenshots).
+//! `$ANSER_DESKTOP_FILTERS` (dev and screenshots).
 
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use finance_core::Ledger;
-use finance_core::filter::{self, DateRange, Dim, Filter, Summary, Term, Trips};
+use anser_core::Ledger;
+use anser_core::filter::{self, DateRange, Dim, Filter, Summary, Term, Trips};
 use gpui_kit::assets::{IconName as Lucide, icon_assets};
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _,
@@ -461,23 +461,23 @@ pub struct SavedFilters {
 pub const FILTERS_KEY: &str = "filters";
 
 pub fn saved_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_FILTERS") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_FILTERS") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("filters.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("filters.toml")
 }
 
 impl SavedFilters {
     /// The server's saved filters (user_settings), else the local file.
     pub fn load() -> Self {
-        if let Some(v) = finance_core::user_settings::get(FILTERS_KEY) {
+        if let Some(v) = anser_core::user_settings::get(FILTERS_KEY) {
             return serde_json::from_value(v).unwrap_or_default();
         }
         std::fs::read_to_string(saved_path()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
     }
 
     pub fn save(&self) -> anyhow::Result<()> {
-        if finance_core::user_settings::save(FILTERS_KEY, serde_json::to_value(self)?) {
+        if anser_core::user_settings::save(FILTERS_KEY, serde_json::to_value(self)?) {
             return Ok(());
         }
         let p = saved_path();
@@ -647,7 +647,7 @@ pub fn summary(s: &Summary, on_plot: Option<Rc<dyn Fn(&mut Window, &mut App)>>, 
 #[cfg(test)]
 mod tests {
     use super::{SavedFilters, chip_label, Data};
-    use finance_core::filter::{Filter, Trips};
+    use anser_core::filter::{Filter, Trips};
     use std::sync::Arc;
 
     #[test]

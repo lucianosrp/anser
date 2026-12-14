@@ -5,8 +5,8 @@
 
 use std::time::Duration;
 
-use finance_engine::tenant;
-use finance_server::{auth, server};
+use anser_engine::tenant;
+use anser_server::{auth, server};
 use serde_json::{json, Value};
 
 struct Client {
@@ -101,29 +101,29 @@ fn mcp_over_http_and_from_the_shell() {
 }
 
 fn the_mcp_endpoint_its_keys_and_its_switch() {
-    let home = std::env::temp_dir().join(format!("finance-mcp-http-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-mcp-http-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     std::fs::create_dir_all(home.join("transactions")).unwrap();
-    std::env::set_var("FINANCE_HOME", &home);
-    for k in ["FINANCE_DATA_DIR", "FINANCE_DB", "FINANCE_TRANSACTIONS_DIR", "FINANCE_FORMATS_DIR", "FINANCE_AUTH", "FINANCE_ALLOW_SIGNUP", "FINANCE_ALLOWED_HOSTS"] {
+    std::env::set_var("ANSER_HOME", &home);
+    for k in ["ANSER_DATA_DIR", "ANSER_DB", "ANSER_TRANSACTIONS_DIR", "ANSER_FORMATS_DIR", "ANSER_AUTH", "ANSER_ALLOW_SIGNUP", "ANSER_ALLOWED_HOSTS"] {
         std::env::remove_var(k);
     }
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::set_var("FINANCE_TODAY", "2026-09-20");
-    for k in finance_engine::secrets::SECRET_KEYS {
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::set_var("ANSER_TODAY", "2026-09-20");
+    for k in anser_engine::secrets::SECRET_KEYS {
         std::env::remove_var(k);
     }
     // the owner's tree: the demo household, an existing install
     let demo = home.join("demo");
-    finance_engine::demo::write(&demo, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
-    std::fs::copy(demo.join("finance.db"), home.join("data/finance.db")).unwrap();
+    anser_engine::demo::write(&demo, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
+    std::fs::copy(demo.join("anser.db"), home.join("data/anser.db")).unwrap();
     auth::bootstrap().unwrap();
     // Sam: a tree of his own, with one marked row
     let sam_id = auth::add_user("Sam", None, false).unwrap();
     auth::tenant_of(&sam_id.to_string()).unwrap().enter(|| {
-        let c = finance_engine::db::open().unwrap();
-        finance_engine::db::insert_bank_transactions(&c, &[finance_engine::db::NewBankTxn {
+        let c = anser_engine::db::open().unwrap();
+        anser_engine::db::insert_bank_transactions(&c, &[anser_engine::db::NewBankTxn {
             source: "hsbc".into(), account: "SAMMARK-acct".into(), currency: "HKD".into(), txn_date: "2026-09-02".into(), amount: Some(-7.0),
             balance: Some(99.0), description: "SAMMARK coffee".into(), raw_hash: "sam-h1".into(), source_file: "sam.csv".into(), ingested_at: 1,
         }]).unwrap();
@@ -202,8 +202,8 @@ fn the_mcp_endpoint_its_keys_and_its_switch() {
     assert_eq!(c.rpc(&wrong, ping()).status, 401, "an unknown token");
     // a browser session is refused: the cookie of a normal device, and of a key
     for token in [&owner, &key] {
-        let cookie = format!("finance_session={token}");
-        let r = c.call("POST", "/mcp", None, Some(&ping().to_string()), &[("Cookie", &cookie), ("X-Finance-Request", "1")]);
+        let cookie = format!("anser_session={token}");
+        let r = c.call("POST", "/mcp", None, Some(&ping().to_string()), &[("Cookie", &cookie), ("X-Anser-Request", "1")]);
         assert_eq!(r.status, 403, "a cookie on /mcp");
         assert!(r.text().contains("bearer"), "{}", r.text());
     }
@@ -246,21 +246,21 @@ fn the_mcp_endpoint_its_keys_and_its_switch() {
         assert!(r.text().contains("MCP key"), "{m} {p}: {}", r.text());
     }
     // as a cookie too
-    let cookie = format!("finance_session={key}");
+    let cookie = format!("anser_session={key}");
     assert_eq!(c.call("GET", "/api/export.json", None, None, &[("Cookie", &cookie)]).status, 403);
     // and the device that made it still reads everything
     assert_eq!(c.call("GET", "/api/export.json", Some(&owner), None, &[]).status, 200);
 
     // ---- managing keys: the caller's own, writes as everywhere else ----
-    let cookie_owner = format!("finance_session={owner}");
+    let cookie_owner = format!("anser_session={owner}");
     let make = |extra: &[(&str, &str)]| c.call("POST", "/api/mcp/keys", None, Some(r#"{"name": "from a browser"}"#), extra);
     let mk = |extra: &[(&str, &str)]| {
         let mut all = vec![("Cookie", cookie_owner.as_str())];
         all.extend_from_slice(extra);
         make(&all)
     };
-    assert_eq!(mk(&[]).status, 403, "a browser session needs X-Finance-Request");
-    let made = mk(&[("X-Finance-Request", "1")]);
+    assert_eq!(mk(&[]).status, 403, "a browser session needs X-Anser-Request");
+    let made = mk(&[("X-Anser-Request", "1")]);
     assert_eq!(made.status, 200);
     let browser_key_id = made.json()["id"].as_i64().unwrap();
     let listed = c.call("GET", "/api/mcp", None, None, &[("Cookie", &cookie_owner)]).json();
@@ -284,7 +284,7 @@ fn the_mcp_endpoint_its_keys_and_its_switch() {
     assert_eq!(c.tool(&sam_key, "transactions", json!({"text": "freshmart"}))["matches"], 0, "none of the owner's rows");
     assert_eq!(c.tool(&key, "transactions", json!({"text": "SAMMARK"}))["matches"], 0, "none of Sam's");
     let sam_summary = c.tool(&sam_key, "summary", json!({}));
-    assert_eq!(sam_summary["currency"], finance_engine::config::NEW_PROFILE_CURRENCY, "a new member starts in the neutral default");
+    assert_eq!(sam_summary["currency"], anser_engine::config::NEW_PROFILE_CURRENCY, "a new member starts in the neutral default");
     assert!(!sam_summary.to_string().contains("N26") && !sam_summary.to_string().contains("Groceries"), "{sam_summary}");
     // each lists only their own keys, and cannot revoke the other's
     assert_eq!(c.call("GET", "/api/mcp", Some(&sam), None, &[]).json()["keys"].as_array().unwrap().iter().map(|k| k["id"].as_i64().unwrap()).collect::<Vec<_>>(), [sam_key_id]);
@@ -311,20 +311,20 @@ fn the_mcp_endpoint_its_keys_and_its_switch() {
 
 fn the_cli_manages_keys_and_the_switch() {
     use std::process::Command;
-    let home = std::env::temp_dir().join(format!("finance-mcp-cli-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("anser-mcp-cli-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&home);
     std::fs::create_dir_all(home.join("data")).unwrap();
     let demo = home.join("demo");
-    finance_engine::demo::write(&demo, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
-    std::fs::copy(demo.join("finance.db"), home.join("data/finance.db")).unwrap();
+    anser_engine::demo::write(&demo, chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap()).unwrap();
+    std::fs::copy(demo.join("anser.db"), home.join("data/anser.db")).unwrap();
     let bin = env!("CARGO_BIN_EXE_anser-server");
     let run = |args: &[&str]| {
         let o = Command::new(bin)
             .args(args)
-            .env("FINANCE_HOME", &home)
-            .env("FINANCE_OFFLINE", "1")
-            .env_remove("FINANCE_DB")
-            .env_remove("FINANCE_DATA_DIR")
+            .env("ANSER_HOME", &home)
+            .env("ANSER_OFFLINE", "1")
+            .env_remove("ANSER_DB")
+            .env_remove("ANSER_DATA_DIR")
             .output()
             .unwrap();
         (o.status.success(), String::from_utf8_lossy(&o.stdout).to_string() + &String::from_utf8_lossy(&o.stderr))
@@ -343,10 +343,10 @@ fn the_cli_manages_keys_and_the_switch() {
     assert!(out.contains("is on"), "{out}");
     assert!(run(&["mcp-key", "list"]).1.contains("is on"));
     // the key opens the endpoint of a server on that tree
-    std::env::set_var("FINANCE_HOME", &home);
-    std::env::set_var("FINANCE_OFFLINE", "1");
-    std::env::set_var("FINANCE_TODAY", "2026-09-20");
-    for k in ["FINANCE_DB", "FINANCE_DATA_DIR", "FINANCE_AUTH"] {
+    std::env::set_var("ANSER_HOME", &home);
+    std::env::set_var("ANSER_OFFLINE", "1");
+    std::env::set_var("ANSER_TODAY", "2026-09-20");
+    for k in ["ANSER_DB", "ANSER_DATA_DIR", "ANSER_AUTH"] {
         std::env::remove_var(k);
     }
     auth::bootstrap().unwrap();

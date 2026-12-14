@@ -1,6 +1,6 @@
 //! The category and rule routes (Phase 3). gate.rs classifies them: the
 //! GETs are reads, everything else a write (a device token, under
-//! FINANCE_AUTH=writes or all).
+//! ANSER_AUTH=writes or all).
 //!
 //! * `GET /api/categories`, `POST /api/categories` {name, icon?, kind?,
 //!   fixed?, reimbursable?, hidden?}, `PATCH /api/categories` {order:
@@ -26,9 +26,9 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use finance_engine::categories::{self, Patch};
-use finance_engine::rules::{self, Input};
-use finance_engine::db;
+use anser_engine::categories::{self, Patch};
+use anser_engine::rules::{self, Input};
+use anser_engine::db;
 
 use crate::log::log;
 use crate::server::{read_body, Reply};
@@ -247,16 +247,16 @@ mod tests {
     /// Both must say the same of every default category.
     #[test]
     fn the_seed_flags_match_the_clients_fallback() {
-        use finance_engine::categories::default_flags;
-        let mut names = finance_engine::categories::seed_names();
+        use anser_engine::categories::default_flags;
+        let mut names = anser_engine::categories::seed_names();
         names.extend(["Other", "Insurance", "Taxes", "Cash deposit"].map(String::from));
-        let transfer_rule = |n: &str| finance_engine::categorize::DEFAULT_RULES.iter().any(|r| r.2 == n && r.3 == 1);
+        let transfer_rule = |n: &str| anser_engine::categorize::DEFAULT_RULES.iter().any(|r| r.2 == n && r.3 == 1);
         for n in &names {
             let c = default_flags(n, transfer_rule(n));
-            assert_eq!(c.moves_money(), finance_core::categories::not_spending(n), "spending {n}");
-            assert_eq!(c.fixed == "always", finance_core::categories::fixed_always(n), "fixed {n}");
-            assert_eq!(c.reimbursable, finance_core::categories::reimbursable(n), "reimbursable {n}");
-            assert_eq!(c.kind == "investment", finance_core::categories::investment(n), "investment {n}");
+            assert_eq!(c.moves_money(), anser_core::categories::not_spending(n), "spending {n}");
+            assert_eq!(c.fixed == "always", anser_core::categories::fixed_always(n), "fixed {n}");
+            assert_eq!(c.reimbursable, anser_core::categories::reimbursable(n), "reimbursable {n}");
+            assert_eq!(c.kind == "investment", anser_core::categories::investment(n), "investment {n}");
         }
     }
 

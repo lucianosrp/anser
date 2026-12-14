@@ -1,7 +1,7 @@
 // The version string's choice, shared by build.rs and (for its tests)
 // src/version.rs through include!. Pure: no git, no environment.
 
-/// `env`: FINANCE_VERSION (CI/release); `describe`: `git describe --tags
+/// `env`: ANSER_VERSION (CI/release); `describe`: `git describe --tags
 /// --always --dirty`; `pkg`: the crate's own version.
 ///
 /// * env wins when it is not blank;

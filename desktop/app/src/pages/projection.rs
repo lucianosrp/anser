@@ -9,7 +9,7 @@
 
 use std::rc::Rc;
 
-use finance_core::Bundle;
+use anser_core::Bundle;
 use gpui_kit::component::{ActiveTheme as _, chart::AreaChart, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -43,10 +43,10 @@ struct Point {
 }
 
 /// (projected totals, savings-only totals), month 0 = today. The invested
-/// pool compounds as `finance_core::jkb::grow` (the Investments page's
+/// pool compounds as `anser_core::jkb::grow` (the Investments page's
 /// milestones and crossover use the same path).
 fn simulate(cash: f64, pool: f64, save: f64, invest: f64, annual_pct: f64) -> (Vec<f64>, Vec<f64>) {
-    let pools = finance_core::jkb::grow(pool, invest, annual_pct, MONTHS);
+    let pools = anser_core::jkb::grow(pool, invest, annual_pct, MONTHS);
     let projected = pools.iter().enumerate().map(|(m, p)| cash + (save - invest) * m as f64 + p).collect();
     let flat = (0..=MONTHS).map(|m| cash + pool + save * m as f64).collect();
     (projected, flat)

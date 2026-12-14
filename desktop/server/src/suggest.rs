@@ -17,9 +17,9 @@ use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
-use finance_core::{drill, recurring, Kind, Ledger};
-use finance_engine::categories::{self, Category};
-use finance_engine::{categorize, config, profile, rules};
+use anser_core::{drill, recurring, Kind, Ledger};
+use anser_engine::categories::{self, Category};
+use anser_engine::{categorize, config, profile, rules};
 
 /// Clusters returned at most.
 const MAX_CLUSTERS: usize = 40;
@@ -223,7 +223,7 @@ pub fn suggest(conn: &Connection) -> Result<Value> {
 
     let mut out: Vec<(f64, Value)> = Vec::new();
     for c in &clusters {
-        let es: Vec<&finance_core::Entry> = c.rows.iter().map(|&i| &ledger.entries[i]).collect();
+        let es: Vec<&anser_core::Entry> = c.rows.iter().map(|&i| &ledger.entries[i]).collect();
         let total: f64 = es.iter().map(|e| drill::my_hkd(e).unwrap_or(0.0)).sum();
         let abs: f64 = es.iter().map(|e| drill::my_hkd(e).unwrap_or(0.0).abs()).sum();
         let outs = es.iter().filter(|e| e.amount < 0.0).count();

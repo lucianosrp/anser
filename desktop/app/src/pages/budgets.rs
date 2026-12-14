@@ -1,7 +1,7 @@
 //! Budgets: a monthly budget per spending category, and how the running
 //! month is pacing against it. Spending is the Spending page's definition
 //! (`drill::is_spending`, your share of shared rows), computed by
-//! `finance_core::budget`. The budgets live in budgets.toml (crate::budgets)
+//! `anser_core::budget`. The budgets live in budgets.toml (crate::budgets)
 //! and are edited here; "Suggest from history" fills in the median month.
 //!
 //! Its own view: the edit fields are entities and need a home between frames.
@@ -9,8 +9,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use finance_core::budget::{self, ByMonth, Line, MonthStatus, Status};
-use finance_core::Ledger;
+use anser_core::budget::{self, ByMonth, Line, MonthStatus, Status};
+use anser_core::Ledger;
 use gpui_kit::component::{
     ActiveTheme as _, IconName, Sizable as _, StyledExt as _,
     button::{Button, ButtonVariants as _},
@@ -40,7 +40,7 @@ pub struct BudgetsView {
     /// the category the history chart shows
     selected: Option<String>,
     note: Option<String>,
-    /// dev aid: FINANCE_DESKTOP_BUDGET_EDIT=1 (or =suggest) opens the editor
+    /// dev aid: ANSER_DESKTOP_BUDGET_EDIT=1 (or =suggest) opens the editor
     edit_on_load: Option<bool>,
     _subs: Vec<Subscription>,
 }
@@ -52,9 +52,9 @@ impl BudgetsView {
             by: Arc::default(),
             inputs: BTreeMap::new(),
             editing: false,
-            selected: std::env::var("FINANCE_DESKTOP_BUDGET_CAT").ok(),
+            selected: std::env::var("ANSER_DESKTOP_BUDGET_CAT").ok(),
             note: None,
-            edit_on_load: std::env::var("FINANCE_DESKTOP_BUDGET_EDIT").ok().map(|v| v == "suggest"),
+            edit_on_load: std::env::var("ANSER_DESKTOP_BUDGET_EDIT").ok().map(|v| v == "suggest"),
             _subs: Vec::new(),
         }
     }

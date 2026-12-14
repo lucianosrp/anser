@@ -2,7 +2,7 @@
 //! same work as `fetch-crypto --exchange all`, on its own thread so a page
 //! request never blocks on the minutes-long history refetch.
 //!
-//! Per tenant (finance_engine::tenant): each user's sync runs on their
+//! Per tenant (anser_engine::tenant): each user's sync runs on their
 //! tree with their keys, and its state, lock and fetch_status.json are
 //! theirs. Single-flight twice over per user: inside the process a
 //! mutex-guarded flag (one per tree) makes start() a no-op while that
@@ -30,8 +30,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail, Result};
 use serde::Serialize;
 
-use finance_engine::tenant::{self, Tenant};
-use finance_engine::{config, fetch};
+use anser_engine::tenant::{self, Tenant};
+use anser_engine::{config, fetch};
 
 use crate::log::log;
 
@@ -114,7 +114,7 @@ pub fn running_now() -> usize {
 /// Every API source in order; one failing source doesn't stop the others,
 /// but the run reports all failures. Caller holds the lock.
 pub fn run_all(log_line: &dyn Fn(&str)) -> Result<()> {
-    let conn = finance_engine::db::open()?;
+    let conn = anser_engine::db::open()?;
     let mut errors = Vec::new();
     for key in fetch::API_SOURCES {
         log_line(&format!("[sync] fetching {key} ..."));
@@ -247,16 +247,16 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
             Err(e) => return vec![failure("sync", e.to_string())],
         }
     };
-    let conn = finance_engine::db::open().ok();
+    let conn = anser_engine::db::open().ok();
     let (tx, rx) = std::sync::mpsc::channel();
     let mut pending = Vec::new();
     let mut out = Vec::new();
-    for entry in finance_engine::catalog::api() {
+    for entry in anser_engine::catalog::api() {
         if !entry.fields.iter().all(|f| config::env(f.key).is_some()) {
             continue;
         }
         let key = entry.key;
-        let seen = conn.as_ref().and_then(|c| finance_engine::db::last_fetch_ms(c, Some(key)).ok().flatten());
+        let seen = conn.as_ref().and_then(|c| anser_engine::db::last_fetch_ms(c, Some(key)).ok().flatten());
         if seen.is_none() && !config::offline() {
             out.push(failure(key, "never synced: use Sync now once first"));
             continue;
@@ -269,7 +269,7 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
             let _lock = lock;
             let t = Instant::now();
             let line = |l: &str| log(&l.replacen("[sync]", &tag, 1));
-            let r = finance_engine::db::open().and_then(|c| fetch::refresh_source(&c, key, &line));
+            let r = anser_engine::db::open().and_then(|c| fetch::refresh_source(&c, key, &line));
             let _ = tx.send((key, t.elapsed(), r));
         });
     }
@@ -298,13 +298,13 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
 /// MAX(fetched_at) over the raw sources: "when did the ledger last sync".
 /// None on any failure (fresh db, mid-merge).
 pub fn last_fetch_ts_ms() -> Option<i64> {
-    let conn = finance_engine::db::open().ok()?;
-    finance_engine::db::last_fetch_ms(&conn, None).ok().flatten()
+    let conn = anser_engine::db::open().ok()?;
+    anser_engine::db::last_fetch_ms(&conn, None).ok().flatten()
 }
 
 /// Age-gated auto-sync; never for a fresh ledger, never for an empty one
 /// (that first, minutes-long fetch should be a deliberate act), never
-/// under FINANCE_OFFLINE.
+/// under ANSER_OFFLINE.
 pub fn maybe_autostart(last_fetch_ms: Option<i64>) -> bool {
     // offline (golden runs, tests) every fetch refuses the network anyway
     let Some(ms) = last_fetch_ms.filter(|_| !config::offline()) else { return false };
@@ -317,7 +317,7 @@ pub fn maybe_autostart(last_fetch_ms: Option<i64>) -> bool {
 /// The active tenant has an API source configured (a key in their store,
 /// or for the owner .env / the environment too).
 pub fn has_sources() -> bool {
-    finance_engine::catalog::api().iter().any(|e| e.fields.iter().all(|f| config::env(f.key).is_some()))
+    anser_engine::catalog::api().iter().any(|e| e.fields.iter().all(|f| config::env(f.key).is_some()))
 }
 
 /// Every user with a tree, as tenants (the owner first).
@@ -340,7 +340,7 @@ pub fn schedule_once() -> Vec<i64> {
 
 /// The scheduler thread (the server starts it): a pass every
 /// [`SCHEDULE_EVERY`], the first a minute after startup. Not under
-/// FINANCE_OFFLINE.
+/// ANSER_OFFLINE.
 pub fn spawn_scheduler() {
     if config::offline() {
         return;
@@ -376,7 +376,7 @@ mod tests {
 
     #[test]
     fn lock_is_exclusive_per_tree() {
-        let dir = std::env::temp_dir().join(format!("finance-lock-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-lock-test-{}", std::process::id()));
         let a = Tenant::user_at(2, &dir.join("users/2"));
         let b = Tenant::user_at(3, &dir.join("users/3"));
         let la = a.enter(try_lock).unwrap();

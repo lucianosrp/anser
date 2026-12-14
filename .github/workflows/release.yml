@@ -25,7 +25,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
-  FINANCE_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  ANSER_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 defaults:
   run:
@@ -37,14 +37,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      version: ${{ env.FINANCE_VERSION }}
+      version: ${{ env.ANSER_VERSION }}
     steps:
       - name: Tag matches v*
         working-directory: .
         run: |
-          case "$FINANCE_VERSION" in
-            v*) echo "releasing $FINANCE_VERSION" ;;
-            *) echo "tag must match v* (got $FINANCE_VERSION)" >&2; exit 1 ;;
+          case "$ANSER_VERSION" in
+            v*) echo "releasing $ANSER_VERSION" ;;
+            *) echo "tag must match v* (got $ANSER_VERSION)" >&2; exit 1 ;;
           esac
 
   server:
@@ -70,7 +70,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          ref: ${{ env.FINANCE_VERSION }}
+          ref: ${{ env.ANSER_VERSION }}
       - name: aarch64 cross toolchain
         if: matrix.target == 'aarch64-unknown-linux-gnu'
         working-directory: .
@@ -86,7 +86,7 @@ jobs:
           workspaces: desktop
           key: release-${{ matrix.target }}
       - name: Build anser-server
-        run: cargo build --release --locked -p finance-server --bin anser-server --target ${{ matrix.target }}
+        run: cargo build --release --locked -p anser-server --bin anser-server --target ${{ matrix.target }}
       - name: Pack
         working-directory: .
         run: |
@@ -116,7 +116,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          ref: ${{ env.FINANCE_VERSION }}
+          ref: ${{ env.ANSER_VERSION }}
       - name: System libraries (GPUI, keyring)
         working-directory: .
         run: |
@@ -134,7 +134,7 @@ jobs:
           workspaces: desktop
           key: release-desktop
       - name: Build anser
-        run: cargo build --release --locked -p finance-desktop --bin anser
+        run: cargo build --release --locked -p anser-desktop --bin anser
       - name: Pack
         working-directory: .
         run: |
@@ -168,7 +168,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-          ref: ${{ env.FINANCE_VERSION }}
+          ref: ${{ env.ANSER_VERSION }}
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
           toolchain: stable
@@ -195,13 +195,13 @@ jobs:
         run: |
           out=desktop/target/webapp
           test -f "$out/index.html"
-          test -f "$out/finance_web.js"
-          test -f "$out/finance_web_bg.wasm"
+          test -f "$out/anser_web.js"
+          test -f "$out/anser_web_bg.wasm"
           mkdir -p dist
           tar -I "xz -9 -T0" -cf "dist/anser-web.tar.xz" -C "$out" . -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md -C desktop/web/fonts OFL.txt LICENSE-DejaVu.txt LICENSE.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: finance-web
+          name: anser-web
           path: dist/anser-web.tar.xz
           if-no-files-found: error
       - name: Disk left
@@ -229,7 +229,7 @@ jobs:
           sha256sum *.tar.xz | tee SHA256SUMS
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          tag_name: ${{ env.FINANCE_VERSION }}
+          tag_name: ${{ env.ANSER_VERSION }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: dist/*

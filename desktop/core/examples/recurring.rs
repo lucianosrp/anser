@@ -1,10 +1,10 @@
 //! Print the recurring series found in the local replica (a check for recurring.rs):
-//!   cargo run -p finance-core --example recurring [-- -v]   (-v: every row of each series)
-use finance_core::recurring::{self, Flow};
-use finance_core::{cache, Ledger};
+//!   cargo run -p anser-core --example recurring [-- -v]   (-v: every row of each series)
+use anser_core::recurring::{self, Flow};
+use anser_core::{cache, Ledger};
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let verbose = std::env::args().any(|a| a == "-v");
     let ledger = Ledger::load(&cache::db_path())?;
     let t = std::time::Instant::now();

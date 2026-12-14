@@ -264,13 +264,13 @@ mod server_address_tests {
         assert_eq!((w("pi.tail1.ts.net"), w("localhost"), w("[::1]"), w("")), (None, None, None, None));
     }
 
-    /// A real server, by hand: `FINANCE_FIND_SERVER=myhost cargo test -p
-    /// finance-core finds_a_real_server -- --ignored --nocapture` (only
+    /// A real server, by hand: `ANSER_FIND_SERVER=myhost cargo test -p
+    /// anser-core finds_a_real_server -- --ignored --nocapture` (only
     /// `/healthz` is read).
     #[test]
-    #[ignore = "needs a server: FINANCE_FIND_SERVER"]
+    #[ignore = "needs a server: ANSER_FIND_SERVER"]
     fn finds_a_real_server() {
-        let typed = std::env::var("FINANCE_FIND_SERVER").expect("FINANCE_FIND_SERVER");
+        let typed = std::env::var("ANSER_FIND_SERVER").expect("ANSER_FIND_SERVER");
         let t = std::time::Instant::now();
         let r = super::find_server(&typed);
         println!("{typed} -> {r:?} in {:?}", t.elapsed());

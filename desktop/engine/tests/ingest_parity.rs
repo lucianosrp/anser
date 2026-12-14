@@ -1,6 +1,6 @@
 //! Dedupe on the owner's real exports: the prod db already holds every row
 //! a re-ingest of the exports finds, and re-runs, copies, overlapping slices
-//! and any file order add nothing. Reads $FINANCE_PARITY_DIR (prod.db +
+//! and any file order add nothing. Reads $ANSER_PARITY_DIR (prod.db +
 //! transactions/, e.g. <repo>/data/parity) and skips cleanly when it is
 //! unset or absent. Everything is copied into the gitignored data/test-tmp/
 //! first; the parity dir is never written, and nothing derived from it is
@@ -11,12 +11,12 @@ mod ingest_common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use finance_engine::{db, ingest};
+use anser_engine::{db, ingest};
 use ingest_common::*;
 
 fn parity_dir() -> Option<PathBuf> {
-    let Some(d) = std::env::var_os("FINANCE_PARITY_DIR").map(PathBuf::from) else {
-        eprintln!("FINANCE_PARITY_DIR unset; skipping");
+    let Some(d) = std::env::var_os("ANSER_PARITY_DIR").map(PathBuf::from) else {
+        eprintln!("ANSER_PARITY_DIR unset; skipping");
         return None;
     };
     if d.join("transactions").is_dir() && d.join("prod.db").is_file() {
@@ -50,12 +50,12 @@ fn per_source(dbp: &Path) -> BTreeMap<String, i64> {
 fn b_prod_copy_adds_nothing() {
     let Some((root, tx)) = tx_copy("par-prod") else { return };
     let p = parity_dir().unwrap();
-    let dbp = root.join("finance.db");
+    let dbp = root.join("anser.db");
     std::fs::copy(p.join("prod.db"), &dbp).unwrap();
     for ext in ["-wal", "-shm"] {
         let src = p.join(format!("prod.db{ext}"));
         if src.is_file() {
-            std::fs::copy(&src, root.join(format!("finance.db{ext}"))).unwrap();
+            std::fs::copy(&src, root.join(format!("anser.db{ext}"))).unwrap();
         }
     }
     let before = (rows(&dbp, BANK), rows(&dbp, CRYPTO), rows(&dbp, FUNDS));
@@ -72,7 +72,7 @@ fn b_prod_copy_adds_nothing() {
 #[test]
 fn c_rerun_touch_copy_add_nothing() {
     let Some((root, tx)) = tx_copy("par-robust") else { return };
-    let dbp = root.join("finance.db");
+    let dbp = root.join("anser.db");
     let first = ingest(&dbp, &tx);
     assert!(first > 0);
     let before = (rows(&dbp, BANK), rows(&dbp, CRYPTO), rows(&dbp, FUNDS));
@@ -99,7 +99,7 @@ fn c_rerun_touch_copy_add_nothing() {
 fn c_overlapping_slices_add_nothing() {
     // each real CSV export cut into two overlapping halves under new names
     let Some((root, tx)) = tx_copy("par-slices") else { return };
-    let dbp = root.join("finance.db");
+    let dbp = root.join("anser.db");
     ingest(&dbp, &tx);
     let before = rows(&dbp, BANK);
     let mut cut = 0;

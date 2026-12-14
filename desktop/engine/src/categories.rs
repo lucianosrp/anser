@@ -1,5 +1,5 @@
 //! Categories as data (Phase 3): what each category means, kept in the
-//! user's finance.db so every device and the web app share it.
+//! user's anser.db so every device and the web app share it.
 //!
 //! * `categories`: one row per category. `kind` says what the money is
 //!   (spending, income, transfer, investment, card_bill, fx, partner,
@@ -237,7 +237,7 @@ pub fn rules_migrated(conn: &Connection) -> bool {
     has_column(conn, "category_rules", "origin") && has_column(conn, "category_rules", "enabled")
 }
 
-/// Bring a finance.db up to Phase 3, idempotently: the rule columns (every
+/// Bring a anser.db up to Phase 3, idempotently: the rule columns (every
 /// existing rule becomes a user rule), the categories table seeded from
 /// what is in use, app_meta. Returns whether anything was created now.
 pub fn ensure(conn: &Connection) -> Result<bool> {

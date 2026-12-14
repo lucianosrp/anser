@@ -1,11 +1,11 @@
-//! cargo run -p finance-core --example bench --release -- [query...]
-//! Sync from $FINANCE_SERVER (or the configured one), load, time a few searches.
+//! cargo run -p anser-core --example bench --release -- [query...]
+//! Sync from $ANSER_SERVER (or the configured one), load, time a few searches.
 use std::time::Instant;
 
-use finance_core::{cache, search::Searcher, sync, Bundle, Ledger};
+use anser_core::{cache, search::Searcher, sync, Bundle, Ledger};
 
 fn main() -> anyhow::Result<()> {
-    finance_core::replica::unlock_for_tools()?;
+    anser_core::replica::unlock_for_tools()?;
     let r = sync::pull()?;
     println!("sync {} : bundle {} KB, db {} KB in {:?}", r.server, r.bundle_bytes / 1024, r.db_bytes / 1024, r.elapsed);
     let t = Instant::now();

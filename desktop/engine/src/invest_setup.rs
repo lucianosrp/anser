@@ -468,14 +468,14 @@ mod tests {
         assert!(!ensure(&c).unwrap());
         assert_eq!(Setup::load(&c), Setup::default());
         assert_eq!(Setup::load(&c).holding_of("ACME SEC 123"), OTHER);
-        let dir = std::env::temp_dir().join(format!("finance-invest-setup-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-invest-setup-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let f = crate::db::connect(&dir.join("finance.db")).unwrap();
+        let f = crate::db::connect(&dir.join("anser.db")).unwrap();
         assert!(ensure(&f).unwrap());
         assert!(!ensure(&f).unwrap());
         assert_eq!(Setup::load(&f), Setup::default(), "a new file too");
         drop(f);
-        let f = crate::db::connect(&dir.join("finance.db")).unwrap();
+        let f = crate::db::connect(&dir.join("anser.db")).unwrap();
         assert!(crate::db::is_new_tree(&f), "still new when opened again");
         let _ = std::fs::remove_dir_all(&dir);
     }

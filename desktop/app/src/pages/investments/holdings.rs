@@ -1,7 +1,7 @@
 //! Investments: the accounts, every holding in one sortable table, where
 //! the gain came from, and the week's and month's movers.
 
-use finance_core::portfolio::{Account, Holding};
+use anser_core::portfolio::{Account, Holding};
 use gpui_kit::component::{ActiveTheme as _, StyledExt as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -34,7 +34,7 @@ fn subtitle(m: &Model, h: &Holding) -> String {
     if let Some(i) = c.issuer.filter(|_| h.account != Some(Account::FlexInvest)) {
         parts.push(i.label().into());
     }
-    if c.class != finance_core::exposure::class::AssetClass::Unclassified {
+    if c.class != anser_core::exposure::class::AssetClass::Unclassified {
         parts.push(c.describe());
     }
     parts.join(" · ")

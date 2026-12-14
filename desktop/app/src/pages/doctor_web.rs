@@ -4,7 +4,7 @@
 //! has, from the capabilities in the bundle the page loaded. Same public
 //! surface as `doctor.rs` (the app wires both identically).
 
-use finance_core::capabilities::Capabilities;
+use anser_core::capabilities::Capabilities;
 use gpui_kit::component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
 use gpui_kit::*;
 
@@ -34,7 +34,7 @@ impl Doctor {
 
 impl Render for Doctor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let caps = finance_core::Bundle::load(std::path::Path::new("")).map(|b| Capabilities::of(&b)).unwrap_or_default();
+        let caps = anser_core::Bundle::load(std::path::Path::new("")).map(|b| Capabilities::of(&b)).unwrap_or_default();
         let r = caps.report(chrono::Utc::now().timestamp_millis());
         let t = cx.theme().clone();
         let color = match r.level {
@@ -48,7 +48,7 @@ impl Render for Doctor {
             _ => "warn",
         };
         let mut rows = r.rows;
-        rows.push(("App".into(), finance_core::VERSION.into()));
+        rows.push(("App".into(), anser_core::VERSION.into()));
         let facts = v_flex().gap(px(2.)).children(rows.into_iter().map(|(k, v)| {
             h_flex().gap_3().items_start().text_size(px(ts::CAPTION))
                 .child(div().w(px(110.)).flex_shrink_0().text_color(t.muted_foreground).child(k))

@@ -1,4 +1,4 @@
-//! Settings, Backups: the encrypted `.finance` archives (finance_engine::archive).
+//! Settings, Backups: the encrypted `.anser` archives (anser_engine::archive).
 //!
 //! Desktop:
 //! * Backup key: an age key pair made here. The private half stays on this
@@ -7,7 +7,7 @@
 //!   of the private half can be saved anywhere: it's the only way to open
 //!   those archives.
 //! * Fetch latest backup: the newest nightly archive into the archives
-//!   folder (~/Backups/finance/archives by default).
+//!   folder (~/Backups/anser/archives by default).
 //! * Export: the whole account under a passphrase (typed twice, a strength
 //!   hint), the API keys only when asked.
 //! * Import: an archive, opened with its passphrase or the backup key; a dry
@@ -16,7 +16,7 @@
 //!
 //! In the browser: Export only (the passphrase, then a download).
 
-use finance_core::client::Request;
+use anser_core::client::Request;
 use gpui_kit::component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -53,7 +53,7 @@ pub struct Backups {
 struct Native {
     recipient: Option<String>,
     public: Option<String>,
-    kept_in: Option<finance_core::backups::KeptIn>,
+    kept_in: Option<anser_core::backups::KeptIn>,
     key_note: Note,
     confirm_replace: bool,
     dir: Entity<InputState>,
@@ -100,11 +100,11 @@ impl Backups {
         let pass2 = masked("Once more", window, cx);
         #[cfg(not(target_family = "wasm"))]
         let native = {
-            let dir = finance_core::backups::archives_dir().display().to_string();
+            let dir = anser_core::backups::archives_dir().display().to_string();
             Native {
                 recipient: None,
-                public: finance_core::backups::public_key(),
-                kept_in: finance_core::backups::identity().map(|(_, k)| k),
+                public: anser_core::backups::public_key(),
+                kept_in: anser_core::backups::identity().map(|(_, k)| k),
                 key_note: None,
                 confirm_replace: false,
                 dir: cx.new(|cx| InputState::new(window, cx).default_value(dir)),
@@ -171,8 +171,8 @@ impl Backups {
             call(Request::new("POST", "/api/account/export").json(&json!({"passphrase": pass, "with_secrets": with})), cx, |this, r, _| {
                 this.exporting = false;
                 this.export_note = Some(match r {
-                    Ok(resp) if resp.ok() => match finance_core::client::save_download(&format!("finance-{}.finance", stamp()), &resp.body) {
-                        Ok(()) => (true, format!("Saved finance-….finance ({:.1} MB). Keep the passphrase: nothing else opens it.", resp.body.len() as f64 / 1e6)),
+                    Ok(resp) if resp.ok() => match anser_core::client::save_download(&format!("anser-{}.anser", stamp()), &resp.body) {
+                        Ok(()) => (true, format!("Saved anser-….anser ({:.1} MB). Keep the passphrase: nothing else opens it.", resp.body.len() as f64 / 1e6)),
                         Err(e) => (false, e),
                     },
                     Ok(resp) => (false, resp.error()),
@@ -184,7 +184,7 @@ impl Backups {
         {
             let dir = self.archives_dir(cx);
             let _ = std::fs::create_dir_all(&dir);
-            let picked = cx.prompt_for_new_path(&dir, Some(&format!("finance-{}.finance", stamp())));
+            let picked = cx.prompt_for_new_path(&dir, Some(&format!("anser-{}.anser", stamp())));
             cx.spawn(async move |this, cx| {
                 let Ok(Ok(Some(path))) = picked.await else { return };
                 let _ = this.update(cx, |this, cx| {
@@ -192,7 +192,7 @@ impl Backups {
                     cx.notify();
                 });
                 let p = path.clone();
-                let task = cx.background_spawn(async move { finance_core::backups::export_to(&p, &pass, with).map_err(|e| format!("{e:#}")) });
+                let task = cx.background_spawn(async move { anser_core::backups::export_to(&p, &pass, with).map_err(|e| format!("{e:#}")) });
                 let r = task.await;
                 let _ = this.update(cx, |this, cx| {
                     this.exporting = false;
@@ -212,11 +212,11 @@ impl Backups {
         let t = cx.theme().clone();
         let a = self.pass1.read(cx).value().to_string();
         let b = self.pass2.read(cx).value().to_string();
-        let (level, hint) = finance_core_strength(&a);
+        let (level, hint) = passphrase_strength(&a);
         let hint_color = match level { 0 => fmt::money_out(), 1 => t.warning, _ => fmt::money_in() };
         ui::card(cx).gap_2()
             .child(div().text_size(px(ts::CAPTION)).text_color(t.muted_foreground).child(
-                "One encrypted .finance file with everything on the server: the database, your bank exports, the profile and settings. Opens with this passphrase only."))
+                "One encrypted .anser file with everything on the server: the database, your bank exports, the profile and settings. Opens with this passphrase only."))
             .child(h_flex().gap_2().flex_wrap()
                 .child(div().w(px(200.)).child(Input::new(&self.pass1).small().mask_toggle()))
                 .child(div().w(px(200.)).child(Input::new(&self.pass2).small().mask_toggle())))
@@ -234,7 +234,7 @@ impl Backups {
     }
 }
 
-fn finance_core_strength(p: &str) -> (u8, &'static str) {
+fn passphrase_strength(p: &str) -> (u8, &'static str) {
     // the same rule on both builds (core's is native-only)
     let n = p.chars().count();
     let classes = [p.chars().any(|c| c.is_lowercase()), p.chars().any(|c| c.is_uppercase()), p.chars().any(|c| c.is_ascii_digit()),
@@ -257,7 +257,7 @@ impl Backups {
     fn archives_dir(&self, cx: &App) -> PathBuf {
         let d = self.native.dir.read(cx).value().trim().to_string();
         if d.is_empty() {
-            return finance_core::backups::archives_dir();
+            return anser_core::backups::archives_dir();
         }
         match d.strip_prefix("~/") {
             Some(rest) => dirs::home_dir().unwrap_or_default().join(rest),
@@ -267,8 +267,8 @@ impl Backups {
 
     fn generate_key(&mut self, cx: &mut Context<Self>) {
         self.native.confirm_replace = false;
-        let (text, public) = finance_engine::archive::generate_identity();
-        match finance_core::backups::store_identity(&text) {
+        let (text, public) = anser_engine::archive::generate_identity();
+        match anser_core::backups::store_identity(&text) {
             Ok(kept) => {
                 self.native.kept_in = Some(kept);
                 self.native.public = Some(public.clone());
@@ -302,10 +302,10 @@ impl Backups {
 
     fn save_key_copy(&mut self, cx: &mut Context<Self>) {
         let home = dirs::home_dir().unwrap_or_default();
-        let picked = cx.prompt_for_new_path(&home, Some("finance-backup-key.txt"));
+        let picked = cx.prompt_for_new_path(&home, Some("anser-backup-key.txt"));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = picked.await else { return };
-            let r = finance_core::backups::save_copy(&path);
+            let r = anser_core::backups::save_copy(&path);
             let _ = this.update(cx, |this, cx| {
                 this.native.key_note = Some(match r {
                     Ok(()) => (true, format!("Saved to {} (readable by you only). Keep it off this computer too: a password manager, a USB stick.", path.display())),
@@ -321,11 +321,11 @@ impl Backups {
         let dir = self.archives_dir(cx);
         let typed = self.native.dir.read(cx).value().trim().to_string();
         if !typed.is_empty() {
-            let _ = finance_core::backups::set_archives_dir(&typed);
+            let _ = anser_core::backups::set_archives_dir(&typed);
         }
         self.native.fetching = true;
         self.native.fetch_note = None;
-        let task = cx.background_spawn(async move { finance_core::backups::fetch_latest(&dir).map_err(|e| format!("{e:#}")) });
+        let task = cx.background_spawn(async move { anser_core::backups::fetch_latest(&dir).map_err(|e| format!("{e:#}")) });
         cx.spawn(async move |this, cx| {
             let r = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -347,7 +347,7 @@ impl Backups {
             let Ok(Ok(Some(paths))) = picked.await else { return };
             let Some(path) = paths.into_iter().next() else { return };
             let _ = this.update(cx, |this, cx| {
-                let pass = std::fs::File::open(&path).map_err(anyhow::Error::from).and_then(finance_engine::archive::is_passphrase);
+                let pass = std::fs::File::open(&path).map_err(anyhow::Error::from).and_then(anser_engine::archive::is_passphrase);
                 match pass {
                     Ok(p) => {
                         this.native.import_pass = p;
@@ -369,16 +369,16 @@ impl Backups {
         .detach();
     }
 
-    fn unseal(&self, cx: &App) -> Result<finance_engine::archive::Unseal, String> {
+    fn unseal(&self, cx: &App) -> Result<anser_engine::archive::Unseal, String> {
         if self.native.import_pass {
             let p = self.native.import_secret.read(cx).value().to_string();
             if p.is_empty() {
                 return Err("enter the archive's passphrase".into());
             }
-            Ok(finance_engine::archive::Unseal::Passphrase(p))
+            Ok(anser_engine::archive::Unseal::Passphrase(p))
         } else {
-            finance_core::backups::identity()
-                .map(|(t, _)| finance_engine::archive::Unseal::Identity(t))
+            anser_core::backups::identity()
+                .map(|(t, _)| anser_engine::archive::Unseal::Identity(t))
                 .ok_or_else(|| "this archive is sealed to a backup key, and this computer has none".into())
         }
     }
@@ -396,7 +396,7 @@ impl Backups {
         self.native.verifying = true;
         let task = cx.background_spawn(async move {
             std::fs::File::open(&file).map_err(anyhow::Error::from)
-                .and_then(|f| finance_engine::archive::verify(f, &unseal)).map(|r| r.summary()).map_err(|e| format!("{e:#}"))
+                .and_then(|f| anser_engine::archive::verify(f, &unseal)).map(|r| r.summary()).map_err(|e| format!("{e:#}"))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -422,16 +422,16 @@ impl Backups {
                 cx.notify();
                 return;
             }
-            finance_core::backups::Key::Passphrase(p)
+            anser_core::backups::Key::Passphrase(p)
         } else {
-            finance_core::backups::Key::Identity
+            anser_core::backups::Key::Identity
         };
         let (mode, prefer) = (self.native.mode, self.native.prefer_archive);
         self.native.importing = true;
         self.native.import_note = None;
         let f = file.clone();
         let task = cx.background_spawn(async move {
-            finance_core::backups::import(&f, &key, mode, dry_run, prefer).map_err(|e| format!("{e:#}"))
+            anser_core::backups::import(&f, &key, mode, dry_run, prefer).map_err(|e| format!("{e:#}"))
         });
         cx.spawn(async move |this, cx| {
             let r = task.await;
@@ -470,8 +470,8 @@ impl Backups {
         }, cx));
         if let Some(k) = &n.kept_in {
             card = card.child(row("Kept in", match k {
-                finance_core::backups::KeptIn::Keyring => div().child("the OS keyring"),
-                finance_core::backups::KeptIn::File(p) => div().text_color(t.warning).whitespace_normal()
+                anser_core::backups::KeptIn::Keyring => div().child("the OS keyring"),
+                anser_core::backups::KeptIn::File(p) => div().text_color(t.warning).whitespace_normal()
                     .child(format!("{} (readable by you only; there's no keyring here, so anyone with your login can read it)", p.display())),
             }, cx));
         }

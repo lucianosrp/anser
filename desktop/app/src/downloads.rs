@@ -7,13 +7,13 @@
 //! replica's ingested_files, as the Upload page checks) and it wasn't
 //! dismissed. Settings and dismissals live in
 //!
-//!   ~/.config/finance-desktop/downloads.toml
+//!   ~/.config/anser/downloads.toml
 //!   enabled = true
 //!   dir = "~/Downloads"          # default: the platform's downloads folder
 //!   days = 30
 //!   dismissed = ["<md5>", ...]   # files not to suggest again
 //!
-//! `FINANCE_DESKTOP_DOWNLOADS_FILE` uses another file; `FINANCE_DESKTOP_DOWNLOADS=/dir`
+//! `ANSER_DESKTOP_DOWNLOADS_FILE` uses another file; `ANSER_DESKTOP_DOWNLOADS=/dir`
 //! (dev and screenshots) scans that folder and counts as opted in.
 
 use std::collections::{BTreeSet, HashMap};
@@ -36,14 +36,14 @@ pub struct Config {
 }
 
 pub fn path() -> PathBuf {
-    if let Some(p) = std::env::var_os("FINANCE_DESKTOP_DOWNLOADS_FILE") {
+    if let Some(p) = std::env::var_os("ANSER_DESKTOP_DOWNLOADS_FILE") {
         return PathBuf::from(p);
     }
-    dirs::config_dir().unwrap_or_default().join("finance-desktop").join("downloads.toml")
+    dirs::config_dir().unwrap_or_default().join("anser").join("downloads.toml")
 }
 
 fn env_dir() -> Option<PathBuf> {
-    std::env::var_os("FINANCE_DESKTOP_DOWNLOADS").filter(|v| !v.is_empty()).map(PathBuf::from)
+    std::env::var_os("ANSER_DESKTOP_DOWNLOADS").filter(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 fn expand(p: &str) -> PathBuf {
@@ -58,12 +58,12 @@ const HEADER: &str = "# anser: suggest new bank exports from the downloads folde
 
 impl Config {
     pub fn load() -> Config {
-        finance_core::replica::read_text(&path()).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
+        anser_core::replica::read_text(&path()).and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
     }
 
     pub fn save(&self) -> anyhow::Result<()> {
         // sealed (.enc) while the local copy is encrypted
-        finance_core::replica::write_text(&path(), &format!("{HEADER}{}", toml::to_string(self)?))
+        anser_core::replica::write_text(&path(), &format!("{HEADER}{}", toml::to_string(self)?))
     }
 
     pub fn enabled(&self) -> bool {
@@ -120,7 +120,7 @@ impl Scanner {
             }
             let Ok(md) = e.metadata() else { continue };
             let Ok(mtime) = md.modified() else { continue };
-            if !md.is_file() || mtime < since || md.len() == 0 || !finance_core::upload::fits(md.len() as usize) {
+            if !md.is_file() || mtime < since || md.len() == 0 || !anser_core::upload::fits(md.len() as usize) {
                 continue;
             }
             let key: Key = (path.clone(), md.len(), mtime);
@@ -143,8 +143,8 @@ impl Scanner {
 
 /// (md5, label) when a source or format claims the file.
 fn classify(path: &Path) -> Option<(String, String)> {
-    let src = finance_engine::preview::detect(path).ok()?;
-    let md5 = finance_core::upload::md5_file(path).ok()?;
+    let src = anser_engine::preview::detect(path).ok()?;
+    let md5 = anser_core::upload::md5_file(path).ok()?;
     Some((md5, src.spec().label.to_string()))
 }
 

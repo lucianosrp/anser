@@ -12,7 +12,7 @@
 //!
 //! SCHEMA is frozen text and `migrate()` replays the same ALTERs in the same
 //! order: SQLite stores each CREATE/ALTER's text in sqlite_master, so every
-//! finance.db (the server's, a fresh one, an old one opened again) has the
+//! anser.db (the server's, a fresh one, an old one opened again) has the
 //! identical schema, which the golden and identity tests compare.
 
 use std::collections::BTreeMap;
@@ -312,7 +312,7 @@ pub fn apply_schema(conn: &Connection) -> Result<()> {
     migrate(conn)
 }
 
-/// connect() on the configured database (FINANCE_DB / data/finance.db).
+/// connect() on the configured database (ANSER_DB / data/anser.db).
 /// The server opens it a few times per request, so the schema and the
 /// migrations run once per process per database file (same path, same
 /// inode); after that an open is just the connection and its busy timeout
@@ -910,10 +910,19 @@ pub fn backup_dir() -> PathBuf {
     config::data_dir().join("backups")
 }
 
-/// Is `name` one of ours (the glob finance-????????-??????.db)?
+/// `YYYYMMDD-HHMMSS` from `anser-<stamp><ext>` (or the `finance-` name
+/// from before the rename), if `name` is one of ours.
+pub fn stamp_of<'a>(name: &'a str, ext: &str, old_ext: &str) -> Option<&'a str> {
+    let rest = name.strip_prefix("anser-").and_then(|r| r.strip_suffix(ext)).or_else(|| {
+        name.strip_prefix(anser_core::legacy::OLD_FILE_PREFIX).and_then(|r| r.strip_suffix(old_ext))
+    })?;
+    let b = rest.as_bytes();
+    (b.len() == 15 && b[8] == b'-' && b.iter().enumerate().all(|(i, c)| i == 8 || c.is_ascii_digit())).then_some(rest)
+}
+
+/// Is `name` one of ours (`anser-YYYYMMDD-HHMMSS.db`, or `finance-…` from before the rename)?
 fn is_backup_name(name: &str) -> bool {
-    let c: Vec<char> = name.chars().collect();
-    c.len() == 26 && name.starts_with("finance-") && name.ends_with(".db") && c[16] == '-'
+    stamp_of(name, ".db", ".db").is_some()
 }
 
 fn copy_db(src_path: &Path, dest: &Path) -> Result<()> {
@@ -925,7 +934,7 @@ fn copy_db(src_path: &Path, dest: &Path) -> Result<()> {
 
 /// Consistent online copy of the db (sqlite backup API -- safe while the
 /// dashboard and a sync are writing; a plain cp of a WAL db is not) into
-/// data/backups/finance-YYYYMMDD-HHMMSS.db, then prune to the newest `keep`.
+/// data/backups/anser-YYYYMMDD-HHMMSS.db, then prune to the newest `keep`.
 /// Only files matching that pattern are pruned -- hand-made backups elsewhere
 /// in data/ are never touched.
 pub fn backup(keep: usize) -> Result<PathBuf> {
@@ -934,14 +943,15 @@ pub fn backup(keep: usize) -> Result<PathBuf> {
 
 pub fn backup_into(db: &Path, dir: &Path, keep: usize) -> Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
-    let dest = dir.join(format!("finance-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    let dest = dir.join(format!("anser-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
     copy_db(db, &dest)?;
     let mut olds: Vec<PathBuf> = std::fs::read_dir(dir)?
         .filter_map(|e| e.ok())
         .filter(|e| is_backup_name(&e.file_name().to_string_lossy()))
         .map(|e| e.path())
         .collect();
-    olds.sort();
+    // oldest first by the stamp, whichever name it was written under
+    olds.sort_by_key(|p| p.file_name().and_then(|n| stamp_of(&n.to_string_lossy(), ".db", ".db").map(str::to_string)));
     let keep = keep.max(1);
     if olds.len() > keep {
         for old in &olds[..olds.len() - keep] {
@@ -951,7 +961,7 @@ pub fn backup_into(db: &Path, dir: &Path, keep: usize) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// A consistent copy of finance.db as bytes: the /api/db.sqlite payload.
+/// A consistent copy of anser.db as bytes: the /api/db.sqlite payload.
 /// Backup API into a temp file, switched to journal_mode=DELETE so it is one
 /// self-contained file.
 pub fn snapshot_bytes() -> Result<Vec<u8>> {
@@ -984,17 +994,17 @@ mod snapshot_tests {
 
     #[test]
     fn snapshot_is_in_memory_and_a_rollback_journal_file() {
-        let dir = std::env::temp_dir().join(format!("finance-snap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("anser-snap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let db = dir.join("finance.db");
+        let db = dir.join("anser.db");
         let c = connect(&db).unwrap();
         c.execute_batch("INSERT INTO fx_rates(month, base, quote, rate, fetched_at) VALUES ('2026-01-01','EUR','HKD',8.5,0)").ok();
         c.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES (42);").unwrap();
         let before: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("finance-snapshot-")).map(|e| e.path()).collect();
+            .filter(|e| e.file_name().to_string_lossy().starts_with("anser-snapshot-")).map(|e| e.path()).collect();
         let bytes = snapshot_bytes_of(&db).unwrap();
         let after: Vec<_> = std::fs::read_dir(std::env::temp_dir()).unwrap().filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().starts_with("finance-snapshot-")).map(|e| e.path()).collect();
+            .filter(|e| e.file_name().to_string_lossy().starts_with("anser-snapshot-")).map(|e| e.path()).collect();
         assert_eq!(before, after, "no temp file");
         assert!(bytes.starts_with(b"SQLite format 3\0"));
         assert_eq!((bytes[18], bytes[19]), (1, 1), "journal_mode DELETE, not WAL");

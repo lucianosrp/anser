@@ -1,11 +1,11 @@
 //! Encrypted backups and the account archive over HTTP and for the nightly
-//! timer (the format and the import logic are `finance_engine::archive`).
+//! timer (the format and the import logic are `anser_engine::archive`).
 //!
 //! * The backup recipient: an age X25519 public key (`age1…`), kept in
 //!   server.db's meta table. Public, never a secret: it can only seal. The
 //!   desktop app makes the key pair and keeps the private half.
 //! * Nightly: `anser-server backup` (the timer) also writes
-//!   `data/backups/archives/finance-YYYYMMDD-HHMMSS.finance`, sealed to the
+//!   `data/backups/archives/anser-YYYYMMDD-HHMMSS.anser`, sealed to the
 //!   recipient, when one is set, keeping the newest N (meta
 //!   `backup_archive_keep`, default 14).
 //! * Admin routes (gate.rs: a device with the admin role):
@@ -26,8 +26,8 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use tiny_http::Request;
 
-use finance_engine::archive::{self, ExportOpts, ImportOpts, Mode, Scope, Seal, Tree, Unseal};
-use finance_engine::{config, secrets};
+use anser_engine::archive::{self, ExportOpts, ImportOpts, Mode, Scope, Seal, Tree, Unseal};
+use anser_engine::{config, secrets};
 
 use crate::log::log;
 use crate::server::{header, read_body, Reply};
@@ -49,7 +49,7 @@ pub fn archives_dir() -> PathBuf {
 /// their own archives to their own key.
 fn recipient_key() -> String {
     match secrets::active_user() {
-        finance_engine::tenant::OWNER_UID => RECIPIENT_KEY.to_string(),
+        anser_engine::tenant::OWNER_UID => RECIPIENT_KEY.to_string(),
         uid => format!("{RECIPIENT_KEY}:{uid}"),
     }
 }
@@ -171,7 +171,7 @@ fn export(req: &mut Request) -> Result<Reply> {
             log(&format!("[archive] export stream ended early: {e}"));
         }
     })?;
-    Ok(Reply::stream(ARCHIVE_TYPE, Box::new(rd), None, &format!("finance-{}.finance", stamp())))
+    Ok(Reply::stream(ARCHIVE_TYPE, Box::new(rd), None, &format!("anser-{}.anser", stamp())))
 }
 
 fn import(req: &mut Request) -> Result<Reply> {

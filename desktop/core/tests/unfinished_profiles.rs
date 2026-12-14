@@ -4,26 +4,26 @@
 //! the account in use before; an account with a token or a local copy
 //! stays, the demo stays, the last account on the computer stays.
 
-use finance_core::{auth, cache, demo, profiles};
+use anser_core::{auth, cache, demo, profiles};
 
 #[test]
 fn unfinished_accounts_go_finished_ones_stay() {
-    let root = std::env::temp_dir().join(format!("finance-unfinished-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("anser-unfinished-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (data, cfg) = (root.join("data"), root.join("config"));
     std::fs::create_dir_all(&data).unwrap();
     std::fs::create_dir_all(&cfg).unwrap();
-    std::env::set_var("FINANCE_DESKTOP_DATA", &data);
-    std::env::set_var("FINANCE_DESKTOP_SERVER_FILE", cfg.join("server"));
-    std::env::remove_var("FINANCE_SERVER");
-    std::env::remove_var("FINANCE_TOKEN");
+    std::env::set_var("ANSER_DESKTOP_DATA", &data);
+    std::env::set_var("ANSER_DESKTOP_SERVER_FILE", cfg.join("server"));
+    std::env::remove_var("ANSER_SERVER");
+    std::env::remove_var("ANSER_TOKEN");
     std::fs::write(cfg.join("server"), "https://server.tail1234.ts.net\n").unwrap();
     let url = "https://server.tail1234.ts.net";
 
     // the owner: signed in, with a local copy
     let me = profiles::active();
     std::fs::create_dir_all(profiles::dir_of(&me.id)).unwrap();
-    std::fs::write(profiles::dir_of(&me.id).join("finance.db"), b"SQLite format 3\0owner").unwrap();
+    std::fs::write(profiles::dir_of(&me.id).join("anser.db"), b"SQLite format 3\0owner").unwrap();
     auth::save_token(&me.token_key, "fin_owner").unwrap();
     profiles::set_identity("Alex", Some(1)).unwrap();
     let me = profiles::active();
@@ -50,7 +50,7 @@ fn unfinished_accounts_go_finished_ones_stay() {
     assert_eq!(profiles::list(), [me.clone()]);
     assert!(!profiles::dir_of(&added.id).exists());
     assert_eq!(auth::token(url).as_deref(), Some("fin_owner"));
-    assert_eq!(std::fs::read(profiles::dir_of(&me.id).join("finance.db")).unwrap(), b"SQLite format 3\0owner");
+    assert_eq!(std::fs::read(profiles::dir_of(&me.id).join("anser.db")).unwrap(), b"SQLite format 3\0owner");
     assert_eq!(cache::server_url(), url);
 
     // the wizard's X before signing in: the same, at once
@@ -71,7 +71,7 @@ fn unfinished_accounts_go_finished_ones_stay() {
     // another server, signed out there but with a copy left: it stays
     let lap = profiles::add("http://127.0.0.1:8787", "Ann").unwrap();
     std::fs::create_dir_all(profiles::dir_of(&lap.id)).unwrap();
-    std::fs::write(profiles::dir_of(&lap.id).join("finance.db.enc"), b"sealed").unwrap();
+    std::fs::write(profiles::dir_of(&lap.id).join("anser.db.enc"), b"sealed").unwrap();
     // a named account signed out with nothing left: a ghost, it goes
     let ghost = profiles::add("https://other.example", "Bob").unwrap();
     profiles::set_active(&me.id).unwrap();
@@ -96,8 +96,8 @@ fn unfinished_accounts_go_finished_ones_stay() {
     assert_eq!(profiles::active(), me);
 
     // a first run's only account is unfinished until it signs in: it stays
-    std::env::set_var("FINANCE_DESKTOP_SERVER_FILE", root.join("fresh/server"));
-    std::env::set_var("FINANCE_DESKTOP_DATA", root.join("fresh-data"));
+    std::env::set_var("ANSER_DESKTOP_SERVER_FILE", root.join("fresh/server"));
+    std::env::set_var("ANSER_DESKTOP_DATA", root.join("fresh-data"));
     let only = profiles::active();
     assert!(profiles::is_unfinished(&only));
     assert!(!profiles::cancellable());

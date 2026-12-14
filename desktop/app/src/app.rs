@@ -12,8 +12,8 @@ use std::time::Duration;
 // std's Instant panics in the browser; web_time is std's on native
 use web_time::Instant;
 
-use finance_core::search::Searcher;
-use finance_core::{cache, sync, Bundle, Ledger};
+use anser_core::search::Searcher;
+use anser_core::{cache, sync, Bundle, Ledger};
 use gpui_kit::component::{
     ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, WindowExt as _,
     button::{Button, ButtonVariants as _},
@@ -49,15 +49,15 @@ pub(crate) mod accounts_menu;
 #[path = "app_demo.rs"]
 pub(crate) mod demo;
 
-actions!(finance, [OpenPalette, SyncNow, RefreshLive, ToggleMode, FocusSearch, Go1, Go2, Go3, Go4, Go5, Go6, Go7, Go8, Go9, Go0, ZoomIn, ZoomOut, ZoomReset, TogglePrivacy]);
+actions!(anser, [OpenPalette, SyncNow, RefreshLive, ToggleMode, FocusSearch, Go1, Go2, Go3, Go4, Go5, Go6, Go7, Go8, Go9, Go0, ZoomIn, ZoomOut, ZoomReset, TogglePrivacy]);
 // drill-down: month zoom on Spending, the row detail sheet on Transactions
-actions!(finance, [PrevMonth, NextMonth, OpenDetail, PlotQuery]);
+actions!(anser, [PrevMonth, NextMonth, OpenDetail, PlotQuery]);
 // pages with letter keys (Ctrl+Y, Ctrl+U) or reached from a tile
-actions!(finance, [GoReview, GoUpload, GoBudgets, GoDoctor, GoHomeSetup, GoSupported]);
+actions!(anser, [GoReview, GoUpload, GoBudgets, GoDoctor, GoHomeSetup, GoSupported]);
 // the jump list (Ctrl+O / Ctrl+I, history.rs) and the sidebar rail (Ctrl+B)
-actions!(finance, [JumpBack, JumpForward, ToggleSidebar]);
+actions!(anser, [JumpBack, JumpForward, ToggleSidebar]);
 // the avatar menu: another account (desktop), signing out
-actions!(finance, [AddAccount, SignOut]);
+actions!(anser, [AddAccount, SignOut]);
 
 /// The browser's page query (`?page=settings&account_menu=1`), set at boot.
 static QUERY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -69,12 +69,12 @@ pub fn set_query(q: String) {
 
 /// A dev/screenshot aid: the environment variable on the desktop; in the
 /// browser the query parameter named like it without the prefix,
-/// lowercase (`FINANCE_DESKTOP_PAGE` -> `?page=`).
+/// lowercase (`ANSER_DESKTOP_PAGE` -> `?page=`).
 pub fn dev_aid(var: &str) -> Option<String> {
     if let Ok(v) = std::env::var(var) {
         return Some(v);
     }
-    let key = var.trim_start_matches("FINANCE_DESKTOP_").to_ascii_lowercase();
+    let key = var.trim_start_matches("ANSER_DESKTOP_").to_ascii_lowercase();
     QUERY.get()?.trim_start_matches('?').split('&').find_map(|kv| kv.strip_prefix(key.as_str())?.strip_prefix('=').map(String::from))
 }
 
@@ -90,11 +90,11 @@ struct Store {
     ledger: Arc<Ledger>,
     bundle: Arc<Bundle>,
     /// discovered once per load (a few ms over the whole ledger)
-    trips: Arc<Vec<finance_core::travel::Trip>>,
-    /// recurring charges and income (finance_core::recurring), once per load
-    recurring: Arc<Vec<finance_core::recurring::Series>>,
+    trips: Arc<Vec<anser_core::travel::Trip>>,
+    /// recurring charges and income (anser_core::recurring), once per load
+    recurring: Arc<Vec<anser_core::recurring::Series>>,
     /// what `trip:` names, for the search and the filter bars
-    trip_index: Arc<finance_core::filter::Trips>,
+    trip_index: Arc<anser_core::filter::Trips>,
 }
 
 /// A place in the jump list: the page and its cheap view state.
@@ -128,7 +128,7 @@ enum SyncState {
     Failed(String),
 }
 
-pub struct FinanceApp {
+pub struct AnserApp {
     page: Page,
     focus: FocusHandle,
     store: Option<Store>,
@@ -167,7 +167,7 @@ pub struct FinanceApp {
     broker_symbol: Option<SharedString>,
     /// Crypto page: holdings or the BTC DCA analysis, and the DCA's scope
     crypto_tab: pages::crypto::Tab,
-    dca_scope: finance_core::dca::Scope,
+    dca_scope: anser_core::dca::Scope,
     /// Travel: the expanded trip (index into the oldest-first list)
     trip_open: Option<usize>,
     /// Spending month zoom ("YYYY-MM"); None = the last completed month
@@ -199,7 +199,7 @@ pub struct FinanceApp {
     /// the Doctor page: its own view (checks land as they finish)
     doctor: Entity<pages::doctor::Doctor>,
     /// what the current search's matches add up to (the summary strip)
-    search_summary: finance_core::filter::Summary,
+    search_summary: anser_core::filter::Summary,
     /// Spending's filter, Subscriptions' and Travel's
     filters: filters::PageFilters,
     /// Broker › Deep dive: its own view (section, holding, targets editor)
@@ -222,7 +222,7 @@ pub struct FinanceApp {
     pub(crate) settings_tab: pages::settings::Tab,
 }
 
-/// What [`FinanceApp::page_body`] made.
+/// What [`AnserApp::page_body`] made.
 enum Body {
     One(AnyElement),
     Sections(ui::Sections),
@@ -232,7 +232,7 @@ fn search_placeholder(acct: &str) -> String {
     format!("Search everything — coffee, cat:dining, -cat:rent, merchant:sushiro, {acct}, >500, 2026-01..2026-06, out")
 }
 
-impl FinanceApp {
+impl AnserApp {
     pub fn new(theme: ThemeConfig, window: &mut Window, cx: &mut Context<Self>) -> Self {
         crate::timing::mark("view new");
         let search = cx.new(|cx| {
@@ -266,15 +266,15 @@ impl FinanceApp {
         crate::codeslots::bind_keys(cx);
         // drill-down and settings wiring
         cx.bind_keys([
-            KeyBinding::new("left", PrevMonth, Some("FinanceApp")),
-            KeyBinding::new("right", NextMonth, Some("FinanceApp")),
-            KeyBinding::new("[", PrevMonth, Some("FinanceApp")),
-            KeyBinding::new("]", NextMonth, Some("FinanceApp")),
+            KeyBinding::new("left", PrevMonth, Some("AnserApp")),
+            KeyBinding::new("right", NextMonth, Some("AnserApp")),
+            KeyBinding::new("[", PrevMonth, Some("AnserApp")),
+            KeyBinding::new("]", NextMonth, Some("AnserApp")),
             KeyBinding::new("enter", OpenDetail, Some("DataTable")),
             // not while typing: Ctrl+I / Ctrl+O belong to the text there
-            KeyBinding::new("ctrl-o", JumpBack, Some("FinanceApp && !Input")),
-            KeyBinding::new("ctrl-i", JumpForward, Some("FinanceApp && !Input")),
-            KeyBinding::new("ctrl-b", ToggleSidebar, Some("FinanceApp")),
+            KeyBinding::new("ctrl-o", JumpBack, Some("AnserApp && !Input")),
+            KeyBinding::new("ctrl-i", JumpForward, Some("AnserApp && !Input")),
+            KeyBinding::new("ctrl-b", ToggleSidebar, Some("AnserApp")),
         ]);
         let custom = if theme.accent.starts_with('#') { theme.accent.clone() } else { String::new() };
         let accent_input = cx.new(|cx| InputState::new(window, cx).placeholder("#7aa2f7").default_value(custom));
@@ -361,7 +361,7 @@ impl FinanceApp {
         subs.push(cx.observe(&cats, |_, _, cx| cx.notify()));
         let (acct, acct_subs) = account::Glue::new(window, cx);
         subs.extend(acct_subs);
-        let mut this = FinanceApp {
+        let mut this = AnserApp {
             acct,
             page: Page::Overview,
             focus: cx.focus_handle(),
@@ -379,27 +379,27 @@ impl FinanceApp {
             palette,
             palette_results: crate::palette::filter("", Page::ALL.into_iter().filter(|p| p.visible()), &theme),
             palette_previewing: false,
-            open_palette_on_load: std::env::var_os("FINANCE_DESKTOP_PALETTE").is_some(),
+            open_palette_on_load: std::env::var_os("ANSER_DESKTOP_PALETTE").is_some(),
             theme_stamp: theme.theme_stamp(),
-            inv_pct: std::env::var_os("FINANCE_DESKTOP_INV_PCT").is_some(), // dev/screenshot aid
-            cov_all: dev_aid("FINANCE_DESKTOP_COVERAGE").is_some_and(|v| v == "all"), // dev/screenshot aid
-            inv_tab: pages::investments::Tab::from_env(), // FINANCE_DESKTOP_INV_TAB, dev/screenshot aid
+            inv_pct: std::env::var_os("ANSER_DESKTOP_INV_PCT").is_some(), // dev/screenshot aid
+            cov_all: dev_aid("ANSER_DESKTOP_COVERAGE").is_some_and(|v| v == "all"), // dev/screenshot aid
+            inv_tab: pages::investments::Tab::from_env(), // ANSER_DESKTOP_INV_TAB, dev/screenshot aid
             growth: pages::projection::Growth::default(),
-            broker_tab: match dev_aid("FINANCE_DESKTOP_BROKER_TAB").as_deref() { // dev/screenshot aid, ?broker_tab=
+            broker_tab: match dev_aid("ANSER_DESKTOP_BROKER_TAB").as_deref() { // dev/screenshot aid, ?broker_tab=
                 Some("monitoring") => pages::broker::Tab::Monitoring,
                 Some("deep") => pages::broker::Tab::DeepDive,
                 _ => pages::broker::Tab::Overview,
             },
-            broker_symbol: std::env::var("FINANCE_DESKTOP_SYMBOL").ok().map(SharedString::from), // dev/screenshot aid
+            broker_symbol: std::env::var("ANSER_DESKTOP_SYMBOL").ok().map(SharedString::from), // dev/screenshot aid
             theme,
-            spend_month: std::env::var("FINANCE_DESKTOP_MONTH").ok(),
-            spend_tab: pages::spending::Tab::from_env(), // FINANCE_DESKTOP_SPEND_TAB, dev/screenshot aid
-            // dev/screenshot aid: FINANCE_DESKTOP_TRIP=N expands the N-th newest trip
+            spend_month: std::env::var("ANSER_DESKTOP_MONTH").ok(),
+            spend_tab: pages::spending::Tab::from_env(), // ANSER_DESKTOP_SPEND_TAB, dev/screenshot aid
+            // dev/screenshot aid: ANSER_DESKTOP_TRIP=N expands the N-th newest trip
             trip_open: None,
-            // dev/screenshot aid: FINANCE_DESKTOP_CRYPTO_TAB=dca, FINANCE_DESKTOP_DCA_SCOPE=all
-            crypto_tab: if std::env::var("FINANCE_DESKTOP_CRYPTO_TAB").is_ok_and(|v| v == "dca") { pages::crypto::Tab::Dca } else { Default::default() },
-            dca_scope: if std::env::var("FINANCE_DESKTOP_DCA_SCOPE").is_ok_and(|v| v == "all") { finance_core::dca::Scope::All } else { Default::default() },
-            detail_on_load: dev_aid("FINANCE_DESKTOP_DETAIL").is_some(), // ?detail=1
+            // dev/screenshot aid: ANSER_DESKTOP_CRYPTO_TAB=dca, ANSER_DESKTOP_DCA_SCOPE=all
+            crypto_tab: if std::env::var("ANSER_DESKTOP_CRYPTO_TAB").is_ok_and(|v| v == "dca") { pages::crypto::Tab::Dca } else { Default::default() },
+            dca_scope: if std::env::var("ANSER_DESKTOP_DCA_SCOPE").is_ok_and(|v| v == "all") { anser_core::dca::Scope::All } else { Default::default() },
+            detail_on_load: dev_aid("ANSER_DESKTOP_DETAIL").is_some(), // ?detail=1
             accent_input,
             server_input,
             conn_test: ConnTest::Idle,
@@ -427,12 +427,12 @@ impl FinanceApp {
             settings_tab: pages::settings::Tab::from_env(),
         };
         // dev/screenshot aids: start on a page, optionally with a search
-        if let Some(p) = dev_aid("FINANCE_DESKTOP_PAGE") {
+        if let Some(p) = dev_aid("ANSER_DESKTOP_PAGE") {
             if let Some(page) = Page::ALL.into_iter().find(|x| x.label().eq_ignore_ascii_case(&p) || format!("{x:?}").eq_ignore_ascii_case(&p)) {
                 this.page = page;
             }
         }
-        if let Ok(q) = std::env::var("FINANCE_DESKTOP_QUERY") {
+        if let Ok(q) = std::env::var("ANSER_DESKTOP_QUERY") {
             this.search.update(cx, |s, cx| s.set_value(q, window, cx));
         }
         this.load_cache(true, cx);
@@ -448,7 +448,7 @@ impl FinanceApp {
     pub(crate) fn load_cache(&mut self, sync_if_stale: bool, cx: &mut Context<Self>) {
         // an encrypted copy opens from the keyring by itself; a passphrase
         // one waits for the unlock screen (pages::vault)
-        if !finance_core::replica::auto_unlock() {
+        if !anser_core::replica::auto_unlock() {
             cx.notify();
             return;
         }
@@ -464,7 +464,7 @@ impl FinanceApp {
             Ok((ledger, bundle)) => {
                 self.set_store(ledger, bundle, cx);
                 crate::timing::mark("store set");
-                if let (Some(n), Some(st)) = (std::env::var("FINANCE_DESKTOP_TRIP").ok().and_then(|v| v.parse::<usize>().ok()), &self.store) {
+                if let (Some(n), Some(st)) = (std::env::var("ANSER_DESKTOP_TRIP").ok().and_then(|v| v.parse::<usize>().ok()), &self.store) {
                     self.trip_open = st.trips.len().checked_sub(n + 1);
                 }
             }
@@ -474,7 +474,7 @@ impl FinanceApp {
         cx.spawn(async move |this, cx| {
             let _ = this.update(cx, |this, cx| {
                 if this.store.is_some() {
-                    if let Ok(q) = std::env::var("FINANCE_DESKTOP_PLOT") {
+                    if let Ok(q) = std::env::var("ANSER_DESKTOP_PLOT") {
                         // dev/screenshot aid: open the Ctrl+Enter plot for a query
                         if let Some(handle) = cx.windows().first().copied() {
                             let view = cx.entity().downgrade();
@@ -517,8 +517,8 @@ impl FinanceApp {
     fn set_store(&mut self, ledger: Ledger, bundle: Bundle, cx: &mut Context<Self>) {
         let ledger = Arc::new(ledger);
         self.load_error = None;
-        let trips = Arc::new(finance_core::travel::discover(&ledger));
-        let recurring = Arc::new(finance_core::recurring::detect(&ledger));
+        let trips = Arc::new(anser_core::travel::discover(&ledger));
+        let recurring = Arc::new(anser_core::recurring::detect(&ledger));
         let bundle = Arc::new(bundle);
         self.budgets.update(cx, |b, cx| b.set_ledger(ledger.clone(), cx));
         self.home_setup.update(cx, |h, cx| h.set_ledger(ledger.clone(), cx));
@@ -533,7 +533,7 @@ impl FinanceApp {
         self.searcher.set_trips((*trip_index).clone());
         self.after_store(&bundle, cx);
         // pages the server has nothing for leave the sidebar, palette and tab bar
-        let caps = finance_core::capabilities::Capabilities::of(&bundle);
+        let caps = anser_core::capabilities::Capabilities::of(&bundle);
         pages::set_capabilities(&caps);
         // the search box's account example is one of theirs
         if let Some(handle) = cx.windows().first().copied() {
@@ -562,7 +562,7 @@ impl FinanceApp {
     /// Sync because the owner asked (Ctrl+R, a button, a sign-in): after a
     /// 401 this is what lets the data be asked for once more.
     pub(crate) fn sync_now(&mut self, _: &SyncNow, cx: &mut Context<Self>) {
-        finance_core::signin::user_action();
+        anser_core::signin::user_action();
         self.run_sync(cx);
     }
 
@@ -570,16 +570,16 @@ impl FinanceApp {
     /// (exchanges, broker, tickers), then the replica comes down as Ctrl+R
     /// does. An old server without the endpoint just gets the plain sync.
     pub(crate) fn refresh_live(&mut self, _: &RefreshLive, cx: &mut Context<Self>) {
-        if demo::active() || matches!(self.sync, SyncState::Running) || finance_core::replica::locked() {
+        if demo::active() || matches!(self.sync, SyncState::Running) || anser_core::replica::locked() {
             return;
         }
-        finance_core::signin::user_action();
+        anser_core::signin::user_action();
         self.sync = SyncState::Running;
         self.refreshing = true;
         self.live_note = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let res = finance_core::client::refresh_live().await;
+            let res = anser_core::client::refresh_live().await;
             let _ = this.update(cx, |this, cx| {
                 this.refreshing = false;
                 this.sync = SyncState::Idle;
@@ -601,14 +601,14 @@ impl FinanceApp {
     /// Sync on its own (stale at start, every SYNC_EVERY): never while the
     /// server turns this device away; the sign-in screen is showing then.
     fn sync_auto(&mut self, cx: &mut Context<Self>) {
-        if !finance_core::signin::needed() {
+        if !anser_core::signin::needed() {
             self.run_sync(cx);
         }
     }
 
     fn run_sync(&mut self, cx: &mut Context<Self>) {
         // the demo has no server: nothing to pull (the header says so)
-        if demo::active() || matches!(self.sync, SyncState::Running) || finance_core::replica::locked() {
+        if demo::active() || matches!(self.sync, SyncState::Running) || anser_core::replica::locked() {
             return;
         }
         self.sync = SyncState::Running;
@@ -630,7 +630,7 @@ impl FinanceApp {
                     Err(e) => {
                         this.sync = SyncState::Failed(format!("{e:#}"));
                         // turned away with nothing local to show: sign in
-                        if finance_core::signin::needed() && this.store.is_none() {
+                        if anser_core::signin::needed() && this.store.is_none() {
                             this.open_sign_in_later(cx);
                         }
                     }
@@ -830,12 +830,12 @@ impl FinanceApp {
     }
 
     fn open_palette(&mut self, _: &OpenPalette, window: &mut Window, cx: &mut Context<Self>) {
-        // dev/screenshot aid: the first open may start from $FINANCE_DESKTOP_PALETTE
+        // dev/screenshot aid: the first open may start from $ANSER_DESKTOP_PALETTE
         static SEEDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         let initial = if SEEDED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             String::new()
         } else {
-            std::env::var("FINANCE_DESKTOP_PALETTE").unwrap_or_default()
+            std::env::var("ANSER_DESKTOP_PALETTE").unwrap_or_default()
         };
         self.palette_restore(cx);
         self.palette_query(&initial, cx);
@@ -957,7 +957,7 @@ impl FinanceApp {
     fn sync_status(&self, cx: &App) -> (Hsla, String, String, bool) {
         let t = cx.theme();
         if demo::active() {
-            return (t.warning, finance_core::demo::LABEL.into(), finance_core::demo::NOTE.into(), false);
+            return (t.warning, anser_core::demo::LABEL.into(), anser_core::demo::NOTE.into(), false);
         }
         match &self.sync {
             SyncState::Running if self.refreshing => (t.primary, "Refreshing live data…".into(), format!("{} is fetching the exchanges, broker and prices", cache::server_url()), true),
@@ -1270,7 +1270,7 @@ impl FinanceApp {
     /// draws as a virtualized list (only what's on screen is laid out).
     fn page_body(&mut self, cx: &mut Context<Self>) -> Body {
         // a locked encrypted copy: the unlock screen, before anything else
-        if finance_core::replica::locked() {
+        if anser_core::replica::locked() {
             return Body::One(self.acct.vault.clone().into_any_element());
         }
         if self.store.is_some() {
@@ -1485,7 +1485,7 @@ impl FinanceApp {
                 .child(div().absolute().size_full().flex().items_center().justify_center().children(note))
                 .into_any_element();
         }
-        if finance_core::signin::needed() {
+        if anser_core::signin::needed() {
             return ui::empty_with(IconName::User, "Sign in to see your data", "The server wants to know this device first.", cx)
                 .child(div().mt_2().child(Button::new("no-data-signin").small().primary().label("Sign in")
                     .on_click(cx.listener(|this, _, window, cx| this.open_sign_in(window, cx)))))
@@ -1544,13 +1544,13 @@ impl FinanceApp {
     }
 }
 
-impl Focusable for FinanceApp {
+impl Focusable for AnserApp {
     fn focus_handle(&self, _: &App) -> FocusHandle {
         self.focus.clone()
     }
 }
 
-impl Render for FinanceApp {
+impl Render for AnserApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // the palette closed some other way (overlay click, another dialog): drop its preview
         if self.palette_previewing && !window.has_active_dialog(cx) {
@@ -1562,7 +1562,7 @@ impl Render for FinanceApp {
         let gutter = crate::layout::gutter();
         // the wizard owns the window: no sidebar, header, tab bar or banner
         // (the unlock screen of a locked local copy still comes first)
-        if !finance_core::replica::locked() {
+        if !anser_core::replica::locked() {
             if let Some(o) = self.onboarding_el() {
                 return div().size_full().bg(cx.theme().background).child(o).into_any_element();
             }
@@ -1598,7 +1598,7 @@ impl Render for FinanceApp {
         let body = ui::page_frame(body, !scrolls);
         h_flex()
             .id("app")
-            .key_context("FinanceApp")
+            .key_context("AnserApp")
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::open_palette))
             .on_action(cx.listener(|this, a: &SyncNow, _, cx| this.sync_now(a, cx)))
@@ -1731,7 +1731,7 @@ impl Render for FinanceApp {
 
 // ---------- drill-down: month zoom, row detail ----------
 
-impl FinanceApp {
+impl AnserApp {
     fn shift_month(&mut self, step: i32, cx: &mut Context<Self>) {
         let Some(store) = &self.store else { return };
         let months = pages::spending::months(&store.bundle);
@@ -1782,7 +1782,7 @@ impl FinanceApp {
 
 // ---------- settings page hooks ----------
 
-impl FinanceApp {
+impl AnserApp {
     fn settings_model(&self, cx: &App) -> pages::settings::Model<'_> {
         pages::settings::Model {
             tab: self.settings_tab,
@@ -1792,10 +1792,10 @@ impl FinanceApp {
             server_input: &self.server_input,
             conn: &self.conn_test,
             server_in_use: cache::server_url(),
-            server_env: std::env::var("FINANCE_SERVER").ok(),
+            server_env: std::env::var("ANSER_SERVER").ok(),
             server_file: cache::server_file(),
             server_version: self.store.as_ref()
-                .and_then(|s| finance_core::capabilities::Capabilities::of(&s.bundle).server_version().map(String::from)),
+                .and_then(|s| anser_core::capabilities::Capabilities::of(&s.bundle).server_version().map(String::from)),
             note: self.settings_note.as_deref(),
             syncing: matches!(self.sync, SyncState::Running),
             sync_error: match &self.sync {

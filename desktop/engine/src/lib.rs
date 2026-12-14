@@ -1,4 +1,4 @@
-//! The finance server's engine: the store, file parsers and ingest,
+//! The Anser server's engine: the store, file parsers and ingest,
 //! categorization, the valuation views and the exchange / broker / price
 //! fetchers. UI-free and HTTP-free: the server (`anser-server`) and the
 //! desktop app build on it.

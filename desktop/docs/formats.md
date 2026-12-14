@@ -1,7 +1,7 @@
-# Format definitions: teaching finance a new bank
+# Format definitions: teaching Anser a new bank
 
 Most bank exports are a table: a date, an amount, a description, maybe a
-balance. finance reads those without new code. A small TOML file, a **format
+balance. Anser reads those without new code. A small TOML file, a **format
 definition**, says which column is which and how the cells are written.
 Installing support for a bank ("the Barclays extension") means dropping that
 file into a formats folder.
@@ -17,8 +17,8 @@ now those still need a Rust module.
 | Where | What |
 |---|---|
 | `engine/formats/*.toml` | built in, compiled into the engine: `monzo.toml`, `barclays_uk.toml` |
-| `$FINANCE_HOME/formats/*.toml` on the server (`$FINANCE_FORMATS_DIR` overrides it) | what the server's ingest uses. `PUT /api/formats/{id}` writes here |
-| `~/.config/finance-desktop/formats/*.toml` (`$FINANCE_DESKTOP_FORMATS`) | the desktop app's own, for the Upload page's preview. The column mapper saves here |
+| `$ANSER_HOME/formats/*.toml` on the server (`$ANSER_FORMATS_DIR` overrides it) | what the server's ingest uses. `PUT /api/formats/{id}` writes here |
+| `~/.config/anser/formats/*.toml` (`$ANSER_DESKTOP_FORMATS`) | the desktop app's own, for the Upload page's preview. The column mapper saves here |
 | `<desktop cache>/formats/` | the desktop app's copy of the server's definitions (`GET /api/formats`, pulled when the app starts) |
 
 When two files share an `id`, the first one wins in this order: the user's
