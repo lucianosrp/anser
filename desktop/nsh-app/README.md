@@ -293,3 +293,30 @@ NSH notes worth knowing:
 - A `Sankey`'s labels sit outside its outer columns: give the plot room.
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).
+
+## In a browser (web target, spike)
+
+The same app builds for the browser with NSH's web runtime (`nsh component list` shows `web`):
+
+```sh
+cd desktop/nsh-app
+CARGO_TARGET_DIR=~/repos/finance/desktop/target flock -o -w 3600 $CARGO_TARGET_DIR/.build.lock \
+  nsh package --target web -o /some/dir        # -> /some/dir/Anser (a static site, ~9.5 MB, wasm ~8 MB / 3.1 MB gzip)
+```
+
+It must be served from the server it talks to, same origin (the session cookie rides on `fetch`):
+put the `Anser` folder at `<FINANCE_HOME>/data/webapp` (a symlink does) and open `<server>/app/`
+(`?demo=1` for the made-up household, no sign-in). Without a token it opens on the sign-in card.
+
+How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
+
+* `Cargo.toml`: `finance-core` without `native`, and rusqlite, finance-engine, keyring only off wasm.
+* `src/web.rs`: `fetch()` hooks for `finance_core::client`, the resume key in localStorage, `?demo=1`.
+  `store::load_web` fetches `/api/ledger.json` + `/api/export.json` into `finance_core::preload`.
+* `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Upload, Doctor, Backups,
+  Assistants, This computer's copy (vault), Downloads, the unlock screen, the accounts menu.
+* `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
+  `/api/logout` then a reload, as the GPUI web build does. `ui::blocking` runs inline on wasm.
+
+Not done: Upload in the browser (file picker + `/api/preview`), the look is not persisted
+(theme.toml has no file; localStorage would do), Doctor's Sources check.

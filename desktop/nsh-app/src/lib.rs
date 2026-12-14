@@ -400,6 +400,11 @@ fn load(ui: Ui) {
                 ui.wiz.open_once();
             }
         }
+        // the browser turned away (401): the sign-in screen, first
+        #[cfg(target_family = "wasm")]
+        if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && finance_core::signin::needed() {
+            ui.wiz.open_sign_in();
+        }
         ui.store.set(Some(s));
         if stale && !STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             ui.sync_now();
