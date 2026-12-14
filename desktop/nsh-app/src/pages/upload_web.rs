@@ -10,6 +10,11 @@
 //! with an HSBC source (`Capabilities::paste_sms`), as on the desktop.
 //!
 //! Drops carry no file contents into a canvas app: *Choose files…* only.
+//! In the demo the check is made up from the names ([`demo_check`]) and
+//! nothing is sent.
+
+/// How long "Saved: …" stays up before [`Hooks::saved`] reloads the page.
+const SAVED_SHOWN: Duration = Duration::from_millis(1500);
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -17,7 +22,9 @@ use std::rc::Rc;
 use finance_core::capabilities::Capabilities;
 use finance_core::client;
 use nsh_base::theme;
-use nsh_core::element::input;
+use std::time::Duration;
+
+use nsh_core::element::{input, timer};
 use nsh_core::prelude::*;
 use serde_json::Value;
 
@@ -93,6 +100,28 @@ fn checked(f: &Value) -> Checked {
     Checked { name: f["name"].as_str().unwrap_or("").to_owned(), ok, detail }
 }
 
+/// The demo's made-up check of one picked file: an export by its
+/// extension, with row counts from the name (stable across picks), else
+/// refused as the server would.
+fn demo_check(name: &str) -> Checked {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    let label = match ext.as_str() {
+        "csv" => "Bank export (CSV)",
+        "xlsx" | "xls" => "Bank export (Excel)",
+        "pdf" => "Card statement (PDF)",
+        "xml" => "SMS backup",
+        _ => {
+            let why = if ext.is_empty() { "no extension".to_owned() } else { format!(".{ext} isn't read") };
+            return Checked { name: name.to_owned(), ok: false, detail: format!("{why}: only .csv, .xlsx, .xls, .xml and .pdf exports are") };
+        }
+    };
+    let seed = name.bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    let rows = 20 + seed % 180;
+    let new = rows * (seed % 4) / 4;
+    let new = if new == 0 { "nothing new".to_owned() } else { format!("{new} new") };
+    Checked { name: name.to_owned(), ok: true, detail: format!("{label}, made up: {rows} rows, {new}") }
+}
+
 impl Up {
     pub fn new() -> Self {
         Up {
@@ -130,6 +159,10 @@ impl Up {
             self.names.set(names);
             self.outcome.set(None);
             self.checked.set(None);
+            if store::demo() {
+                self.checked.set(Some(Ok(self.names.get_untracked().iter().map(|n| demo_check(n)).collect())));
+                return;
+            }
             self.busy.set(true);
             let r = client::send_picked("/api/preview").await;
             self.checked.set(Some(json_of(r).map(|v| v["files"].as_array().map(|a| a.iter().map(checked).collect()).unwrap_or_default())));
@@ -151,6 +184,8 @@ impl Up {
             let saved = r.as_ref().is_ok_and(saved_any);
             self.outcome.set(Some(r.map(|v| summary(&v))));
             if saved {
+                // the reload wipes the page: let the line be read first
+                timer(SAVED_SHOWN).await;
                 (hooks.saved)();
             }
         });
@@ -191,6 +226,7 @@ impl Up {
             })));
             if saved {
                 self.paste.set(String::new());
+                timer(SAVED_SHOWN).await;
                 (hooks.saved)();
             }
         });
@@ -299,4 +335,18 @@ fn paste_card(up: Up, hooks: Hooks) -> View {
 
 pub fn drag_overlay(_over: Signal<bool>) -> View {
     view()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::demo_check;
+
+    #[test]
+    fn the_demo_reads_exports_and_refuses_the_rest() {
+        let a = demo_check("statement.CSV");
+        assert!(a.ok && a.detail.starts_with("Bank export (CSV), made up:"));
+        assert_eq!(a, demo_check("statement.CSV"), "the same name, the same made-up counts");
+        assert!(!demo_check("notes.txt").ok);
+        assert!(!demo_check("README").ok);
+    }
 }
