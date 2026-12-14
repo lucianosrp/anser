@@ -394,7 +394,8 @@ timezone, onboarding_step, avatar_kind, avatar_email, avatar_initials,
 avatar_color, avatar_updated) and `user_settings` (`budgets`, `calendar`,
 `filters`, `accounts`, `home` as JSON). Both ride in the bundle (`profile`,
 `user_settings`, written per request, uncached). `GET|PUT /api/profile`,
-`PUT /api/settings/{key}` (a device).
+`PUT /api/settings/{key}` (a device). A profile PUT changes the fields it
+sends; one it leaves out keeps its value (send `""` to clear one).
 
 - `profile.base_currency` is what every amount is in (see Base currency).
   `profile.benchmark` is the Yahoo symbol the Investments page compares the
