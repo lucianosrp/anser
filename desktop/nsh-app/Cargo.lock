@@ -36,7 +36,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "95f35d5e320f07d2c0119da5394661991ec1044b79501ba52df3605b3da22b28"
 dependencies = [
  "age-core",
- "base64",
+ "base64 0.23.1",
  "bech32",
  "chacha20poly1305",
  "cipher",
@@ -122,15 +122,67 @@ dependencies = [
 ]
 
 [[package]]
-name = "anser-nsh"
+name = "anser-core"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "argon2",
+ "chacha20poly1305",
+ "chrono",
+ "dirs",
+ "keyring",
+ "libc",
+ "lzma-rs",
+ "md-5",
+ "nucleo-matcher",
+ "qrcodegen",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "ureq",
+]
+
+[[package]]
+name = "anser-engine"
+version = "0.1.0"
+dependencies = [
+ "age",
+ "anser-core",
+ "anyhow",
+ "base64 0.23.1",
+ "calamine",
+ "chacha20poly1305",
+ "chrono",
+ "getrandom 0.4.4",
+ "hex",
+ "hmac",
+ "md-5",
+ "quick-xml",
+ "regex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "toml 1.2.3+spec-1.1.0",
+ "ureq",
+ "zstd",
+]
+
+[[package]]
+name = "anser-nsh"
+version = "0.1.0"
+dependencies = [
+ "anser-core",
+ "anser-engine",
+ "anyhow",
+ "base64 0.22.1",
  "chrono",
  "dirs",
  "env_logger",
- "finance-core",
- "finance-engine",
  "getrandom 0.2.17",
  "js-sys",
  "log",
@@ -442,6 +494,12 @@ name = "base62"
 version = "2.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a3a647dce9631f152a99ec16cfc09267ae55fe280d5dc288964027d458076323"
+
+[[package]]
+name = "base64"
+version = "0.22.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
 name = "base64"
@@ -1330,57 +1388,6 @@ checksum = "e1255e7a9f1902190d4c10a75f2f7f495d3d3ce13e9ba26e6c48683a0f4dbed7"
 dependencies = [
  "cfg-if",
  "libc",
-]
-
-[[package]]
-name = "finance-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "argon2",
- "chacha20poly1305",
- "chrono",
- "dirs",
- "keyring",
- "libc",
- "lzma-rs",
- "md-5",
- "nucleo-matcher",
- "qrcodegen",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "ureq",
-]
-
-[[package]]
-name = "finance-engine"
-version = "0.1.0"
-dependencies = [
- "age",
- "anyhow",
- "base64",
- "calamine",
- "chacha20poly1305",
- "chrono",
- "finance-core",
- "getrandom 0.4.4",
- "hex",
- "hmac",
- "md-5",
- "quick-xml",
- "regex",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tar",
- "toml 1.2.3+spec-1.1.0",
- "ureq",
- "zstd",
 ]
 
 [[package]]
@@ -2872,9 +2879,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-base"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4f3ae811d476a63b86f9f72e9faeb79fb5142905aa56fc1a1226dc3cacb9225f"
+checksum = "265ec0e2f37cf71719f59a79d64e295cdf4e4adfbb34c2911d938d3713ee2059"
 dependencies = [
  "chrono",
  "html5ever",
@@ -2900,9 +2907,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-core"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d347b52ef47ca3de1bbc95f616f3409116e7bc710b8ad2bd2f6865f7e12d599f"
+checksum = "d1899531bfae6353441adb749ea2a1bb1029ee33cb54e84652b4591d70692af3"
 dependencies = [
  "cap-std",
  "crc32fast",
@@ -2935,9 +2942,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-engine"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "519774552341f7d9a400e0d23448dd8af9f888209a1e91c884a80f0550979aa7"
+checksum = "4cbde9ae777187460fcbab1f6562d1c9dc7fd10074b1605fed47845f857152ad"
 dependencies = [
  "crossbeam-channel",
  "env_filter",
@@ -2954,9 +2961,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-macros"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0c99d951535ff1554c865dc365a898223e0217af97f6b0449cc44a5aff9aaef"
+checksum = "0ce2ae5d1cade993724f7a48b0e2c81dc9eae1a2942f172513948ce19a7d2e81"
 dependencies = [
  "imagesize",
  "proc-macro2",
@@ -2968,9 +2975,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-apple"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6499f0437b58202835b7406a95abc5bb6297de35f6e854b41745ed1a4b3938a"
+checksum = "331bb562035030816e8c9eaafc2dd563467cd4aab38ed9a6f101145926a408d9"
 dependencies = [
  "block2",
  "cc",
@@ -2986,6 +2993,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation",
  "objc2-image-io",
+ "objc2-quartz-core",
  "objc2-ui-kit",
  "rustc-hash",
  "serde_json",
@@ -2994,9 +3002,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-linux"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bb86716ab993e9cfe562cfe9b3fcf135b80d16f7a0d7db8304ed9dda071d9b6"
+checksum = "f5eee2b4d013b1859e8ba19232bda05c1e4c22b3f7b91b622d1830ffd5a3aa8a"
 dependencies = [
  "crossbeam-channel",
  "gtk4",
@@ -3014,9 +3022,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-macos"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c227159a9ceec5acacb2e15b47e7dd87a8aa16650d73587be4f987dbaa2c8203"
+checksum = "f2e187e48d44cab9f73ca41b2f68c8f531d268358be4c1ccd54adc73a6d12fe0"
 dependencies = [
  "block2",
  "crossbeam-channel",
@@ -3044,9 +3052,9 @@ dependencies = [
 
 [[package]]
 name = "nsh-platform-windows"
-version = "0.9.0"
+version = "0.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc4854f4c7d23fa6d0633adafcb60abbeeb3c626470ae142f008a3dc2018c999"
+checksum = "284c5b95833ae3dc81a8bd19579da5c2649fe59919dad9bd1fdc3e84cf9efe8f"
 dependencies = [
  "crossbeam-channel",
  "image",
@@ -4254,7 +4262,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b8050abb251097357e24aff63ba2c52a6309ecb7d23a5474023df960a02694d8"
 dependencies = [
  "annotate-snippets",
- "base64",
+ "base64 0.23.1",
  "encoding_rs_io",
  "granit-parser",
  "nohash-hasher",
@@ -5067,7 +5075,7 @@ version = "3.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d14ef2a0a9a4a8ae4425f87bf7e33a29dcbb7ccfa382d5becaae62dca7e588a4"
 dependencies = [
- "base64",
+ "base64 0.23.1",
  "flate2",
  "log",
  "percent-encoding",
@@ -5084,7 +5092,7 @@ version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab9375d563e483ef4fa1268fbd7c0fefc0e39598920872e1e7eff4f05210b57"
 dependencies = [
- "base64",
+ "base64 0.23.1",
  "http",
  "httparse",
  "log",
@@ -5108,7 +5116,7 @@ version = "0.48.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "977d0a4abdef933f424a99fe09f95576e089b90aebc6f016a3bc813762493e91"
 dependencies = [
- "base64",
+ "base64 0.23.1",
  "data-url",
  "fontdb",
  "harfrust",

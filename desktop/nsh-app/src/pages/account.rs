@@ -258,6 +258,9 @@ impl Acct {
                 // (anser_core::preload) is the one the avatar draws
                 #[cfg(target_family = "wasm")]
                 Ok(r) if r.status == 200 && r.body.starts_with(b"\x89PNG") => {
+                    use base64::Engine as _;
+                    let data = base64::engine::general_purpose::STANDARD.encode(&r.body);
+                    self.av_pic.set(Some(format!("data:image/png;base64,{data}")));
                     anser_core::preload::set_avatar(Some(r.body));
                     self.av_busy.set(false);
                 }

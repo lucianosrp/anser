@@ -247,7 +247,7 @@ Every page and Settings tab of the GPUI app is here.
 ## Not yet
 
 Glass's transparent window. The web build
-(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.9.0).
+(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.10.1).
 
 ## How it is built
 
@@ -326,3 +326,20 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 
 Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
 and mapping an unknown bank's columns.
+
+### NSH 0.10.1
+
+Keep the CLI, web runtime and crates on the same release. Check with
+`nsh --version`, `cargo test --locked` and
+`cargo check --locked --lib --target wasm32-unknown-unknown`. The binary
+entry point is desktop-only. Use `nsh package --target web` to build the
+browser host. The ledger and export load concurrently, and the page store
+shares both parsed values with the preload cache. Account refresh loads
+the picture independently.
+
+The [0.10 release notes](https://github.com/longbridge/nsh/releases/tag/v0.10.0)
+cover linked signals, async computed values and loading boundaries. These
+are worth evaluating for dependent filters and slow page loads. The
+[0.10.1 patch](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
+keeps the 0.10 API. The Transactions table uses numeric row IDs to avoid
+allocating an index string per cell.

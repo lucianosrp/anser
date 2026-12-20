@@ -36,8 +36,8 @@ pub fn demo() -> bool {
 
 /// Everything a page reads, loaded together.
 pub struct Store {
-    pub bundle: Bundle,
-    pub ledger: Ledger,
+    pub bundle: Arc<Bundle>,
+    pub ledger: Arc<Ledger>,
     pub series: Vec<recurring::Series>,
     pub budgets: BTreeMap<String, f64>,
     /// spending per month and category (`anser_core::budget`), for Budgets
@@ -86,7 +86,8 @@ pub fn load() -> Result<Store, Missing> {
         anser_core::cache::dir()
     };
     // never synced: nothing to explain
-    if !dir.join("anser.db").exists() {
+    anser_core::replica::recover_sync(&dir).map_err(|e| Missing::NoCopy(format!("{e:#}")))?;
+    if !anser_core::replica::stored_path(&dir.join("anser.db")).exists() {
         return Err(Missing::NoCopy(String::new()));
     }
     read(dir).map_err(|e| Missing::NoCopy(format!("{e:#}")))
@@ -100,28 +101,23 @@ pub fn load() -> Result<Store, Missing> {
 #[cfg(target_family = "wasm")]
 pub async fn load_web() -> Result<Store, Missing> {
     let (lp, bp) = if demo() { ("/api/demo/ledger.json", "/api/demo/export.json") } else { ("/api/ledger.json", "/api/export.json") };
-    let ledger = crate::web::fetch_bytes(lp).await;
-    let bundle = crate::web::fetch_bytes(bp).await;
+    let (ledger, bundle) = anser_core::preload::join(crate::web::fetch_bytes(lp), crate::web::fetch_bytes(bp)).await;
     let (l, b) = match (ledger, bundle) {
         (Ok(l), Ok(b)) => (l, b),
-        (Err(crate::web::Fetch::SignIn), _) | (_, Err(crate::web::Fetch::SignIn)) => return Err(Missing::NoCopy(String::new())),
+        (Err(crate::web::Fetch::SignIn), _) | (_, Err(crate::web::Fetch::SignIn)) => {
+            anser_core::signin::note_status(401);
+            return Err(Missing::NoCopy(String::new()));
+        }
         (l, b) => return Err(Missing::NoCopy(l.err().or(b.err()).map(|e| e.to_string()).unwrap_or_default())),
     };
     anser_core::preload::set(&l, &b).map_err(|e| Missing::NoCopy(format!("{e:#}")))?;
-    // the avatar, best effort (404: initials; the demo has none)
-    if !demo() {
-        if let Ok(png) = crate::web::fetch_bytes("/api/profile/avatar").await {
-            if png.starts_with(b"\x89PNG") {
-                anser_core::preload::set_avatar(Some(png));
-            }
-        }
-    }
+    // Account refresh fetches the picture independently.
     read(anser_core::cache::dir()).map_err(|e| Missing::NoCopy(format!("{e:#}")))
 }
 
 fn read(dir: PathBuf) -> Result<Store> {
-    let ledger = Ledger::load(&dir.join("anser.db")).context("reading the ledger")?;
-    let bundle = Bundle::load(&dir.join("export.json")).context("reading the export bundle")?;
+    let ledger = Ledger::load_shared(&dir.join("anser.db")).context("reading the ledger")?;
+    let bundle = Bundle::load_shared(&dir.join("export.json")).context("reading the export bundle")?;
     // settings the server keeps (budgets, the calendar) ride in the bundle
     anser_core::user_settings::set_from_bundle(&bundle);
     let series = recurring::detect(&ledger);

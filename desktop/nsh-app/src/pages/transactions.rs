@@ -305,8 +305,10 @@ fn table(s: &Rc<Store>, txn: Txn, res: Memo<Results>) -> View {
             // the cells are drawn from the ledger (`render_cell`); the data
             // only says which rows
             .data(move || res.with(|r| {
-                let ix: Vec<String> = r.rows.iter().map(|i| i.to_string()).collect();
-                KEYS.iter().fold(DataTableRows::new(r.rows.len()), |d, k| d.texts(k, &ix))
+                // Numeric cells keep row IDs without allocating a string
+                // for every row in every column. Visible cells get text.
+                KEYS.iter().fold(DataTableRows::new(r.rows.len()), |d, k|
+                    d.numbers(k, r.rows.iter().map(|&i| i as f64)))
             }))
             .sort(move || txn.sort.get())
             .row_height(px(if crate::shell::compact() { 44.0 } else { 30.0 }))
