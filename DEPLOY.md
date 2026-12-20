@@ -107,7 +107,7 @@ git push origin v0.1.0
 `.github/workflows/release.yml` attaches:
 
 - `anser-server-x86_64-linux.tar.xz` and `anser-server-aarch64-linux.tar.xz` — the server. aarch64 is cross-compiled on Ubuntu 22.04 (glibc 2.35), so it runs on Raspberry Pi OS bookworm (glibc 2.36).
-- `anser-x86_64-linux.tar.xz` — the GPUI app (Ubuntu 24.04).
+- `anser-x86_64-linux.tar.xz` — the NSH app (Ubuntu 24.04, GTK 4.14+).
 - `anser-web.tar.xz` — the wasm bundle (`desktop/scripts/build-web.sh`).
 - `SHA256SUMS`
 
@@ -244,11 +244,11 @@ server doesn't need the wasm toolchain):
 - `desktop/scripts/build-web.sh --install https://your-server.<tailnet>.ts.net` from a
   checkout.
 
-Both need `rustup target add wasm32-unknown-unknown` and
-`cargo install wasm-bindgen-cli --version <Cargo.lock's wasm-bindgen>`
+Both need NSH 0.10.1 (`nsh component add web`), `rustup target add wasm32-unknown-unknown` and
+`cargo install wasm-bindgen-cli --version 0.2.129 --locked`
 once. Until a bundle is installed, `/` answers a short page saying how to
 install it. The API (`/api/export.json`, `/api/ledger.json`, ...) answers
-either way. The service worker offers a new build with *Update available*.
+either way. The first NSH deployment retires the legacy service worker and its shell caches. Reload an old tab to pick up the new client.
 
 ## After rotating an API token
 

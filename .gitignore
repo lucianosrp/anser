@@ -20,8 +20,6 @@ data/
 # archives written before the rename (desktop/core/src/legacy.rs)
 *.finance
 *.png
-# the web app's icons (drawn from web/icon.svg, no data)
-!desktop/web/icons/*.png
 # README screenshots (the demo household only)
 !desktop/docs/screenshots/*.png
 balance_sheet.csv

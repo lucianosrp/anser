@@ -1,51 +1,237 @@
-# anser-nsh: Anser on NSH
+# Anser on NSH
 
-The desktop app's pages, ported from the GPUI app (`desktop/app`) to
-[NSH](https://nsh.dev) (Longbridge's native UI framework: GTK 4 on Linux,
-AppKit on macOS, Win32 on Windows, real HTML on the web) one page at a time.
-The GPUI app keeps shipping until this one has every page; then the `anser`
-binary switches over.
-
-It reads the same data as the GPUI app: the local replica that app syncs
-(`anser_core::cache`), with the same `anser-core` logic, and the same
-`theme.toml`, `budgets.toml` and `calendar.toml`.
+The native and web clients share Rust pages and `anser-core`. The desktop
+app reads the local replica and syncs on startup when it is over an hour
+old. Ctrl+R or the status pill requests a fresh copy. The web client
+fetches the ledger and export from the server serving the page.
 
 ```sh
 cd desktop/nsh-app
-cargo build --release                 # its own workspace: NSH stays out of desktop/'s lockfile
-../target/release/anser-nsh           # your local copy (sync it in the GPUI app)
-../target/release/anser-nsh --demo    # the demo household, made-up data
-cargo test --release
+cargo run --release --locked -- --demo
+cargo test --locked
 ```
 
-Build under the shared lock like every build here:
-`CARGO_TARGET_DIR=$PWD/../target flock -o -w 3600 ../target/.build.lock cargo build --release`.
+## Pages and controls
 
-## What's ported
-
-- **The shell:** the sidebar (every page in the GPUI app's groups and order,
+- **The shell:** the sidebar (every page in navigation order,
   hidden when the server has nothing for it, key hints), the header (title,
   the local copy's age or the demo pill, privacy, dark / light), the keys
   (Ctrl+1…9, Ctrl+Y, Ctrl+U, Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark /
-  light, both saved to theme.toml), and the theme: every built-in palette in
-  both modes and a hex accent.
+  light, Ctrl +/-/0 zoom, all saved to theme.toml), and the theme: every
+  built-in palette in both modes, a hex accent, the desktop theme
+  ("matugen" / "matugen-accent": Omarchy's colors.toml, else matugen's
+  JSON), the zoom, and the terminal palette's look (the bundled JetBrains
+  Mono, square corners, the `> page` prompt, ruled headings, bracketed
+  chips).
+- **The search palette (Ctrl+K):** one box over the window: arrows, Enter,
+  Esc, a click outside closes. It finds pages, actions (sync, dark / light,
+  hide amounts), themes (apply a palette or mode), trips (opens Travel on
+  that trip) and transactions (the same searcher as the table; opens
+  Transactions on the row's description with its detail sheet). No live
+  theme preview, no Ctrl+Enter plot yet.
 - **Overview, complete:** the hero (net worth, its changes, the allocation, the
   3-year chart with its hover), the Cash / Investments / Crypto / Owed / Home
   tiles with sparklines and ⓘ explainers, Runway / Savings rate / Cash drag /
   Budgets / Next 30 days, the year in review card, the projection (its three
   growth choices, milestones and chart) and the latest activity with the
   bundled logos.
+- **Transactions:** the search box (the whole query language, the same
+  `anser_core::search`), the filter bar (chips that remove or flip, "Clear
+  all", pickers for account, category, merchant, currency and trip with row
+  counts, menus for date, amount and direction), the summary strip, the
+  table (NSH's `DataTable`: logos, category icons, sorting by date, amount
+  and native amount), the row menu (only / hide its merchant or category)
+  and the detail sheet (the row, the same merchant over time, "Show all in
+  table"). Not yet: changing a row's category, the deep dives, the custom date and amount prompts, the plot, the phone list.
+- **Spending:** the month (← → or [ ] and the arrows), its four numbers,
+  the 12-month chart with the month highlighted, where the money went (NSH's
+  `Sankey`), fixed against variable with the active and ended commitments,
+  where it went by category, the biggest outflows, and the month-by-month
+  and averages tables. The filter bar (accounts and categories, kept or
+  excluded) works every figure out from the ledger. The Home tab: the lease
+  and deposit, or the mortgage, equity, balance, interest and principal and
+  "pay a little more"; the cost of living, its breakdown, twelve stacked
+  months and the bills. A category opens the table on it; a row its detail
+  sheet. Not yet: the deep dives, "Categorize Other", the Settings button.
+- **Budgets:** the month's four numbers and the bar of all budgets, each
+  category's pace (spent, projected, the tick at today), the categories
+  without a budget, a category's last 12 months against its budget (NSH's
+  bars with the budget drawn across), and editing: every category spent on
+  in the last year, "Suggest from history", Enter or Save keeps them (the
+  server's settings, else budgets.toml; the demo only the file).
+- **Subscriptions:** the four tiles, twelve months of recurring charges (the
+  running month faded), "Worth a look" (price rises, charges easy to
+  forget), the yearly cost by category, the active list sorted by yearly
+  cost, next due or name, and the ended list. The account menu and the
+  status switch narrow the lists; a row opens its latest charge's detail
+  sheet.
+- **Cash flow:** this month or next as a calendar (paid, expected, on the
+  card, the days under the threshold), the four tiles, the projected cash
+  day by day (steps, the threshold across when it comes near), the next 30
+  days and your own entries: add, remove, set the threshold. Kept with the
+  server's settings, else calendar.toml; the demo writes only a file
+  `ANSER_DESKTOP_CALENDAR` names (budgets likewise), never your own.
+- **Banks:** the tiles, a banner when an export is stale, each bank's
+  accounts and pockets, the currency mix, cash over time, net cashflow per
+  month (in up, out down), and what you're owed (deposits, the partner,
+  reimbursements; the same card Overview's tile opens).
+- **Investments, with Broker folded in**. An account picker (All, Broker, FlexInvest,
+  Crypto, Revolut) over six tabs, every tab reading the picked account; the
+  Broker key opens it on the broker. Overview: everything against the
+  benchmarks, the accounts, the next milestones; one account its value and
+  result (the broker adds net deposits, both return figures, the latest
+  trades). Holdings: one sortable table and the movers; a row opens the
+  holding: its price with your buys, the regular-buying analysis
+  (`dca_view.rs`, the same view for a broker holding's plan and BTC's), its
+  costs and swings. Contributions: money in per month against the plan with
+  the streaks, where the value came from (money in, markets, currencies,
+  fees; month-ends, or the broker daily) and each holding's share of the
+  gain. Income & costs: rewards, interest, dividends per holding, what
+  investing costs, and the broker's commissions (re-priced on IBKR Fixed and
+  Tiered where its schedules cover the venue). Buying habits: Just Keep
+  Buying's ideas on your own buys, with every plan on one table. Allocation:
+  one target system, the asset mix first and optional weights inside the
+  broker with the next contribution's split, then the look-through and how
+  the holdings move together. All its settings live in invest.toml (the
+  legacy targets.toml is read while it has no weights); the demo keeps
+  them for the session and never reads yours.
+- **Crypto:** holdings, the gain (one tile, or recurring buys and all coins
+  apart when coins came in from elsewhere), BTC's average cost, the prices
+  and their age, value against money in, the wallets and the last 30 days'
+  moves. The BTC plan moved to Investments › Holdings › BTC; a card links
+  there.
+- **Travel:** a world map drawn on a canvas (Miller projection, countries
+  tinted by days spent, bowed arcs from home, stops sized by spend, hover
+  any stop for its visits), the totals, cost per trip, and the trips as
+  cards. Open one for its route, the transport it used and every row; a row
+  opens the transaction sheet, and a button shows the trip in Transactions.
+  A year control narrows all of it.
+- **Year in review:** one calendar year as a story: earned, spent, kept
+  (against the year before), net worth from January to December, money in
+  and out per month in one chart, where it went and the favourite places
+  (each opens its rows in Transactions), the biggest one-off purchases
+  (merchants paid three times or more are left out, so it isn't the rent
+  six times), travel, investing, bitcoin and a few fun facts. The Travel
+  card opens that year's trips.
+- **Categories:** the three tabs. Categories: add, rename in place, reorder,
+  kind and fixed menus, the flags (reimbursable, hidden, paid from anywhere,
+  an obligation, how recurring), an icon grid under the row, merge into and
+  delete into another category (a searchable list under the button). Rules:
+  every rule in effective order with its origin and an on / off switch, edited
+  in place, deleted, a filter, and Test (which rule wins a description and
+  why); the starter set when there are few. Categorize Other: the
+  uncategorized rows clustered by merchant with the proposed rule (accept,
+  pick another category, or edit the rule in the card with a preview of the
+  rows it would move). Writes go to the server and its reply shows at once;
+  the copy syncs behind it. The demo household answers every write with its
+  "sign in" refusal and has no suggestions.
+- **Source tracking:** a bar per data source from its first row to its
+  last, with its gaps, over 12 months or all time; a bank behind the broker
+  or an exchange is called out (its transfers count twice until the
+  statement is uploaded). A press opens a source's span, gaps and lag under
+  its row.
+- **Setup wizard** (`src/onboarding/`): the first-run wizard over the
+  whole window (no sidebar, tab bar or banners). One centred card per step
+  with the shared rules of `anser_core::onboarding`: welcome ("Get
+  started" / "Just try it") → where (this machine's server, or another; on
+  Android only the address) → sign in (pairing code, or a new account) →
+  name → currency and home → picture (Settings, Account's editor) → your
+  money (logo chips) → one card per API key (Settings, Data sources' form)
+  → bank exports → protect this computer's copy (keyring or passphrase; on
+  Android always a passphrase) → first sync → done. It opens by itself on an
+  empty server and, with no local copy, when the sync fails; on the sign-in
+  step when the server answers 401; from Settings, Account ("Run setup
+  again", with an X); after "Add an account" (its X cancels the account);
+  and `ANSER_DESKTOP_ONBOARDING=<step>` opens it at a step. Enter is the
+  primary button, Esc is Back; progress resumes from `onboarding_step`.
+  On the phone layout the card scrolls under a progress bar and the buttons
+  stack full width in a bar at the bottom. Changes: "Just try it" relaunches
+  on `--demo` (the demo here is a flag; the demo menu also has "Set up for
+  real"), the dotted watermark is still, and a refused key just stays on
+  its card with the server's words.
+- **Doctor:** the server (reachable, version, pairing), the tailnet, the
+  replica, the sources, phone access with its QR code, the web app, the
+  theme, the logos and the config files, each filling in as it lands, with
+  the same one-press fixes (sync, server setup, a local server, pairing,
+  installing the web app) and system commands to copy.
+- **Upload:** drop bank, card or crypto exports anywhere in the window (any
+  page: the page opens and takes them, and the window says "Drop to upload"
+  while you drag) or "Choose files…". Each file is read here first (one per
+  core): its source, kind, rows, dates and how many rows the server doesn't
+  have, then it uploads as soon as it has parsed (one request at a time,
+  skipping what the server already holds) and a drop that saved anything
+  syncs. A failed file has "Try again", any finished row a remove button;
+  "Paste a message" (HSBC FlexInvest, only with an HSBC source) and the list
+  of what the server ingested last. *Map columns…* on an unknown CSV or
+  spreadsheet opens a sheet (columns, date pattern, numbers, sign, live
+  preview) that saves a format file, sends it to the server and reads the
+  file again; "Which banks are supported?" opens Settings > Supported
+  sources. The Downloads banner (bottom right, any page) offers *Import
+  all*, *Review* (files parsed and held on Upload: *Upload N files* or
+  *Skip*) and *Dismiss*. The demo reads files but refuses to send them.
+- **Settings:** General (mode, palette with a preview per palette, accent:
+  the theme's, the desktop's or a hex, zoom, the desktop theme it follows,
+  logos; applied live and saved to theme.toml) and the keys; Sync & storage
+  (left: the server URL, saved and tested, and the local copy, with Sync now;
+  right: encrypting this computer's copy with the OS keyring or a passphrase,
+  Start over, and the backups: the backup key, Fetch latest, Export under a
+  passphrase, Import with Verify and a dry run; the key and Fetch are for
+  admins, and none of it runs in the demo);
+  Data sources (each API key's state, an Add/Edit form with the steps,
+  Test, Save and Remove, and each bank or card account's country; and
+  the Downloads card: opt-in, folder, days, scan now); Supported sources (each source's steps, a
+  tick for what you have, Set up opening its Data sources form; the same
+  catalog fetch as Data sources); Home (rent, mortgage or none: lease,
+  loan, overpayments, rate changes, one-off costs, suggestions from the
+  ledger; Save writes the `home` setting and a landlord/lender rule);
+  Assistants (the MCP switch, the key list
+  with Revoke, Create key, the one-time key panel with a setup per client,
+  Copy buttons and Test, and local mode for `anser mcp`; the secret is
+  dropped on Done or when the tab or Settings is left; `ANSER_DESKTOP_MCP=stub`
+  fills it with made-up keys for looking at it in `--demo`); Account (the
+  picture: a file, a Gravatar or initials on a colour; name, base currency
+  and home; this device's pairing with a one-time code, "Pair another
+  device", Sign out with the code to jump back in, your other devices with
+  Sign out each, Delete my account; confirmations are panels in the card,
+  not dialogs; the demo has nobody to sign out; this tab is the only place
+  that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
+  Invite someone, Lock reads, Import keys from .env, the users and their
+  devices with Remove and Sign out, Delete all the server and/or this
+  computer, behind a typed phrase).
 
-Every other page says it isn't here yet.
+
+
+## Shell
+
+- **Collapsed sidebar** (`src/shell.rs`): Ctrl+B or the chevron at the foot
+  of the sidebar; a 56 px rail of icons with tooltips, saved as
+  `sidebar_collapsed` in theme.toml.
+- **Compact (phone) layout**: under 600 px (times the zoom) the sidebar gives
+  way to a bottom tab bar (Overview, Spending, Activity, Invest, More; More is
+  a sheet with every page), the gutter shrinks, the header loses its
+  subtitle and gets the avatar. Checked in `--demo` at 500 x 800
+  (`ANSER_DESKTOP_WINDOW=500x800` sets the first size): Overview, Spending,
+  Budgets, Travel, Transactions and Crypto fit; Investments (its tab strip and
+  the wide tables), Banks (the account card and the stale-export notice) and
+  Travel's header still run past the edge and need compact work; the other
+  pages were not looked at. The phone's safe areas (notch, home indicator)
+  are not handled.
+- **Accounts menu** (`src/accounts_menu.rs`): the brand in the sidebar (the
+  avatar in the phone header) lists the accounts on this computer (a press
+  switches and starts the app again), adds one (a server, then the start
+  opens Settings, Account, where the pairing code goes; with no copy yet
+  that tab is shown in place of the empty page), tries the demo, and opens
+  Account for the sign-out. In `--demo` it says what the demo is and offers
+  "Leave the demo". Switching, adding and leaving are not exercised in the
+  demo checks (they would touch real accounts); the list is unit-tested.
+- **Saved filters** (`src/saved.rs`, the filter bar's "Saved" popover on
+  Transactions and Spending): save the bar's query under a name, apply or
+  delete one.
 
 ## Not yet
 
-Sync (this app reads the copy the GPUI app keeps current), the search
-palette, the unlock screen for a passphrase-encrypted copy (set
-`ANSER_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
-collapsed sidebar, the accounts menu, matugen / Omarchy accents and glass's
-transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
-of the crates' version (0.10.1).
+Glass's transparent window. The web build
+(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.10.1).
 
 ## How it is built
 
@@ -53,13 +239,23 @@ of the crates' version (0.10.1).
   privacy, dark, the projection's growth).
 - `src/store.rs`: loading the copy off the UI thread, the budgets and the
   calendar.
-- `src/theme.rs`: the GPUI app's palettes as NSH theme tokens, both modes in
+- `src/theme.rs`: Anser's palettes as NSH theme tokens, both modes in
   each token, so dark / light is `set_color_scheme` with no rebuild.
-- `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
+- `src/zoom.rs`: the zoom. Its `px` shadows NSH's in every file, so every
+  length follows it; rem lengths follow the theme's `font-size` token.
+- `src/ui.rs`: shared components (cards, labels, chips, tiles,
   sparklines, the pace bar).
-- `src/fmt.rs`, `src/logo.rs`: the GPUI app's formatting and logo matching,
-  copied (they leave with the GPUI app).
-- `src/pages/`: one file per page, as in `desktop/app/src/pages`.
+- `src/charts.rs`: the charts the pages share: stacked bars (negative parts
+  go down), and lines over time (fills, sized dots, a log axis drawn as ln v
+  since NSH has no log scale).
+- `src/map.rs`: Travel's world map, one canvas: projection, land, tints,
+  arcs, stops, labels that dodge each other, and the hover tip.
+- `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by
+  Transactions and Spending.
+- `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: shared formatting, logo matching and category icons.
+- `src/pages/`: one file per page;
+  Investments is a folder (`invest/`: the model computed once per load, a
+  file per tab, the shared table and steppers).
 
 NSH notes worth knowing:
 
@@ -67,14 +263,58 @@ NSH notes worth knowing:
   must be inside a `dynamic` (the shell is), or they keep NSH's defaults.
 - Since 0.7 the root returns an `app_window()`; without it no window shows.
 - `font_weight` isn't reactive; colors and sizes take closures.
+- A `DataTable` cell drawn by `render_cell` is drawn again only when its
+  value (row, column, text, selected) changes. Transactions makes every
+  column's text the row's ledger index, so a new search redraws the cells.
+- Menu items have no look of their own: the app draws the row inside
+  `menu_item()`. The sort chevrons take `selected:` classes.
+- Bars stack by `stack` name; a selected bar is a second series in the same
+  stack (zero elsewhere), so it can take its own color. A band scale with
+  `padding_outer` half of `padding_inner` lines the bands up with equal
+  label cells under the plot.
+- A `Sankey`'s labels sit outside its outer columns: give the plot room.
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).
 
+## In a browser
+
+Run `desktop/scripts/build-web.sh` from the repository root. This packages
+NSH and sets the asset base for both `/` and `/app/`. Use the
+[deployment guide](../../DEPLOY.md#the-web-app) to install the result.
+Open `/app/?demo=1` for the demo or sign in to see your own data.
+
+How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
+
+* `Cargo.toml`: `anser-core` without `native`, and rusqlite, anser-engine, keyring only off wasm.
+* `src/web.rs`: `fetch()` hooks for `anser_core::client`, the resume key in localStorage, `?demo=1`.
+  `store::load_web` fetches `/api/ledger.json` + `/api/export.json` into `anser_core::preload`.
+* `upload_web.rs`: the browser's file dialog, the server's dry run (`POST /api/preview`), then
+  `POST /upload`; a saved upload reloads the page. *Paste a message* as on the desktop. No column
+  mapper (that writes a format file on the desktop).
+* the look: `theme.toml`'s text kept in localStorage (`anser-theme`), one per browser.
+* `ui::WEB`: wording that says "this machine" or "the local copy" on the desktop; Settings hides
+  Sync & storage and Assistants (the origin is the server, nothing is kept on disk).
+* `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Doctor, Backups,
+  Assistants, This computer's copy (vault), Downloads, the unlock screen, the accounts menu.
+* `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
+  `/api/logout` then a reload. `ui::blocking` runs inline on wasm.
+
+Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
+and mapping an unknown bank's columns.
+
 ### NSH 0.10.1
 
-Keep the CLI and crates on the same release. Check with `nsh --version`
-and `cargo test --locked`. The [0.10 release notes](https://github.com/longbridge/nsh/releases/tag/v0.10.0)
+Keep the CLI, web runtime and crates on the same release. Check with
+`nsh --version`, `cargo test --locked` and
+`cargo check --locked --lib --target wasm32-unknown-unknown`. The binary
+entry point is desktop-only. Use `nsh package --target web` to build the
+browser host. The ledger and export load concurrently, and the page store
+shares both parsed values with the preload cache. Account refresh loads
+the picture independently.
+
+The [0.10 release notes](https://github.com/longbridge/nsh/releases/tag/v0.10.0)
 cover linked signals, async computed values and loading boundaries. These
 are worth evaluating for dependent filters and slow page loads. The
 [0.10.1 patch](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
-keeps the 0.10 API.
+keeps the 0.10 API. The Transactions table uses numeric row IDs to avoid
+allocating an index string per cell.

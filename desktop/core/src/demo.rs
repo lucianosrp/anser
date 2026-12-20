@@ -48,12 +48,23 @@ pub fn set_active(on: bool) {
     WEB.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// A desktop app opened on the demo without switching profiles (the NSH
+/// app's `--demo`): every request is answered here, as for the demo profile.
+#[cfg(feature = "native")]
+static FORCED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Treat this process as the demo whatever the active profile ([`FORCED`]).
+#[cfg(feature = "native")]
+pub fn force(on: bool) {
+    FORCED.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Is the demo what's on screen? Desktop: the active profile is the demo's
-/// (read only when the profiles exist: this never makes them).
+/// (read only when the profiles exist: this never makes them), or [`force`]d.
 pub fn active() -> bool {
     #[cfg(feature = "native")]
     {
-        crate::profiles::file().exists() && is_url(&crate::profiles::active().url)
+        FORCED.load(std::sync::atomic::Ordering::Relaxed) || (crate::profiles::file().exists() && is_url(&crate::profiles::active().url))
     }
     #[cfg(not(feature = "native"))]
     {

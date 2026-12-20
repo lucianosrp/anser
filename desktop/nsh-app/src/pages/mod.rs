@@ -3,8 +3,41 @@
 //! page the server has nothing for. Pages are ported one at a time; the rest
 //! say so ([`Page::ported`]).
 
+pub mod account;
+pub mod admin;
+#[cfg_attr(target_family = "wasm", path = "assistants_web.rs")]
+pub mod assistants;
+#[cfg_attr(target_family = "wasm", path = "backups_web.rs")]
+pub mod backups;
+pub mod banks;
+pub mod budgets;
+pub mod categories;
+pub mod cashflow;
+pub mod coverage;
+pub mod crypto;
+pub mod dca_view;
+#[cfg_attr(target_family = "wasm", path = "doctor_web.rs")]
+pub mod doctor;
+#[cfg_attr(target_family = "wasm", path = "downloads_web.rs")]
+pub mod downloads;
+pub mod home_setup;
+pub mod invest;
 pub mod overview;
+pub mod owed;
 pub mod projection;
+pub mod review;
+pub mod settings;
+pub mod sources;
+pub mod spending;
+pub mod spending_home;
+pub mod subscriptions;
+pub mod transactions;
+pub mod travel;
+pub mod supported;
+#[cfg_attr(target_family = "wasm", path = "upload_web.rs")]
+pub mod upload;
+#[cfg_attr(target_family = "wasm", path = "vault_web.rs")]
+pub mod vault;
 
 use anser_core::capabilities::Capabilities;
 
@@ -33,7 +66,8 @@ pub enum Page {
 /// The sidebar's groups, in order.
 pub const GROUPS: [(&str, &[Page]); 3] = [
     ("Money", &[Page::Overview, Page::Spending, Page::Budgets, Page::Travel, Page::Transactions, Page::Review, Page::Subscriptions, Page::CashFlow]),
-    ("Wealth", &[Page::Investments, Page::Banks, Page::Crypto, Page::Broker]),
+    // Broker is the Investments page with the broker picked (its key, 9, opens that)
+    ("Wealth", &[Page::Investments, Page::Banks, Page::Crypto]),
     ("App", &[Page::Upload, Page::Categories, Page::Coverage, Page::Settings, Page::Doctor]),
 ];
 
@@ -65,11 +99,6 @@ impl Page {
             Page::CashFlow => caps.has("cashflow"),
             _ => true,
         }
-    }
-
-    /// Drawn by this app yet (else a pointer back to the GPUI app).
-    pub fn ported(self) -> bool {
-        matches!(self, Page::Overview)
     }
 
     pub fn label(self) -> &'static str {
@@ -107,6 +136,7 @@ impl Page {
             Page::Crypto => "Exchanges and cold storage",
             Page::Broker => "Interactive Brokers positions and trades",
             Page::Upload => "Send new exports to the server",
+            Page::Settings if crate::ui::WEB => "Theme, account and sources",
             Page::Settings => "Theme, server and the local copy",
             Page::Subscriptions => "Every recurring charge, what it costs a year, what to look at",
             Page::CashFlow => "What's expected in and out, day by day",

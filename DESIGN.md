@@ -1,16 +1,10 @@
 # DESIGN.md — one set of pages, native and in the browser
 
-How the app's UI is built and what a page must respect. The pages are Rust
-(GPUI + gpui-kit) in `desktop/app/src/`; the same code runs as the native
-desktop app and, compiled to wasm, as the web app on a phone. There is no
-HTML, CSS or JavaScript UI to maintain (the web build's only JS is
-wasm-bindgen's glue and the service worker).
-
-Read [desktop/docs/gpui-kit-0.7-notes.md](desktop/docs/gpui-kit-0.7-notes.md)
-before writing GPUI code, and [desktop/README.md](desktop/README.md) for what
-each page does.
-
----
+The NSH pages are in `desktop/nsh-app/src/pages/`. Read the
+[client guide](desktop/nsh-app/README.md) for platform differences.
+Use signals for view state, memoized derivations for expensive work and
+`dynamic` for the smallest region that needs rebuilding. Keep native I/O
+off the UI thread. Browser requests use the same-origin client hooks.
 
 ## 1. Principles
 
@@ -27,8 +21,8 @@ each page does.
    computations (ledger scans, budgets, recurring, travel) live in
    `anser-core`, UI-free and tested.
 4. **One design system, tokenized.** Colors come from the theme
-   (`app/src/theme.rs`: a palette with dark and light variants, an accent
-   source over it); sizes from the scales in `app/src/ui.rs` (`sp::*` for
+   (`nsh-app/src/theme.rs`: a palette with dark and light variants, an accent
+   source over it); sizes from the scales in `nsh-app/src/ui.rs` (`sp::*` for
    spacing, `ts::*` for type). Components reference tokens, never literal
    colors or ad-hoc numbers.
 5. **Color carries meaning, nothing else.** Quiet surfaces, one accent.
@@ -42,7 +36,7 @@ each page does.
    explainer (`Tile::explained`, `ui::stat_info`, `ui::with_info`) that says
    what it is and how it is computed.
 8. **Private by default.** No third-party requests from the UI; fonts are
-   bundled (`web/fonts/`), logos and map data ship with the app. Privacy
+   bundled (`nsh-app/assets/fonts/`), logos and map data ship with the app. Privacy
    mode (Ctrl+H) masks every amount, so a screen can be shared.
 
 ---
@@ -79,14 +73,10 @@ each page does.
 
 ## 3. Pages
 
-- **A page is a list of sections.** It returns `ui::Sections` (its blocks,
-  top to bottom); the app draws them as a virtualized list, so a frame lays
-  out only what is on screen. GPUI renders every frame of a scroll, so a
-  page's render runs up to 60 times a second.
-- **Memoize computation.** Sums, sorts and ledger scans go through
-  `memo::get(tag, &inputs, || ...)`: kept while the inputs are the same,
-  cleared on every new load. `ANSER_DESKTOP_RENDER_TIMING=1` (web:
-  `?timing=1`) prints each page's build time.
+- **Group related controls and figures.** Use NSH tables for long lists.
+  Keep row IDs stable across filtering and sorting.
+- **Memoize computation.** Derive totals and sorted rows from the loaded
+  store and active filters. Keep ledger scans out of cell rendering.
 - **State is cheap view state.** Tabs, the month, a search, an open deep
   dive: kept on the page and recorded in the jump list (Ctrl+O / Ctrl+I),
   not in globals.
@@ -127,5 +117,5 @@ each page does.
 - [ ] Money colored by sign and meaning only; figures tabular.
 - [ ] Heavy work memoized; render timing checked on a big page.
 - [ ] A dev aid opens the new state; a screenshot of the demo shows it
-      (`desktop/scripts/shot.sh`, or `anser-shots` for the web build).
+      (`desktop/scripts/shot.sh`, or `/app/?demo=1` for the web build).
 - [ ] No personal data in code, tests, docs or screenshots.

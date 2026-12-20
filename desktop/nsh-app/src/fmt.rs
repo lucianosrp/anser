@@ -44,6 +44,16 @@ pub fn int(v: f64) -> String {
     if v < -0.5 { format!("−{s}") } else { s }
 }
 
+/// 1234.5 -> "1,234.50" (two decimals, grouped).
+pub fn dec2(v: f64) -> String {
+    if private() {
+        return MASK.into();
+    }
+    let cents = (v.abs() * 100.).round() as u64;
+    let s = format!("{}.{:02}", group(cents / 100), cents % 100);
+    if v < 0. && cents > 0 { format!("−{s}") } else { s }
+}
+
 /// The base currency's code: the profile's.
 pub fn base_ccy() -> String {
     anser_core::base::currency()
@@ -80,6 +90,27 @@ pub fn sym() -> String {
 /// named for the first base currency.)
 pub fn money(v: f64) -> String {
     format!("{} {}", sym(), int(v))
+}
+
+/// An amount in any currency: "€ 1,234".
+pub fn amount_in(ccy: &str, v: f64) -> String {
+    format!("{} {}", symbol_of(ccy), int(v))
+}
+
+/// Money coming in, always with its sign: "+HK$ 1,234".
+pub fn inflow(v: f64) -> String {
+    format!("+{}", money(v.abs()))
+}
+
+/// Money going out, always with its sign: "−HK$ 1,234" (an amount that
+/// rounds to nothing carries none).
+pub fn outflow(v: f64) -> String {
+    if v.abs() < 0.5 { money(0.) } else { format!("−{}", money(v.abs())) }
+}
+
+/// "+12k" / "−12k": a compact amount with its sign.
+pub fn compact_signed(v: f64) -> String {
+    if v < 0. { compact(v) } else { format!("+{}", compact(v)) }
 }
 
 /// "+HK$ 1,234" / "−HK$ 1,234"

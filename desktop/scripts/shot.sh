@@ -6,11 +6,11 @@
 # Runs target/release/anser with the given env, waits for its window,
 # captures exactly that window (found by PID via hyprctl, so parallel runs never
 # capture each other), then stops it by PID. Build first:
-#   cargo build -p anser-desktop --release
+#   cargo build --manifest-path nsh-app/Cargo.toml --target-dir target --release
 set -euo pipefail
 out=$1; shift
 here=$(cd "$(dirname "$0")/.." && pwd)
-env "$@" "$here/target/release/anser" >"${out%.png}.log" 2>&1 &
+env "$@" "$here/target/release/anser-nsh" --demo >"${out%.png}.log" 2>&1 &
 pid=$!
 trap 'kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true' EXIT
 geom=""

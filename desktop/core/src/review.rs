@@ -30,6 +30,44 @@ pub struct MonthRow {
     pub invested: f64,
 }
 
+impl MonthRow {
+    /// The share of the month's income kept, %; None without income.
+    pub fn savings_rate(&self) -> Option<f64> {
+        (self.income > 0.).then(|| (self.income - self.spend) / self.income * 100.)
+    }
+}
+
+/// What the investments did over a year, with the money put in taken out:
+/// from the year before's last month-end to the year's last one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct YearReturn {
+    /// value at the start (0 when the investing began in the year)
+    pub start: f64,
+    pub end: f64,
+    /// money put in over the year (less what came out)
+    pub added: f64,
+    /// what the markets (and currencies, less fees) made: end - start - added
+    pub gain: f64,
+    /// `gain` over the money at work on average (the start plus half of
+    /// what was added, a modified Dietz return); None when that is nothing
+    pub pct: Option<f64>,
+    /// the last month-end counted ("YYYY-MM")
+    pub through: String,
+}
+
+/// [`YearReturn`] for `year` from the investments' month-ends
+/// ([`crate::invest::all_split`]: value and money in to date). None
+/// without a month-end in the year.
+pub fn year_return(split: &[crate::invest::MonthSplit], year: i32) -> Option<YearReturn> {
+    let (y, start_key) = (format!("{year:04}"), format!("{:04}-12", year - 1));
+    let end = split.iter().filter(|m| m.month.starts_with(&y)).max_by(|a, b| a.month.cmp(&b.month))?;
+    let (start, start_in) = split.iter().find(|m| m.month == start_key).map_or((0., 0.), |m| (m.value, m.money_in));
+    let added = end.money_in - start_in;
+    let gain = end.value - start - added;
+    let base = start + added / 2.;
+    Some(YearReturn { start, end: end.value, added, gain, pct: (base > 1.).then(|| gain / base * 100.), through: end.month.clone() })
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CategoryRow {
     pub category: String,
@@ -61,7 +99,7 @@ pub struct Streak {
     pub end: String,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Review {
     pub year: i32,
     /// the running year: everything is "to date"
@@ -104,6 +142,22 @@ impl Review {
     }
     pub fn savings_rate(&self) -> Option<f64> {
         (self.income > 0.).then(|| self.saved() / self.income * 100.)
+    }
+    /// The year before's rate over the same months, when comparable.
+    pub fn prev_savings_rate(&self) -> Option<f64> {
+        let (i, s) = (self.prev_income?, self.prev_spending?);
+        (i > 0.).then(|| (i - s) / i * 100.)
+    }
+    /// Each finished month's rate and the year's so far (income and spending
+    /// summed to that month), %; a month without income has no rate of its
+    /// own. The running month is left out: its pay usually hasn't come yet.
+    pub fn savings_rate_trend(&self) -> Vec<(String, Option<f64>, Option<f64>)> {
+        let (mut inc, mut out) = (0., 0.);
+        self.complete_months().map(|m| {
+            inc += m.income;
+            out += m.spend;
+            (m.month.clone(), m.savings_rate(), (inc > 0.).then(|| (inc - out) / inc * 100.))
+        }).collect()
     }
     pub fn invested(&self) -> f64 {
         self.funds_hkd + self.broker_hkd + self.crypto_hkd
@@ -326,6 +380,36 @@ pub fn build(b: &Bundle, ledger: &Ledger, trips: &[Trip], year: i32, today: Naiv
 
 #[cfg(test)]
 mod tests {
+    use crate::invest::MonthSplit;
+
+    fn ms(month: &str, value: f64, money_in: f64) -> MonthSplit {
+        MonthSplit { month: month.into(), value, money_in, ..Default::default() }
+    }
+
+    #[test]
+    fn a_year_return_takes_the_money_put_in_out() {
+        let split = [ms("2025-11", 900., 900.), ms("2025-12", 1000., 950.), ms("2026-06", 1500., 1250.), ms("2026-08", 1700., 1350.)];
+        let r = year_return(&split, 2026).unwrap();
+        assert_eq!((r.start, r.end, r.added, r.gain, r.through.as_str()), (1000., 1700., 400., 300., "2026-08"));
+        // 300 over 1000 + 400 / 2
+        assert!((r.pct.unwrap() - 25.).abs() < 1e-9);
+        // investing begun in the year: from nothing
+        let r = year_return(&split, 2025).unwrap();
+        assert_eq!((r.start, r.added, r.gain), (0., 950., 50.));
+        assert!(year_return(&split, 2024).is_none());
+    }
+
+    #[test]
+    fn the_savings_rate_runs_through_the_year() {
+        let row = |m: &str, i: f64, s: f64| MonthRow { month: m.into(), income: i, spend: s, invested: 0. };
+        let r = Review { months: vec![row("2026-01", 100., 50.), row("2026-02", 0., 30.), row("2026-03", 100., 120.)],
+            income: 200., spending: 200., prev_income: Some(100.), prev_spending: Some(75.), ..Default::default() };
+        let t = r.savings_rate_trend();
+        assert_eq!((t[0].1, t[0].2), (Some(50.), Some(50.)));
+        assert_eq!((t[1].1, t[1].2), (None, Some(20.)));
+        assert_eq!((t[2].1, t[2].2), (Some(-20.), Some(0.)));
+        assert_eq!(r.prev_savings_rate(), Some(25.));
+    }
     use super::*;
     use crate::ledger::Entry;
 

@@ -1,15 +1,13 @@
 # Anser — notes for agents
 
-Personal-finance app, all Rust: one Cargo workspace in `desktop/`
-(`engine` store/ingest/valuation, `server` = `anser-server`, `core` client
-logic, `app` GPUI pages, `web` the same pages as wasm, `shots` optional
-screenshots). Start here:
+Anser uses Rust. The server, core and engine share the `desktop/` workspace.
+The native and browser UI share the separate `desktop/nsh-app/` workspace.
 
 - **README.md**: what the app does, architecture, data sources, commands, tests.
 - **desktop/README.md** (the app, page by page) and
   **desktop/server/README.md** (API, CLI, accounts, archives, tests).
 - **DESIGN.md**: the UI's principles (tokens, sections, both layouts). Follow it for any page work.
-- **desktop/docs/gpui-kit-0.7-notes.md**: read before touching GPUI code.
+- **desktop/nsh-app/README.md** covers NSH pages and platform differences.
 - **DEPLOY.md**: production is your server (its ssh host is in the
   gitignored `scripts/deploy.local`). Ship with `scripts/deploy.sh`, and only
   committed `main`. Never hand-edit code on the server.
@@ -22,11 +20,12 @@ screenshots). Start here:
 
 - Build and test from `desktop/`: `cargo test --workspace`; with
   `ANSER_PARITY_DIR=$PWD/../data/parity` the optional private golden tests run
-  too and must stay green (they pin one install's output byte for byte). The
-  web build: `RUSTC_BOOTSTRAP=wasm_thread cargo check -p anser-web --target wasm32-unknown-unknown`.
-- Build the server with `-p anser-server`; GPUI makes the app crate slow.
-- Screenshots of the app: the demo household only (`anser-shots`, or
-  `desktop/scripts/shot.sh`).
+  too and must stay green (they pin one install's output byte for byte).
+- From `desktop/nsh-app/`, run `cargo test --locked` and
+  `cargo check --lib --locked --target wasm32-unknown-unknown`.
+- Build the server with `-p anser-server`. Package the web app with
+  `desktop/scripts/build-web.sh`. Capture only the demo household.
+- Use a pull request for main, and wait for required checks before merging.
 
 ## Rules
 

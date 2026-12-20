@@ -1,36 +1,68 @@
-//! Anser on NSH (nsh.dev): the desktop app's pages, ported from the GPUI app
-//! (desktop/app) one at a time, on the same data and logic (anser-core).
+//! The NSH desktop and web clients share their pages and anser-core data.
 //!
-//! The shell: the sidebar (every page, grouped as in the GPUI app; the ones
-//! not ported yet say so), the header (title, the local copy's state,
-//! privacy and dark / light), the keyboard (Ctrl+1…9, Ctrl+Y, Ctrl+U,
-//! Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark / light), and the theme
-//! from the GPUI app's theme.toml.
+//! The shell includes the sidebar, the
+//! header (title, the local copy's state as a pill that syncs, privacy and
+//! dark / light), the keyboard (Ctrl+1…9, Ctrl+Y, Ctrl+U, Ctrl+, for pages;
+//! Ctrl+R sync; Ctrl+K the search palette, palette.rs; Ctrl+H privacy;
+//! Ctrl+T dark / light), the theme from theme.toml, the unlock screen for a
+//! passphrase copy (unlock.rs), and the sync of the local copy.
 //!
-//! Not here yet: sync (this app reads the copy the GPUI app keeps current),
-//! the search palette, the unlock screen for a passphrase copy, the compact
-//! (phone) layout and the collapsed sidebar.
+//! The shell's chrome is in `shell` (the sidebar and its icon rail, the compact
+//! phone layout's tab bar) and `accounts_menu` (switching accounts).
 
+// the web build stubs out what only a desktop has (see web.rs)
+#![cfg_attr(target_family = "wasm", allow(dead_code, unused_imports))]
+
+#[cfg_attr(target_family = "wasm", path = "accounts_menu_web.rs")]
+pub mod accounts_menu;
+pub mod category;
+pub mod charts;
+pub mod filterbar;
+#[cfg(not(target_family = "wasm"))]
+pub mod downloads;
+#[cfg(not(target_family = "wasm"))]
+pub mod formats;
 pub mod fmt;
 pub mod icon;
 pub mod logo;
+pub mod map;
+pub mod onboarding;
 pub mod pages;
+pub mod palette;
+pub mod saved;
+pub mod shell;
 pub mod store;
 pub mod theme;
 pub mod ui;
+#[cfg_attr(target_family = "wasm", path = "unlock_web.rs")]
+pub mod unlock;
+#[cfg(target_family = "wasm")]
+pub mod web;
+pub mod zoom;
 
+use crate::zoom::px;
 use std::rc::Rc;
 
 use nsh_base::theme as current_theme;
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 
-use pages::{GROUPS, Page, projection::Growth};
+use pages::{Page, projection::Growth};
 use store::{Missing, Store};
 use ui::{sp, ts};
+#[cfg(target_family = "wasm")]
+use crate::ui::blocking;
 
 #[native_module("anser/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
+}
+
+/// Pulling a fresh copy from the server.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Sync {
+    Idle,
+    Running,
+    Failed(String),
 }
 
 /// The app's state: what a key, a click or a load changes.
@@ -42,11 +74,98 @@ struct Ui {
     private: Signal<bool>,
     dark: Signal<bool>,
     growth: Signal<Growth>,
+    zoom: Signal<f32>,
+    txn: pages::transactions::Txn,
+    spend: pages::spending::Spend,
+    bud: pages::budgets::Bud,
+    subs: pages::subscriptions::Subs,
+    cf: pages::cashflow::Cf,
+    inv: pages::invest::Inv,
+    trav: pages::travel::Trav,
+    rev: pages::review::Rev,
+    lock: unlock::Lock,
+    cov: pages::coverage::Cov,
+    up: pages::upload::Up,
+    cats: pages::categories::Cats,
+    sync: Signal<Sync>,
+    doc: pages::doctor::Doc,
+    set: pages::settings::Set,
+    /// the first-run setup wizard, over the whole window while it is open
+    wiz: onboarding::Wiz,
+    dl: pages::downloads::Dl,
+    /// bumps when the look changes in Settings (every page redraws)
+    look: Signal<u32>,
+    palette: palette::Pal,
+    shell: shell::Shell,
 }
 
 impl Ui {
     fn go(self, p: Page) {
+        if p != Page::Settings && self.page.get_untracked() == Page::Settings {
+            // a new MCP key's secret does not outlive the page
+            self.set.mcp.forget();
+        }
+        self.txn.close();
+        // the old Broker page: Investments with the broker picked
+        let p = match p {
+            Page::Broker => {
+                self.inv.show(Some(anser_core::portfolio::Account::Ibkr));
+                Page::Investments
+            }
+            Page::Investments if self.page.get_untracked() != Page::Investments => {
+                self.inv.holding.set(None);
+                p
+            }
+            p => p,
+        };
         self.page.set(p);
+    }
+
+    /// Pull a fresh copy from the server, then show it (Ctrl+R, the status
+    /// pill, Doctor). Never in the demo, nor while the copy is locked.
+    fn sync_now(self) {
+        if store::demo() || self.sync.get_untracked() == Sync::Running || anser_core::replica::locked() {
+            return;
+        }
+        anser_core::signin::user_action();
+        self.sync.set(Sync::Running);
+        ui::task(async move {
+            let r = blocking(|| anser_core::sync::pull().map_err(|e| format!("{e:#}"))).await;
+            match r {
+                Ok(Ok(_)) => {
+                    self.sync.set(Sync::Idle);
+                    load(self);
+                }
+                Ok(Err(e)) => self.sync_failed(e),
+                Err(e) => self.sync_failed(format!("{e:?}")),
+            }
+            self.doc.synced();
+        });
+    }
+
+    /// A pull failed. With no copy to show, the wizard: on its sign-in step when
+    /// the server turned this device away, else from the welcome.
+    fn sync_failed(self, e: String) {
+        self.sync.set(Sync::Failed(e));
+        if matches!(self.store.get_untracked(), Some(Err(Missing::NoCopy(w))) if w.is_empty()) && !store::demo() {
+            if anser_core::signin::needed() {
+                self.wiz.open_sign_in();
+            } else {
+                self.wiz.open_once();
+            }
+        }
+    }
+
+    /// What the Upload page asks of the app.
+    fn upload_hooks(self) -> pages::upload::Hooks {
+        pages::upload::Hooks {
+            saved: std::rc::Rc::new(move || self.sync_now()),
+            // Which banks are supported?: Settings, on that tab
+            supported: std::rc::Rc::new(move || {
+                self.set.tab.set(pages::settings::Tab::Supported);
+                self.go(Page::Settings);
+            }),
+        }
     }
 
     fn toggle_private(self) {
@@ -54,6 +173,38 @@ impl Ui {
         fmt::set_private(on);
         self.private.set(on);
         theme::save_key("privacy", on.into());
+    }
+
+    /// Ctrl +/-: a step; Ctrl 0: back to 100%. Saved to theme.toml.
+    fn set_zoom(self, z: f32) {
+        let z = zoom::set(z);
+        theme::save_key("zoom", toml::Value::Float(z as f64));
+        apply_tokens(&theme::Config::load());
+        self.zoom.set(z);
+    }
+
+    /// Settings changed the look: save the key, apply it, draw again.
+    fn set_look(self, key: &str, value: toml::Value) {
+        theme::save_key(key, value);
+        let cfg = theme::Config::load();
+        match key {
+            "mode" => {
+                set_color_scheme(theme::appearance(&cfg.mode));
+                self.dark.set(cfg.mode != "light");
+            }
+            "palette" => {
+                theme::set_terminal(cfg.palette == "terminal");
+                if theme::terminal() {
+                    for face in theme::TERMINAL_FONTS {
+                        let _ = nsh_core::element::register_font(face);
+                    }
+                }
+            }
+            "logos" => logo::set_on(cfg.logos),
+            _ => {}
+        }
+        apply_tokens(&cfg);
+        self.look.update(|n| *n += 1);
     }
 
     fn toggle_dark(self) {
@@ -75,209 +226,293 @@ impl Ui {
 
 #[component]
 pub fn App() -> impl IntoElement {
+    // the web build: fetch hooks and the origin as the server, before anything asks
+    #[cfg(target_family = "wasm")]
+    web::install();
     let cfg = theme::Config::load();
-    match nsh_base::tokens_of(Some(&theme::tokens_json(&cfg))) {
-        Ok(tokens) => nsh_core::element::set_tokens(tokens),
-        Err(e) => log::warn!("theme: {e}"),
+    zoom::set(cfg.zoom);
+    theme::set_terminal(cfg.palette == "terminal");
+    if theme::terminal() {
+        // the terminal look's font: text naming it lays out with it once it lands
+        for face in theme::TERMINAL_FONTS {
+            let _ = nsh_core::element::register_font(face);
+        }
     }
+    apply_tokens(&cfg);
     set_color_scheme(theme::appearance(&cfg.mode));
     fmt::set_private(cfg.privacy);
+    logo::set_on(cfg.logos);
+    let page = signal(Page::Overview);
+    let zoom_signal = signal(zoom::get());
+    let set = pages::settings::Set::new();
     let ui = Ui {
-        page: signal(Page::Overview),
+        page,
         store: signal(None),
         private: signal(cfg.privacy),
         // "system": dark until the first Ctrl+T (as the GPUI app falls back)
         dark: signal(cfg.mode != "light"),
         growth: signal(Growth::default()),
+        zoom: zoom_signal,
+        txn: pages::transactions::Txn::new(page),
+        spend: pages::spending::Spend::new(),
+        bud: pages::budgets::Bud::new(),
+        subs: pages::subscriptions::Subs::new(),
+        cf: pages::cashflow::Cf::new(),
+        inv: pages::invest::Inv::new(),
+        trav: pages::travel::Trav::new(),
+        rev: pages::review::Rev::new(),
+        lock: unlock::Lock::new(),
+        cov: pages::coverage::Cov::new(),
+        up: pages::upload::Up::new(),
+        cats: pages::categories::Cats::new(),
+        sync: signal(Sync::Idle),
+        doc: pages::doctor::Doc::new(),
+        set,
+        wiz: onboarding::Wiz::new(set.acct),
+        dl: pages::downloads::Dl::new(),
+        look: signal(0),
+        palette: palette::Pal::new(),
+        shell: shell::Shell::new(zoom_signal, cfg.sidebar_collapsed),
     };
+    onboarding::install(onboarding::Hooks {
+        synced: Rc::new(move || ui.sync_now()),
+        signed_in: Rc::new(move || {
+            ui.set.acct.refresh();
+            ui.sync_now();
+        }),
+        upload: Rc::new(move || ui.go(Page::Upload)),
+        closed: Rc::new(move || {
+            ui.set.acct.refresh();
+            // a copy the wizard's sync or sign-in brought: read it
+            if !matches!(ui.store.get_untracked(), Some(Ok(_))) {
+                load(ui);
+            }
+        }),
+    });
+    accounts_menu::adding_at_start(ui);
+    // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
+    // so does leaving the demo with "Set up for real"
+    if (onboarding::dev_aid().is_some() || std::env::var_os(accounts_menu::SETUP_ENV).is_some()) && !store::demo() {
+        ui.wiz.open_fresh(true);
+    }
     keys(ui);
     load(ui);
+    // the profile, for the avatar in the sidebar (Settings › Account reuses it)
+    ui.set.acct.refresh();
+    ui.dl.start();
     app_window()
         .id("main")
         .title("Anser")
-        .default_size(nsh_core::geometry::Size::new(px(1280.0), px(860.0)))
+        .default_size(nsh_core::geometry::Size::new(px(shell::first_size().0 as f32), px(shell::first_size().1 as f32)))
         // in a `dynamic` that reads the theme: `set_tokens` lands after the
         // first build, and the colors read while building must follow it
         .content(move || {
             dynamic(move || {
+                // every length is built at the zoom: a change builds again
+                let _ = ui.zoom.get();
                 let t = current_theme();
+                // the phone layout: a tab bar in place of the sidebar
+                let compact = ui.shell.compact.get();
+                // the setup wizard owns the whole window: no sidebar, tab bar or banners
+                if ui.wiz.is_open() {
+                    let _ = (ui.dark.get(), ui.look.get());
+                    ui::set_dark(ui.dark.get_untracked());
+                    return vec![view().flex_1().w_full().h_full().bg(t.background).text_color(t.foreground)
+                        .child(onboarding::render(ui.wiz)).into_element()];
+                }
                 vec![view()
                     .flex_1()
-                    .flex_row()
+                    .w_full()
+                    .h_full()
+                    .when(!compact, |v| v.flex_row())
                     .bg(t.background)
                     .text_color(t.foreground)
-                    .child(sidebar(ui))
+                    .when(!compact, |v| v.child(shell::sidebar(ui)))
                     .child(main(ui))
+                    .when(compact, |v| v.child(shell::tab_bar(ui)))
+                    .child(accounts_menu::add_sheet(ui))
+                    .child(pages::upload::drag_overlay(ui.up.over))
+                    // last, so it paints over the page
+                    .child(ui.dl.banner(
+                        std::rc::Rc::new(move |paths| {
+                            ui.go(Page::Upload);
+                            ui.up.add(paths, ui.upload_hooks());
+                        }),
+                        std::rc::Rc::new(move |paths| {
+                            ui.go(Page::Upload);
+                            ui.up.add_held(paths, ui.upload_hooks());
+                        }),
+                    ))
+                    .child(ui.palette.view(ui))
+                    // files dropped anywhere: the Upload page takes them
+                    .on_file_drag_enter(move |_: &FileDragEvent| ui.up.over.set(true))
+                    .on_file_drag_leave(move || ui.up.over.set(false))
+                    .on_file_drop(move |e: &FileDropEvent| {
+                        ui.up.over.set(false);
+                        let paths: Vec<_> = e.uris.iter().filter_map(|u| pages::upload::model::path_of_uri(u)).collect();
+                        if !paths.is_empty() {
+                            ui.go(Page::Upload);
+                            ui.up.add(paths, ui.upload_hooks());
+                        }
+                    })
                     .into_element()]
             })
         })
 }
 
+/// The theme's tokens (their rem follows the zoom).
+fn apply_tokens(cfg: &theme::Config) {
+    match nsh_base::tokens_of(Some(&theme::tokens_json(cfg))) {
+        Ok(tokens) => nsh_core::element::set_tokens(tokens),
+        Err(e) => log::warn!("theme: {e}"),
+    }
+}
+
 /// Reads the local copy off the UI thread, then shows it.
 fn load(ui: Ui) {
-    spawn(async move {
+    ui::task(async move {
+        #[cfg(not(target_family = "wasm"))]
         let loaded = blocking(store::load).await;
+        // the page fetches its data in the browser (no threads, no SQLite)
+        #[cfg(target_family = "wasm")]
+        let loaded: Result<Result<Store, Missing>, String> = Ok(store::load_web().await);
         let s = match loaded {
             Ok(Ok(s)) => Ok(Rc::new(s)),
             Ok(Err(m)) => Err(m),
             Err(e) => Err(Missing::NoCopy(format!("{e:?}"))),
         };
+        if let Ok(st) = &s {
+            ui.bud.budgets.set(st.budgets.clone());
+            ui.cf.load(st.calendar.clone());
+        }
+        // a copy over an hour old (or none): pull a fresh one, once
+        // (the web build fetched it just now: a sync there is a reload)
+        let stale = !cfg!(target_family = "wasm") && match &s {
+            Ok(st) => st.bundle.generated_at().is_none_or(|ms| chrono::Utc::now().timestamp_millis() - ms > 3_600_000),
+            Err(_) => true,
+        };
+        // an empty server (no data, no configured source, onboarding not done): the wizard, once
+        if let Ok(st) = &s {
+            if !store::demo() && wizard_due(&st.bundle) {
+                ui.wiz.open_once();
+            }
+        }
+        // the browser turned away (401): the sign-in screen, first
+        #[cfg(target_family = "wasm")]
+        if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && anser_core::signin::needed() {
+            ui.wiz.open_sign_in();
+        }
         ui.store.set(Some(s));
+        if stale && !STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            ui.sync_now();
+        }
     });
 }
+
+/// Is the server empty, so the wizard opens by itself? (`should_run`: no
+/// data, nothing configured, onboarding not finished.)
+fn wizard_due(bundle: &anser_core::Bundle) -> bool {
+    let caps = anser_core::capabilities::Capabilities::of(bundle);
+    let has_data = caps.sources.iter().any(|s| s.has_data);
+    let configured = caps.sources.iter().any(|s| s.configured && s.kind != "bank" && s.kind != "card" && s.group != "funds" && s.kind != "crypto_wallet");
+    let step = bundle.str(&["profile", "onboarding_step"]);
+    caps.known && anser_core::onboarding::should_run(has_data, configured, step)
+}
+
+/// The start-up sync ran (a failed sync's reload must not start another).
+static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn keys(ui: Ui) {
     for (i, p) in Page::NUMBERED.iter().copied().enumerate() {
         on_key(&format!("ctrl+{}", i + 1), move |_| ui.go(p));
     }
     on_key("ctrl+y", move |_| ui.go(Page::Review));
+    on_key("ctrl+r", move |_| ui.sync_now());
     on_key("ctrl+u", move |_| ui.go(Page::Upload));
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
+    on_key("ctrl+k", move |_| if !ui.wiz.open.get_untracked() { ui.palette.toggle(ui) });
+    // the setup wizard's Enter (its primary button) and Esc (Back)
+    on_key("enter", move |_| if ui.wiz.open.get_untracked() { ui.wiz.primary() });
+    on_key("escape", move |_| if ui.wiz.open.get_untracked() { ui.wiz.go_back() });
     on_key("ctrl+h", move |_| ui.toggle_private());
     on_key("ctrl+t", move |_| ui.toggle_dark());
-}
-
-// ---------------------------------------------------------------------------
-// the sidebar
-// ---------------------------------------------------------------------------
-
-fn sidebar(ui: Ui) -> View {
-    let (title, who) = if store::demo() {
-        ("Anser".to_owned(), anser_core::demo::LABEL.to_owned())
-    } else {
-        let p = anser_core::profiles::active();
-        let host = anser_core::profiles::short_host(&p.url);
-        let title = if p.label.is_empty() { "Anser".to_owned() } else { p.label.clone() };
-        (title, if host.is_empty() { "local-first".to_owned() } else { host.to_owned() })
-    };
-    let initial = title.chars().next().unwrap_or('A').to_uppercase().to_string();
-    let brand = view()
-        .flex_row()
-        .items_center()
-        .gap(px(10.0))
-        .px(px(10.0))
-        .pb(px(6.0))
-        .child(view().w(px(26.0)).h(px(26.0)).rounded(px(7.0)).bg(current_theme().primary).items_center().justify_center()
-            .child(text(initial).text_size(px(14.0)).font_weight(FontWeight::BOLD).text_color(current_theme().primary_foreground)))
-        .child(view().flex_1().min_w(px(0.0))
-            .child(text(title).text_size(px(14.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
-            .child(text(who).text_size(px(11.0)).text_color(current_theme().muted_foreground).number_of_lines(1u32)));
-
-    let nav = scroll().flex_1().child(view().gap(px(2.0)).child(dynamic(move || {
-        let mut out: Vec<AnyElement> = Vec::new();
-        for (label, pages) in GROUPS {
-            out.push(text(label.to_uppercase()).text_size(px(10.5)).font_weight(FontWeight::MEDIUM)
-                .text_color(current_theme().muted_foreground.opacity(0.8)).px(px(10.0)).pt(px(14.0)).pb(px(4.0)).into_element());
-            for p in pages.iter().copied().filter(|p| ui.visible(*p)) {
-                out.push(nav_item(ui, p).into_element());
+    on_key("ctrl+b", move |_| ui.shell.toggle_rail());
+    on_key("ctrl+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));
+    on_key("ctrl+shift+plus", move |_| ui.set_zoom(zoom::get() + zoom::STEP));
+    on_key("ctrl+minus", move |_| ui.set_zoom(zoom::get() - zoom::STEP));
+    on_key("ctrl+0", move |_| ui.set_zoom(1.));
+    // Spending: the month before / after
+    for (k, step) in [("left", -1), ("[", -1), ("right", 1), ("]", 1)] {
+        on_key(k, move |_| {
+            if ui.page.get_untracked() == Page::Spending
+                && let Some(Ok(s)) = ui.store.get_untracked()
+            {
+                ui.spend.step(&s, step);
             }
-        }
-        out
-    })));
-
-    let footer = view()
-        .gap(px(8.0))
-        .px(px(10.0))
-        .pt(px(12.0))
-        .border_t_1()
-        .border_color(current_theme().border)
-        .child(dynamic(move || {
-            let line = ui.store.with(|s| match s {
-                Some(Ok(s)) => format!("{} entries on this machine", fmt::count(s.ledger.entries.len() as f64)),
-                Some(Err(_)) => "no local copy yet".into(),
-                None => "loading the local copy…".into(),
-            });
-            vec![ui::caption(line).tabular_nums().into_element()]
-        }))
-        .child(view().flex_row().flex_wrap().gap(px(10.0))
-            .child(view().flex_row().items_center().gap(px(4.0)).child(ui::kbd("ctrl-h")).child(ui::caption("private")))
-            .child(view().flex_row().items_center().gap(px(4.0)).child(ui::kbd("ctrl-t")).child(ui::caption("theme"))));
-
-    view()
-        .w(px(200.0))
-        .flex_shrink_0()
-        .h_full()
-        .px(px(10.0))
-        .pt(px(16.0))
-        .pb(px(14.0))
-        .bg(ui::tok("sidebar"))
-        .border_r_1()
-        .border_color(current_theme().border)
-        .child(brand)
-        .child(nav)
-        .child(footer)
-}
-
-fn nav_item(ui: Ui, p: Page) -> View {
-    let active = move || ui.page.get() == p;
-    view()
-        .flex_row()
-        .items_center()
-        .h(px(32.0))
-        .px(px(10.0))
-        .gap(px(10.0))
-        .rounded(px(8.0))
-        .cursor(Cursor::Pointer)
-        .bg(move || if active() { ui::tok("sidebar-accent") } else { ui::tok("sidebar-accent").opacity(0.0) })
-        .hover(|s| s.bg(ui::tok("sidebar-accent").opacity(0.55)))
-        .on_press(move |_: &PressEvent| ui.go(p))
-        // the active page's accent bar, on the sidebar's edge
-        .child(view().absolute().left(px(-10.0)).top(px(8.0)).w(px(3.0)).h(px(16.0)).rounded_full()
-            .bg(move || if active() { current_theme().primary } else { current_theme().primary.opacity(0.0) }))
-        .child(crate::icon::icon(p.icon(), 16.0)
-            .text_color(move || if active() { current_theme().primary } else { current_theme().muted_foreground }))
-        .child(text(p.label()).flex_1().text_size(px(13.5)).number_of_lines(1u32)
-            .text_color(move || if active() { current_theme().foreground } else { current_theme().muted_foreground }))
-        .child(text(p.key()).text_size(px(10.5)).text_color(current_theme().muted_foreground.opacity(0.6)))
+        });
+    }
 }
 
 // ---------------------------------------------------------------------------
 // the header and the page
 // ---------------------------------------------------------------------------
 
+/// The sync pill's state: its dot's color, what it says, and its tooltip.
+pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
+    match ui.sync.get() {
+            _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
+                "Demo data: the demo household, made up. Leave the demo for your own copy (the account menu).".to_owned()),
+            Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
+            Sync::Failed(e) => (ui::money_out(), "Sync failed".to_owned(), format!("{e}. Press to try again, or open Doctor.")),
+            Sync::Idle => ui.store.with_untracked(|s| match s {
+                Some(Ok(s)) => match s.bundle.generated_at() {
+                    Some(ms) => {
+                        let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
+                        let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
+                        (c, format!("{} from {}", if ui::WEB { "Data" } else { "Copy" }, ago(ms)), "Press to sync (Ctrl+R).".to_owned())
+                    }
+                    None => (current_theme().muted_foreground, "Never synced".into(), "Press to sync (Ctrl+R).".into()),
+                },
+                Some(Err(Missing::Locked)) => (current_theme().muted_foreground, "Locked".into(), "Unlock the local copy first.".into()),
+                _ => (current_theme().muted_foreground, if ui::WEB { "No data yet" } else { "No local copy" }.into(), "Press to sync (Ctrl+R).".into()),
+            }),
+    }
+}
+
 fn header(ui: Ui, p: Page) -> View {
     let subtitle = match p {
         Page::Investments => format!("Measured against the {}", anser_core::base::get().benchmark_label()),
         p => p.subtitle().to_owned(),
     };
-    let status = ui.store.with_untracked(|s| match s {
-        _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
-            "Demo data: the demo household, made up. Run without --demo for your own copy.".to_owned()),
-        Some(Ok(s)) => match s.bundle.generated_at() {
-            Some(ms) => {
-                let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
-                let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
-                (c, format!("Copy from {}", ago(ms)), "This app reads the copy the GPUI app syncs: sync there (Ctrl+R) for newer data.".to_owned())
-            }
-            None => (current_theme().muted_foreground, "Never synced".into(), "Sync in the GPUI app first.".into()),
-        },
-        _ => (current_theme().muted_foreground, "No local copy".into(), "Sync in the GPUI app first.".into()),
+    let pill = dynamic(move || {
+        let status = sync_status(ui);
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .h(px(32.0))
+            .px(px(10.0))
+            .rounded(crate::ui::r(8.0))
+            .border_1()
+            .border_color(current_theme().border)
+            .when(!store::demo(), |d| d.cursor(Cursor::Pointer).hover(|s| s.bg(current_theme().accent)).on_press(move |_: &PressEvent| ui.sync_now()))
+            .child(ui::dot(status.0, 7.0))
+            .child(ui::caption(status.1).text_color(current_theme().foreground))
+            .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(crate::ui::r(8.0)).bg(current_theme().popover)
+                .border_1().border_color(current_theme().border).child(text(status.2).text_size(px(ts::CAPTION))))
     });
-    let pill = view()
-        .flex_row()
-        .items_center()
-        .gap(px(8.0))
-        .h(px(32.0))
-        .px(px(10.0))
-        .rounded(px(8.0))
-        .border_1()
-        .border_color(current_theme().border)
-        .child(ui::dot(status.0, 7.0))
-        .child(ui::caption(status.1).text_color(current_theme().foreground))
-        .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(px(8.0)).bg(current_theme().popover)
-            .border_1().border_color(current_theme().border).child(text(status.2).text_size(px(ts::CAPTION))));
     let button = |name: &'static str, tip: &'static str, press: Rc<dyn Fn()>| {
         view()
             .w(px(32.0))
             .h(px(32.0))
-            .rounded(px(8.0))
+            .rounded(crate::ui::r(8.0))
             .items_center()
             .justify_center()
             .cursor(Cursor::Pointer)
             .hover(|s| s.bg(current_theme().accent))
             .on_press(move |_: &PressEvent| press())
             .child(crate::icon::icon(name, 16.0).text_color(current_theme().muted_foreground))
-            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(px(6.0)).bg(current_theme().popover).border_1()
+            .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(crate::ui::r(6.0)).bg(current_theme().popover).border_1()
                 .border_color(current_theme().border).child(text(tip).text_size(px(ts::CAPTION))))
     };
     let private = ui.private.get_untracked();
@@ -289,17 +524,19 @@ fn header(ui: Ui, p: Page) -> View {
         .items_center()
         .gap(px(16.0))
         .child(view().flex_1().min_w(px(160.0)).gap(px(2.0))
-            .child(text(p.label()).text_size(px(20.0)).font_weight(FontWeight::SEMIBOLD))
-            .child(ui::caption(subtitle)))
+            .child(ui::page_title(p.label()))
+            .when(!shell::compact(), |d| d.child(ui::caption(subtitle))))
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(pill)
             .child(button(if private { "eye-off" } else { "eye" }, if private { "Show amounts · Ctrl+H" } else { "Hide amounts · Ctrl+H" },
                 Rc::new(move || ui.toggle_private())))
-            .child(button(if dark { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark()))))
+            .child(button(if dark { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark())))
+            // the phone layout has no sidebar to hold the accounts menu
+            .when(shell::compact(), |d| d.child(shell::header_avatar(ui))))
 }
 
 /// "3 min ago"
-fn ago(ms: i64) -> String {
+pub(crate) fn ago(ms: i64) -> String {
     let secs = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 1000;
     match secs {
         0..=59 => "just now".into(),
@@ -310,44 +547,96 @@ fn ago(ms: i64) -> String {
 }
 
 fn main(ui: Ui) -> View {
-    view().flex_1().min_w(px(0.0)).child(scroll().flex_1().child(view().p(px(sp::XL)).pt(px(20.0)).gap(px(sp::SECTION)).child(dynamic(move || {
+    view().flex_1().min_w(px(0.0)).min_h(px(0.0)).child(dynamic(move || {
         // tracked: the page, the copy, privacy (every amount is drawn again)
         let p = ui.page.get();
+        // and the window's width class (the gutter, the header)
+        let compact = ui.shell.compact.get();
         let _ = ui.private.get();
-        let _ = ui.dark.get();
-        let mut out = vec![header(ui, p).into_element()];
+        let _ = ui.look.get();
+        ui::set_dark(ui.dark.get());
+        let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
-            None => vec![ui::caption("Loading the local copy…").into_element()],
-            Some(Err(m)) => vec![missing(m).into_element()],
-            Some(Ok(_)) if !p.ported() => vec![not_ported(p).into_element()],
+            None => vec![ui::caption(if ui::WEB { "Loading…" } else { "Loading the local copy…" }).into_element()],
+            // a passphrase copy: its unlock screen in place of every page
+            Some(Err(Missing::Locked)) => vec![unlock::render(ui.lock, Rc::new(move || load(ui)), Rc::new(move || { load(ui); ui.sync_now() })).into_element()],
+            Some(Err(m)) => vec![missing(m, ui).into_element()],
             Some(Ok(s)) => match p {
-                Page::Overview => pages::overview::render(s, move |p| ui.go(p), ui.growth),
-                _ => vec![not_ported(p).into_element()],
+                Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), std::rc::Rc::new(move || {
+                    ui.inv.tab.set(pages::invest::Tab::Habits);
+                    ui.inv.show(None);
+                    ui.go(Page::Investments);
+                }), ui.growth),
+                Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
+                Page::Budgets => pages::budgets::render(s, ui.bud),
+                Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
+                Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
+                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload))),
+                Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
+                Page::Settings => pages::settings::render(ui.set, pages::settings::Hooks {
+                    look: std::rc::Rc::new(move |k, v| ui.set_look(k, v)),
+                    zoom: std::rc::Rc::new(move |z| ui.set_zoom(z)),
+                    sync_now: std::rc::Rc::new(move || ui.sync_now()),
+                    paired: std::rc::Rc::new(move || ui.doc.stale()),
+                    doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
+                    upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
+                    setup: std::rc::Rc::new(move || ui.wiz.open_fresh(true)),
+                    store: s.clone(),
+                    dl: ui.dl,
+                    sync: ui.sync,
+                }, ui.dark.get_untracked(), s.bundle.generated_at(), anser_core::capabilities::Capabilities::of(&s.bundle)),
+                Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
+                    sync: std::rc::Rc::new(move || ui.sync_now()),
+                    upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
+                    account: std::rc::Rc::new(move || {
+                        ui.set.tab.set(pages::settings::Tab::Account);
+                        ui.go(Page::Settings);
+                    }),
+                }),
+                Page::Upload => pages::upload::render(s, ui.up, ui.upload_hooks()),
+                Page::Categories => pages::categories::render(s, ui.cats, std::rc::Rc::new(move || ui.sync_now())),
+                Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
+                Page::Review => pages::review::render(s, ui.rev, ui.txn, std::rc::Rc::new(move |y| {
+                    ui.trav.year.set(Some(y));
+                    ui.trav.open.set(None);
+                    ui.go(Page::Travel);
+                })),
+                Page::Crypto => pages::crypto::render(s, std::rc::Rc::new(move || {
+                    ui.go(Page::Investments);
+                    ui.inv.show(None);
+                    ui.inv.open("Crypto:BTC");
+                })),
+                Page::Investments | Page::Broker => pages::invest::render(s, ui.inv, std::rc::Rc::new(move |p| ui.go(p))),
+                Page::Transactions => {
+                    // the table scrolls itself and fills the window
+                    fills = true;
+                    pages::transactions::render(s, ui.txn)
+                }
             },
         });
-        out.extend(body);
-        out
-    }))))
+        let page = view().p(px(if compact { shell::GUTTER.0 } else { sp::XL })).pt(px(if compact { 12.0 } else { 20.0 })).gap(px(sp::SECTION)).child(header(ui, p)).children(body);
+        if fills {
+            vec![page.flex_1().min_h(px(0.0)).into_element()]
+        } else {
+            // keyed by page: a new page is a new scroll view, at its top
+            vec![scroll().key(p.label()).flex_1().min_w(px(0.0)).child(page.w_full().min_w(px(0.0))).into_element()]
+        }
+    }))
 }
 
-/// A page the GPUI app has and this one doesn't yet.
-fn not_ported(p: Page) -> View {
-    ui::card()
-        .p(px(28.0))
-        .items_center()
-        .gap(px(10.0))
-        .child(view().w(px(44.0)).h(px(44.0)).rounded(px(12.0)).bg(current_theme().primary.opacity(0.14)).items_center().justify_center()
-            .child(crate::icon::icon(p.icon(), 20.0).text_color(current_theme().primary)))
-        .child(ui::title(format!("{} isn't in this app yet", p.label())))
-        .child(ui::caption_wrap("The pages move over from the GPUI app one at a time. Until this one does, open it in Anser."))
-}
-
-fn missing(m: &Missing) -> View {
+fn missing(m: &Missing, ui: Ui) -> View {
     let (title, body) = match m {
-        Missing::Locked => ("The local copy is locked".to_owned(),
-            "It is encrypted with a passphrase. Unlock it in Anser, or start this app with ANSER_DESKTOP_PASSPHRASE set.".to_owned()),
-        Missing::NoCopy(why) => ("No local copy yet".to_owned(),
-            format!("Sign in and sync in Anser first, or try the demo household: anser-nsh --demo. ({why})")),
+        Missing::Locked => ("The local copy is locked".to_owned(), String::new()),
+        Missing::NoCopy(why) if why.is_empty() => ("No local copy yet".to_owned(),
+            format!("Sync once from {} and everything works offline afterwards.", anser_core::cache::server_url())),
+        Missing::NoCopy(why) => ("The local copy couldn't be read".to_owned(),
+            format!("Sync again to replace it (Ctrl+R), or open Doctor. ({why})")),
     };
+    let first = matches!(m, Missing::NoCopy(w) if w.is_empty()) && !store::demo();
     ui::card().p(px(28.0)).gap(px(8.0)).child(ui::title(title)).child(ui::caption_wrap(body))
+        .when(first, |d| d.child(view().flex_row().flex_wrap().gap(px(8.0)).pt(px(4.0))
+            .child(ui::button("Sync now", Some("rotate-cw"), ui::Btn::Primary, move || ui.sync_now()))
+            .child(ui::button("Set up a server", None, ui::Btn::Outline, move || ui.wiz.open_fresh(true)))
+            // look around first: made-up data, nothing sent anywhere
+            .child(ui::button("Just try it", None, ui::Btn::Ghost, move || ui.wiz.try_demo()))))
 }

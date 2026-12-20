@@ -1,62 +1,63 @@
 //! Logos for banks, exchanges, coins, tickers and well-known merchants:
-//! single-colour Simple Icons (CC0, desktop/app/assets/logos), bundled so
+//! single-colour Simple Icons (CC0, desktop/nsh-app/assets/logos), bundled so
 //! nothing is fetched and no logo service learns which banks or merchants
-//! the owner uses. The matching is desktop/app/src/logo.rs's; here a mark
+//! the owner uses. Each mark
 //! is drawn with the theme's text color (`fill="currentColor"` is written
-//! into each SVG, as GPUI tints its single-colour mask).
+//! into each SVG).
 
+use crate::zoom::px;
 use anser_core::exposure::class::{self as class, AssetClass, BondKind, Classification, Issuer, Vehicle};
 use anser_core::{Entry, Kind};
 use nsh_base::theme;
 use nsh_core::{element::ImageSrc, prelude::*};
 
-const LOGOS: &[(&str, &str)] = &[
-    ("airbnb", include_str!("../../app/assets/logos/airbnb.svg")),
-    ("airfrance", include_str!("../../app/assets/logos/airfrance.svg")),
-    ("algorand", include_str!("../../app/assets/logos/algorand.svg")),
-    ("alipay", include_str!("../../app/assets/logos/alipay.svg")),
-    ("anthropic", include_str!("../../app/assets/logos/anthropic.svg")),
-    ("apple", include_str!("../../app/assets/logos/apple.svg")),
-    ("binance", include_str!("../../app/assets/logos/binance.svg")),
-    ("bitcoin", include_str!("../../app/assets/logos/bitcoin.svg")),
-    ("bnbchain", include_str!("../../app/assets/logos/bnbchain.svg")),
-    ("bookingdotcom", include_str!("../../app/assets/logos/bookingdotcom.svg")),
-    ("cardano", include_str!("../../app/assets/logos/cardano.svg")),
-    ("circle", include_str!("../../app/assets/logos/circle.svg")),
-    ("claude", include_str!("../../app/assets/logos/claude.svg")),
-    ("deliveroo", include_str!("../../app/assets/logos/deliveroo.svg")),
-    ("easyjet", include_str!("../../app/assets/logos/easyjet.svg")),
-    ("ethereum", include_str!("../../app/assets/logos/ethereum.svg")),
-    ("google", include_str!("../../app/assets/logos/google.svg")),
-    ("googlepay", include_str!("../../app/assets/logos/googlepay.svg")),
-    ("hsbc", include_str!("../../app/assets/logos/hsbc.svg")),
-    ("ikea", include_str!("../../app/assets/logos/ikea.svg")),
-    ("lufthansa", include_str!("../../app/assets/logos/lufthansa.svg")),
-    ("mcdonalds", include_str!("../../app/assets/logos/mcdonalds.svg")),
-    ("meta", include_str!("../../app/assets/logos/meta.svg")),
-    ("mtr", include_str!("../../app/assets/logos/mtr.svg")),
-    ("n26", include_str!("../../app/assets/logos/n26.svg")),
-    ("netflix", include_str!("../../app/assets/logos/netflix.svg")),
-    ("nordvpn", include_str!("../../app/assets/logos/nordvpn.svg")),
-    ("nvidia", include_str!("../../app/assets/logos/nvidia.svg")),
-    ("okx", include_str!("../../app/assets/logos/okx.svg")),
-    ("paypal", include_str!("../../app/assets/logos/paypal.svg")),
-    ("revolut", include_str!("../../app/assets/logos/revolut.svg")),
-    ("ryanair", include_str!("../../app/assets/logos/ryanair.svg")),
-    ("sncf", include_str!("../../app/assets/logos/sncf.svg")),
-    ("solana", include_str!("../../app/assets/logos/solana.svg")),
-    ("spacex", include_str!("../../app/assets/logos/spacex.svg")),
-    ("spotify", include_str!("../../app/assets/logos/spotify.svg")),
-    ("starbucks", include_str!("../../app/assets/logos/starbucks.svg")),
-    ("tether", include_str!("../../app/assets/logos/tether.svg")),
-    ("trezor", include_str!("../../app/assets/logos/trezor.svg")),
-    ("tripdotcom", include_str!("../../app/assets/logos/tripdotcom.svg")),
-    ("turkishairlines", include_str!("../../app/assets/logos/turkishairlines.svg")),
-    ("uber", include_str!("../../app/assets/logos/uber.svg")),
-    ("ubereats", include_str!("../../app/assets/logos/ubereats.svg")),
-    ("uniqlo", include_str!("../../app/assets/logos/uniqlo.svg")),
-    ("wechat", include_str!("../../app/assets/logos/wechat.svg")),
-    ("wise", include_str!("../../app/assets/logos/wise.svg")),
+pub const LOGOS: &[(&str, &str)] = &[
+    ("airbnb", include_str!("../assets/logos/airbnb.svg")),
+    ("airfrance", include_str!("../assets/logos/airfrance.svg")),
+    ("algorand", include_str!("../assets/logos/algorand.svg")),
+    ("alipay", include_str!("../assets/logos/alipay.svg")),
+    ("anthropic", include_str!("../assets/logos/anthropic.svg")),
+    ("apple", include_str!("../assets/logos/apple.svg")),
+    ("binance", include_str!("../assets/logos/binance.svg")),
+    ("bitcoin", include_str!("../assets/logos/bitcoin.svg")),
+    ("bnbchain", include_str!("../assets/logos/bnbchain.svg")),
+    ("bookingdotcom", include_str!("../assets/logos/bookingdotcom.svg")),
+    ("cardano", include_str!("../assets/logos/cardano.svg")),
+    ("circle", include_str!("../assets/logos/circle.svg")),
+    ("claude", include_str!("../assets/logos/claude.svg")),
+    ("deliveroo", include_str!("../assets/logos/deliveroo.svg")),
+    ("easyjet", include_str!("../assets/logos/easyjet.svg")),
+    ("ethereum", include_str!("../assets/logos/ethereum.svg")),
+    ("google", include_str!("../assets/logos/google.svg")),
+    ("googlepay", include_str!("../assets/logos/googlepay.svg")),
+    ("hsbc", include_str!("../assets/logos/hsbc.svg")),
+    ("ikea", include_str!("../assets/logos/ikea.svg")),
+    ("lufthansa", include_str!("../assets/logos/lufthansa.svg")),
+    ("mcdonalds", include_str!("../assets/logos/mcdonalds.svg")),
+    ("meta", include_str!("../assets/logos/meta.svg")),
+    ("mtr", include_str!("../assets/logos/mtr.svg")),
+    ("n26", include_str!("../assets/logos/n26.svg")),
+    ("netflix", include_str!("../assets/logos/netflix.svg")),
+    ("nordvpn", include_str!("../assets/logos/nordvpn.svg")),
+    ("nvidia", include_str!("../assets/logos/nvidia.svg")),
+    ("okx", include_str!("../assets/logos/okx.svg")),
+    ("paypal", include_str!("../assets/logos/paypal.svg")),
+    ("revolut", include_str!("../assets/logos/revolut.svg")),
+    ("ryanair", include_str!("../assets/logos/ryanair.svg")),
+    ("sncf", include_str!("../assets/logos/sncf.svg")),
+    ("solana", include_str!("../assets/logos/solana.svg")),
+    ("spacex", include_str!("../assets/logos/spacex.svg")),
+    ("spotify", include_str!("../assets/logos/spotify.svg")),
+    ("starbucks", include_str!("../assets/logos/starbucks.svg")),
+    ("tether", include_str!("../assets/logos/tether.svg")),
+    ("trezor", include_str!("../assets/logos/trezor.svg")),
+    ("tripdotcom", include_str!("../assets/logos/tripdotcom.svg")),
+    ("turkishairlines", include_str!("../assets/logos/turkishairlines.svg")),
+    ("uber", include_str!("../assets/logos/uber.svg")),
+    ("ubereats", include_str!("../assets/logos/ubereats.svg")),
+    ("uniqlo", include_str!("../assets/logos/uniqlo.svg")),
+    ("wechat", include_str!("../assets/logos/wechat.svg")),
+    ("wise", include_str!("../assets/logos/wise.svg")),
 ];
 
 /// What to draw: a bundled logo, an asset-class glyph (a Lucide name), or
@@ -152,7 +153,8 @@ pub fn for_security(symbol: &str, description: &str) -> Mark {
     class_icon(&c).map(Mark::Icon).unwrap_or_else(|| monogram_of(symbol))
 }
 
-fn for_class(symbol: &str, c: &Classification) -> Mark {
+/// A holding by what it is: its own logo, its issuer's, its class glyph.
+pub fn for_class(symbol: &str, c: &Classification) -> Mark {
     if let Some(slug) = asset_slug(symbol).or(c.issuer.and_then(issuer_slug)) {
         return Mark::Logo(slug);
     }
@@ -174,6 +176,25 @@ fn words(text: &str) -> String {
 pub fn merchant_slug(text: &str) -> Option<&'static str> {
     let w = words(text);
     MERCHANTS.iter().find(|(k, _)| w.contains(&words(k))).map(|(_, v)| *v)
+}
+
+/// Bank / exchange / wallet behind a source key -> slug.
+pub fn source_slug(source: &str) -> Option<&'static str> {
+    let s = source.to_ascii_lowercase();
+    [("hsbc", "hsbc"), ("n26", "n26"), ("revolut", "revolut"), ("binance", "binance"), ("okx", "okx"), ("trezor", "trezor")]
+        .into_iter()
+        .find(|(k, _)| s.starts_with(k))
+        .map(|(_, v)| v)
+}
+
+/// The mark for a data source ("hsbc_card", "binance").
+pub fn for_source(source: &str) -> Mark {
+    source_slug(source).map(Mark::Logo).unwrap_or_else(|| Mark::Monogram(monogram(source)))
+}
+
+/// The mark for a name in free text (a merchant): its logo, else a monogram.
+pub fn for_text(text: &str) -> Mark {
+    merchant_slug(text).map(Mark::Logo).unwrap_or_else(|| Mark::Monogram(monogram(text)))
 }
 
 /// One or two letters for a name: skips card-terminal prefixes and digits.
@@ -202,7 +223,18 @@ pub fn for_entry(e: &Entry) -> Mark {
 }
 
 /// A `size`-px rounded tile with the mark, in the theme's colors.
+static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Logos on (theme.toml `logos`); off, a logo's place shows initials.
+pub fn set_on(on: bool) {
+    ON.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub fn tile(mark: Mark, size: f32) -> View {
+    let mark = match mark {
+        Mark::Logo(slug) if !ON.load(std::sync::atomic::Ordering::Relaxed) => Mark::Monogram(slug.chars().take(2).collect::<String>().to_uppercase()),
+        m => m,
+    };
     let base = view()
         .w(px(size))
         .h(px(size))

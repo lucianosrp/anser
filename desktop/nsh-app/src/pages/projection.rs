@@ -7,6 +7,7 @@
 //! invested pool (funds, broker, crypto), which grows at the chosen rate; the
 //! rest stays as cash at 0%. Every assumption is printed under the chart.
 
+use crate::zoom::px;
 use anser_core::Bundle;
 use nsh_base::{
     plot::{AxisLabelPlacement, AxisPlacement, Curve, Scale, TickFormat, area, grid, line, plot, plot_axis},
@@ -42,14 +43,18 @@ fn simulate(cash: f64, pool: f64, save: f64, invest: f64, annual_pct: f64) -> (V
     (projected, flat)
 }
 
-struct Pace {
-    cash: f64,
-    pool: f64,
-    save: f64,
-    invest: f64,
+/// Today's cash and invested pool, and the last 6 completed months'
+/// average saving and investing.
+pub struct Pace {
+    pub cash: f64,
+    pub pool: f64,
+    pub save: f64,
+    pub invest: f64,
+    /// the average month's spending (the buffer a cash reserve is sized in)
+    pub spend: f64,
 }
 
-fn pace(b: &Bundle) -> Pace {
+pub fn pace(b: &Bundle) -> Pace {
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let (cash, pool) = (nw("banks_hkd") + nw("receivables_hkd"), nw("investments_hkd") + nw("crypto_hkd"));
     let done = super::overview::completed_trend(b);
@@ -62,6 +67,7 @@ fn pace(b: &Bundle) -> Pace {
         pool,
         save: avg(&|m| g(m, "income") - g(m, "spend")),
         invest: avg(&|m| g(m, "invested") + g(m, "invested_crypto")).max(0.),
+        spend: avg(&|m| g(m, "spend")),
     }
 }
 
@@ -84,7 +90,7 @@ pub fn nice_ticks(lo: f64, hi: f64) -> Vec<f64> {
 
 pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
     let mode = growth.get();
-    let Pace { cash, pool, save, invest } = pace(b);
+    let Pace { cash, pool, save, invest, .. } = pace(b);
     let history = b.f64(&["investments", "totals", "irr_pct"]);
     let rate = match mode {
         Growth::None => 0.,
@@ -122,7 +128,7 @@ pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
         view()
             .px(px(9.0))
             .py(px(3.0))
-            .rounded(px(5.0))
+            .rounded(crate::ui::r(5.0))
             .cursor(Cursor::Pointer)
             .bg(if on { theme().card } else { theme().card.opacity(0.0) })
             .on_press(move |_: &PressEvent| growth.set(g))
@@ -134,7 +140,7 @@ pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
         Some(h) => format!("Your history {h:.1}%"),
         None => "Your history —".into(),
     };
-    let toggle = view().flex_row().flex_wrap().p(px(2.0)).gap(px(2.0)).rounded(px(7.0)).border_1().border_color(theme().border)
+    let toggle = view().flex_row().flex_wrap().p(px(2.0)).gap(px(2.0)).rounded(crate::ui::r(7.0)).border_1().border_color(theme().border)
         .child(seg("Savings only".into(), Growth::None))
         .child(seg(format!("{CONSERVATIVE_PCT:.0}% a year"), Growth::Conservative))
         .child(seg(hist_label, Growth::History));
@@ -172,9 +178,9 @@ pub fn render(b: &Bundle, growth: Signal<Growth>) -> View {
         .cross_line_class("w-px bg-primary/40")
         .dot_class("size-2 rounded-full bg-primary border-2 border-card")
         .on_hover_change(move |i: &Option<u32>| hovered.set(*i))
-        .child(grid().y(ticks.clone()).stroke_color(theme().border))
+        .child(grid().y(ticks.clone()).stroke_color(theme().border).stroke_width(px(1.0)))
         .child(plot_axis().placement(AxisPlacement::Left).label_placement(AxisLabelPlacement::Inside)
-            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class("text-[11px] text-muted-foreground"))
+            .tick_values(ticks).format(TickFormat::from_fn(|v, _| fmt::compact(v).into())).label_class(format!("text-{} text-muted-foreground", crate::zoom::class_px(11.))))
         .child(area().y1(RowAccessor::key("p")).curve(Curve::Natural).background_class("bg-linear-to-b from-primary/25 to-primary/0"))
         .child(line().y(RowAccessor::key("f")).curve(Curve::Natural).stroke_color(theme().muted_foreground.opacity(0.8)))
         .child(line().y(RowAccessor::key("p")).curve(Curve::Natural).stroke_color(theme().primary));

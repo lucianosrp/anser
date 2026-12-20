@@ -1,8 +1,8 @@
-<p align="center"><img src="desktop/docs/screenshots/hero.png" alt="Anser: local-first personal finance. Banks, cards, brokers and crypto in one fast app, on your own server." width="100%"></p>
-
-<p align="center"><sub>Rust · GPUI · SQLite · coded primarily with <a href="https://www.anthropic.com/claude">Claude Opus 5.5</a> via <a href="https://claude.com/claude-code">Claude Code</a>, with <a href="https://x.ai/grok">Grok</a> and Astra via Codex</sub></p>
-
 # Anser
+
+![NSH desktop and phone layouts with the demo household](desktop/docs/screenshots/hero.png)
+
+<p align="center"><sub>Rust · NSH · SQLite · coded primarily with <a href="https://www.anthropic.com/claude">Claude Opus 5.5</a> via <a href="https://claude.com/claude-code">Claude Code</a>, with <a href="https://x.ai/grok">Grok</a> and Astra via Codex</sub></p>
 
 A private, local-first personal-finance app. It brings bank accounts and
 cards (N26, HSBC, Revolut, Mox, plus any bank through a format definition),
@@ -18,12 +18,12 @@ small VPS) and on your own devices:
   exported statements, read-only API syncs, the valuation model, an HTTP API
   on `127.0.0.1:8787` published to the tailnet with `tailscale serve`. The
   small headless build, for a server like a Pi: no GUI libraries needed.
-- **`anser`**, the native app (GPUI): opens instantly from a
+- **`anser`**, the native [NSH](https://github.com/longbridge/nsh) app: opens instantly from a
   local replica, works offline, syncs in the background. It includes the
   whole server: `anser server <cmd>` is `anser-server <cmd>`, so one binary
   is enough on a desktop.
 - **The web app**: the same pages compiled to WebAssembly and served by
-  `anser-server`, installable on a phone as a PWA.
+  `anser-server`, with a compact layout for phones.
 
 The only outbound calls are read-only: exchange and broker APIs, IBKR's Flex
 Web Service, frankfurter.dev for FX and Yahoo Finance for closes. Nothing is
@@ -31,7 +31,7 @@ uploaded anywhere else.
 
 ## Install
 
-On Linux, the latest GitHub Release:
+The Linux desktop release requires GTK 4.14 or newer. Install the latest GitHub release with
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lucianosrp/anser/main/install.sh | sh
@@ -81,16 +81,14 @@ your data.
 
 ## Architecture
 
-Everything is one Cargo workspace in `desktop/`:
+The shared Rust workspace lives in `desktop/`. The NSH client has its own Cargo workspace and lockfile in `desktop/nsh-app/`.
 
 | Crate | Package | What |
 |---|---|---|
 | `engine/` | `anser-engine` | The store (SQLite schema and migrations), file parsers and ingest, categorization, valuation views, the export bundle, fetchers, encrypted archives, the demo household. UI-free, HTTP-free |
 | `server/` | `anser-server` (binary `anser-server`) | HTTP API, background sync, accounts and pairing, the secrets store, backups, push, hosting the web app, the CLI (`anser_server::cli`, also `anser server`), the `/mcp` endpoint and its keys |
 | `core/` | `anser-core` | The client side, UI-free: replica cache and sync, ledger, search, budgets, recurring payments, travel, the encrypted local copy |
-| `app/` | `anser` | The GPUI pages (desktop, and the web app's source); links `anser-server` for `anser server <cmd>` |
-| `web/` | `anser-web` | `app/` built for `wasm32-unknown-unknown` on GPUI's web backend |
-| `shots/` | `anser-shots` | Optional: README screenshots of the demo through headless Chrome |
+| [`nsh-app/`](desktop/nsh-app/README.md) | `anser-nsh` | NSH pages for native desktop and web. The Linux release installs the native binary as `anser`. |
 
 ```
 anser-server (server)  ── ingest, rules, syncs, valuation; one anser.db per user
@@ -172,12 +170,12 @@ deduped by a natural key, so re-exports and overlapping files add nothing.
 
 From a checkout (or skip this and [install a release](#install)):
 
-You need a recent stable Rust (1.92 or newer) and, on Linux, the system
-packages GPUI and the keyring build against (Debian/Ubuntu names):
+You need a recent stable Rust (1.97 or newer) and, on Linux, the system
+packages GTK 4 and the keyring build against (Debian/Ubuntu names):
 
 ```bash
 sudo apt-get install -y --no-install-recommends \
-  pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+  pkg-config libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
   libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev \
   libxcb1-dev libxcb-xkb-dev libasound2-dev libdbus-1-dev libssl-dev \
   libzstd-dev poppler-utils
@@ -188,9 +186,9 @@ needs at run time). The GUI libraries matter only for `anser`.
 
 ```bash
 cd desktop
-cargo build --release -p anser-server            # the server only (fast; no GPUI)
+cargo build --release -p anser-server            # the headless server
 ANSER_HOME=~/.local/share/anser-server target/release/anser-server serve   # http://127.0.0.1:8787 (the default home outside a checkout)
-cargo run --release -p anser-desktop              # the desktop app (first build ~2 min)
+cargo run --locked --release --manifest-path nsh-app/Cargo.toml -- --demo
 scripts/install.sh                                  # or install it for this user (launcher + icon)
 ```
 
@@ -198,7 +196,7 @@ From a checkout, `ANSER_HOME` defaults to the repo root (`data/`,
 `transactions/` and `.env` there, all gitignored). On first start the app
 opens a setup wizard: where the data lives, your account, currency, sources.
 
-The web app: `rustup target add wasm32-unknown-unknown`, the matching
+The web app needs NSH 0.10.1 with the web component, `rustup target add wasm32-unknown-unknown`, the matching
 `wasm-bindgen-cli`, then `desktop/scripts/build-web.sh --install URL` (or the
 Doctor page's *Install web app on the server*).
 
@@ -226,9 +224,10 @@ The full table, with every flag and environment variable:
 
 ```bash
 cd desktop
-cargo test --workspace                                             # everything, data-free
+cargo test --workspace                                             # shared code and server
 ANSER_PARITY_DIR=$PWD/../data/parity cargo test --workspace      # + the optional private golden tests
-RUSTC_BOOTSTRAP=wasm_thread cargo check -p anser-web --target wasm32-unknown-unknown
+cargo test --locked --manifest-path nsh-app/Cargo.toml
+cargo check --locked --manifest-path nsh-app/Cargo.toml --lib --target wasm32-unknown-unknown
 ```
 
 Tests that need personal data read `$ANSER_PARITY_DIR` (a gitignored
@@ -238,13 +237,11 @@ what the app computes from the replica) across every change. Everything
 else runs on synthetic data. See
 [desktop/server/README.md](desktop/server/README.md) for the list.
 
-## Screenshots
+## Demo
 
-`cargo run -p anser-shots --release` (in `desktop/`) builds the web app
-and the server, starts them on the demo household with a pinned date, and
-captures every page through headless Chrome: same commit, same pixels.
-`desktop/shots/hero.html` lays out the banner above.
-Details: [desktop/README.md](desktop/README.md#screenshots).
+Run `anser --demo` or open `/app/?demo=1` on your server. Use this synthetic
+household for all screenshots. The [client guide](desktop/nsh-app/README.md)
+covers the pages, keyboard shortcuts and differences between desktop and web.
 
 ## Deploy
 
@@ -285,8 +282,7 @@ the server stays on the tailnet, never on the public internet.
 
 ## Built with
 
-Written in Rust on [GPUI](https://gpui.rs) and
-[gpui-kit](https://gpui-kit.com), with SQLite, age and XChaCha20-Poly1305.
+Written in Rust on [NSH](https://github.com/longbridge/nsh), with SQLite, age and XChaCha20-Poly1305.
 The project has been coded primarily by
 [Claude Opus 5.5](https://www.anthropic.com/claude) (Anthropic) through
 [Claude Code](https://claude.com/claude-code), with

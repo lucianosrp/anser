@@ -117,12 +117,12 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ env.ANSER_VERSION }}
-      - name: System libraries (GPUI, keyring)
+      - name: System libraries (NSH, keyring)
         working-directory: .
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            pkg-config libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev \
             libxcb1-dev libxcb-xkb-dev libasound2-dev libdbus-1-dev libssl-dev \
             libzstd-dev poppler-utils
@@ -131,18 +131,21 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          workspaces: desktop
+          workspaces: desktop/nsh-app
           key: release-desktop
       - name: Build anser
-        run: cargo build --release --locked -p anser-desktop --bin anser
+        run: |
+          cargo build --release --locked --manifest-path nsh-app/Cargo.toml --bin anser-nsh --target-dir nsh-app/target
+          nsh-app/target/release/anser-nsh --version
       - name: Pack
         working-directory: .
         run: |
-          bin=desktop/target/release/anser
+          bin=desktop/nsh-app/target/release/anser
+          cp "$bin-nsh" "$bin"
           test -x "$bin"
           file "$bin"
           mkdir -p dist
-          tar -I "xz -9 -T0" -cf "dist/anser-x86_64-linux.tar.xz" -C "$(dirname "$bin")" anser -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md
+          tar -I "xz -9 -T0" -cf "dist/anser-x86_64-linux.tar.xz" -C "$(dirname "$bin")" anser -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md -C desktop/nsh-app/assets/icons LICENSE-LUCIDE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: anser-x86_64-linux
@@ -180,14 +183,28 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cargo/bin/wasm-bindgen
-          key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('desktop/Cargo.lock') }}
+          key: wasm-bindgen-${{ runner.os }}-${{ hashFiles('desktop/nsh-app/Cargo.lock') }}
       - name: wasm-bindgen-cli (Cargo.lock version)
         run: |
-          want=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+          want=$(grep -A1 '^name = "wasm-bindgen"$' nsh-app/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
           have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
           if [[ "$have" != "$want" ]]; then
             cargo install wasm-bindgen-cli --version "$want" --locked
           fi
+      - name: Native dependencies for NSH metadata generation
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libdbus-1-dev libssl-dev
+      - name: Install pinned NSH CLI and web runtime
+        run: |
+          mkdir -p "$HOME/.nsh"
+          for name in nsh-linux-x86_64 nsh-web; do
+            curl -fsSL --retry 4 "https://github.com/longbridge/nsh/releases/download/v0.10.1/$name.tar.gz" -o "$name.tar.gz"
+          done
+          echo "2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6  nsh-linux-x86_64.tar.gz" | sha256sum -c -
+          echo "e116f1238110b28cc9418fbd09a467998222819ac1ed259925b755b9c8b9c79f  nsh-web.tar.gz" | sha256sum -c -
+          for name in nsh-linux-x86_64 nsh-web; do
+            tar xzf "$name.tar.gz" -C "$HOME/.nsh" --strip-components=1
+          done
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       - name: Build the web app
         run: scripts/build-web.sh
       - name: Pack
@@ -195,10 +212,10 @@ jobs:
         run: |
           out=desktop/target/webapp
           test -f "$out/index.html"
-          test -f "$out/anser_web.js"
-          test -f "$out/anser_web_bg.wasm"
+          test -s "$out"/nsh-start.*.js
+          test -s "$out"/nsh.*.wasm
           mkdir -p dist
-          tar -I "xz -9 -T0" -cf "dist/anser-web.tar.xz" -C "$out" . -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md -C desktop/web/fonts OFL.txt LICENSE-DejaVu.txt LICENSE.txt
+          tar -I "xz -9 -T0" -cf "dist/anser-web.tar.xz" -C "$out" . -C "$PWD" LICENSE THIRD_PARTY_NOTICES.md -C desktop/nsh-app/assets/fonts OFL.txt LICENSE-DejaVu.txt LICENSE.txt -C ../icons LICENSE-LUCIDE
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: anser-web

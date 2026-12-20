@@ -1,4 +1,4 @@
-//! The web app: the desktop app's wasm build (desktop/web), served from the
+//! The web app: the desktop app's wasm build (desktop/nsh-app), served from the
 //! data tree so installing it is copying files, no rebuild of the server.
 //!
 //! * `GET /app/` (and `/` once installed) -> `data/webapp/index.html`;
@@ -6,9 +6,7 @@
 //!   when the client accepts gzip (the build script writes one for the
 //!   wasm). Files carry an ETag and `Cache-Control: no-cache`, so a phone
 //!   revalidates instead of downloading the wasm again.
-//! * `GET /sw.js` -> the bundle's service worker, from the root so it may
-//!   control `/` as well as `/app/` (an installable app). no-cache like the
-//!   rest: the browser checks it for a new build on every navigation.
+//! * `GET /sw.js` retires the legacy shell cache on existing devices.
 //! * `GET /api/ledger.json` -> every ledger row (`anser_core::Ledger`,
 //!   the same rows the desktop app reads from its SQLite replica), gzipped
 //!   when accepted. The browser can't open SQLite.
@@ -23,16 +21,13 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ ensure, Context, Result};
 use serde_json::{json, Value};
 
 use anser_engine::config;
 
 /// Upper bound for one install request (the wasm, its .gz, glue, fonts).
 pub const MAX_INSTALL_BYTES: usize = 128 * 1024 * 1024;
-/// The files a bundle must have.
-pub const REQUIRED: [&str; 3] = ["index.html", "anser_web.js", "anser_web_bg.wasm"];
-
 pub fn dir() -> PathBuf {
     config::root_data_dir().join("webapp")
 }
@@ -149,13 +144,7 @@ pub fn install(parts: &[(String, Vec<u8>)]) -> Result<Value> {
     for (name, _) in parts {
         ensure!(valid_name(name), "bad file name {name:?}");
     }
-    for req in REQUIRED {
-        ensure!(parts.iter().any(|(n, d)| n == req && !d.is_empty()), "the bundle has no {req}");
-    }
-    let wasm = &parts.iter().find(|(n, _)| n == "anser_web_bg.wasm").context("no wasm")?.1;
-    if !wasm.starts_with(b"\0asm") {
-        bail!("anser_web_bg.wasm is not WebAssembly");
-    }
+    anser_core::webapp::validate(parts)?;
     let root = config::root_data_dir();
     std::fs::create_dir_all(&root)?;
     let new = root.join("webapp.new");
