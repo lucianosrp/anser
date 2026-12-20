@@ -45,7 +45,7 @@ palette, the unlock screen for a passphrase-encrypted copy (set
 `ANSER_DESKTOP_PASSPHRASE` meanwhile), the compact phone layout, the
 collapsed sidebar, the accounts menu, matugen / Omarchy accents and glass's
 transparent window. The web build (`nsh run --target web`) needs an `nsh` CLI
-of the crates' version (0.8.1).
+of the crates' version (0.10.1).
 
 ## How it is built
 
@@ -69,3 +69,12 @@ NSH notes worth knowing:
 - `font_weight` isn't reactive; colors and sizes take closures.
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).
+
+### NSH 0.10.1
+
+Keep the CLI and crates on the same release. Check with `nsh --version`
+and `cargo test --locked`. The [0.10 release notes](https://github.com/longbridge/nsh/releases/tag/v0.10.0)
+cover linked signals, async computed values and loading boundaries. These
+are worth evaluating for dependent filters and slow page loads. The
+[0.10.1 patch](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
+keeps the 0.10 API.
