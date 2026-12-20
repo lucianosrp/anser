@@ -191,8 +191,13 @@ jobs:
           if [[ "$have" != "$want" ]]; then
             cargo install wasm-bindgen-cli --version "$want" --locked
           fi
-      - name: Native dependencies for NSH metadata generation
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libdbus-1-dev libssl-dev
+      - name: Install NSH metadata and WebAssembly build dependencies
+        run: |
+          sudo apt-get update
+          # zstd-sys uses llvm-ar after the runner’s Swift toolchain is removed.
+          sudo apt-get install -y --no-install-recommends clang llvm libgtk-4-dev libdbus-1-dev libssl-dev
+          clang --version
+          llvm-ar --version
       - name: Install pinned NSH CLI and web runtime
         run: |
           mkdir -p "$HOME/.nsh"
