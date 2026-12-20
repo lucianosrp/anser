@@ -1,5 +1,4 @@
-//! The theme: the GPUI app's palettes (desktop/app/src/theme.rs, `warm` and
-//! `named`) and its `theme.toml`, as NSH theme tokens. Every token holds its
+//! Anser palettes and theme.toml as NSH tokens. Every token holds its
 //! light and its dark color, so dark / light is a color scheme switch
 //! (`set_color_scheme`) and the page needs no rebuild.
 //!
@@ -59,12 +58,12 @@ pub fn set_terminal(on: bool) {
 }
 
 /// The terminal palette's font, bundled (JetBrains Mono NL, OFL:
-/// desktop/web/fonts), and its faces.
+/// desktop/nsh-app/assets/fonts), and its faces.
 pub const TERMINAL_FONT: &str = "JetBrains Mono NL";
 pub const TERMINAL_FONTS: [&[u8]; 3] = [
-    include_bytes!("../../web/fonts/JetBrainsMonoNL-Regular.ttf"),
-    include_bytes!("../../web/fonts/JetBrainsMonoNL-Medium.ttf"),
-    include_bytes!("../../web/fonts/JetBrainsMonoNL-Bold.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoNL-Regular.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoNL-Medium.ttf"),
+    include_bytes!("../assets/fonts/JetBrainsMonoNL-Bold.ttf"),
 ];
 
 fn expand(p: &str) -> PathBuf {

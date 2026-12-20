@@ -1,18 +1,5 @@
 #!/usr/bin/env bash
-# Build the web app: the desktop app's pages compiled to wasm (desktop/web),
-# plus its JS glue and index.html, into one flat directory the server serves
-# at /app/ (and at / once installed).
-#
-#   desktop/scripts/build-web.sh [OUT]                 build into OUT (default desktop/target/webapp)
-#   desktop/scripts/build-web.sh [OUT] --install URL   build, then install it (anser-server install-webapp; *.ts.net via MagicDNS)
-#
-# Needs (user toolchain, no system packages):
-#   rustup target add wasm32-unknown-unknown
-#   cargo install wasm-bindgen-cli --version 0.2.129   (must match Cargo.lock's wasm-bindgen)
-#
-# gpui's web backend pulls in wasm_thread, which uses one unstable feature
-# even when the page runs single-threaded; RUSTC_BOOTSTRAP=wasm_thread lets
-# stable rustc build that one crate and nothing else.
+# Package NSH for anser-server. Usage: build-web.sh [OUT] [--install URL]
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -21,12 +8,12 @@ install_url=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --install) install_url="${2:?--install needs the server URL}"; shift 2 ;;
-    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2p' "$0"; exit 0 ;;
     *) out="$1"; shift ;;
   esac
 done
 
-want=$(grep -A1 '^name = "wasm-bindgen"$' "$here/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+want=$(grep -A1 '^name = "wasm-bindgen"$' "$here/nsh-app/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
 have=$(wasm-bindgen --version 2>/dev/null | awk '{print $2}' || true)
 if [[ -z "$have" ]]; then
   echo "wasm-bindgen not found: cargo install wasm-bindgen-cli --version $want" >&2; exit 1
@@ -37,31 +24,24 @@ fi
 rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown \
   || { echo "missing target: rustup target add wasm32-unknown-unknown" >&2; exit 1; }
 
-# ANSER_WEB_OPT: the wasm's opt-level (default s; 3 trades size for speed)
-( cd "$here" && RUSTC_BOOTSTRAP=wasm_thread CARGO_PROFILE_RELEASE_OPT_LEVEL="${ANSER_WEB_OPT:-s}" \
-    cargo build -p anser-web --target wasm32-unknown-unknown --release --locked )
-
-rm -rf "$out"
-mkdir -p "$out"
-wasm-bindgen --target web --no-typescript --out-dir "$out" \
-  "$here/target/wasm32-unknown-unknown/release/anser_web.wasm"
-# the installable-app files: manifest, icons (rendered once from icon.svg
-# with rsvg-convert and committed), and the service worker, whose cache is
-# named after this build so a phone picks up a new one (web/sw.js)
-cp "$here/web/index.html" "$here/web/manifest.webmanifest" "$here/web/icon.svg" "$here"/web/icons/*.png "$out/"
-build=$(cat "$out/anser_web_bg.wasm" "$out/anser_web.js" "$out/index.html" "$out/manifest.webmanifest" "$out/icon.svg" | sha256sum | cut -c1-12)
-sed "s/__BUILD__/$build/" "$here/web/sw.js" > "$out/sw.js"
-# the server sends the .gz to clients that accept gzip (all browsers)
-gzip -9 -k "$out/anser_web_bg.wasm"
-gzip -9 -k "$out/anser_web.js"
-
-wasm=$(stat -c %s "$out/anser_web_bg.wasm")
-wgz=$(stat -c %s "$out/anser_web_bg.wasm.gz")
-total=$(du -sb "$out" | cut -f1)
-mb() { awk -v b="$1" 'BEGIN { printf "%.1f", b / 1048576 }'; }
-echo "web app in $out (build $build)"
-echo "  wasm $(mb "$wasm") MB ($(mb "$wgz") MB gzipped, what a browser downloads)"
-echo "  bundle $(mb "$total") MB on disk"
+[[ $(nsh --version | awk '{print $2}') == 0.10.1 ]] || { echo "NSH 0.10.1 required" >&2; exit 1; }
+mkdir -p "$(dirname "$out")"
+stage=$(mktemp -d "$(dirname "$out")/.nsh-build.XXXXXX")
+stage=$(realpath "$stage")
+trap 'rm -rf "$stage"' EXIT
+(cd "$here/nsh-app" && nsh package --target web -o "$stage")
+site="$stage/Anser"
+# The same document serves / and /app/. All assets live under /app/.
+sed -i 's|<head>|<head><base href="/app/">|' "$site/index.html"
+rm -f "$site/index.html.br"
+gzip -9 -c "$site/index.html" > "$site/index.html.gz"
+cp "$here/nsh-app/retire-sw.js" "$site/sw.js"
+test -s "$site/index.html"
+if [[ -e "$out" ]]; then
+  [[ -f "$out/index.html" || -z $(ls -A "$out") ]] || { echo "Unexpected output directory" >&2; exit 1; }
+  mv "$out" "$stage/previous"
+fi
+mv "$site" "$out" || { mv "$stage/previous" "$out"; exit 1; }
 
 if [[ -n "$install_url" ]]; then
   # anser-server, not curl: it resolves *.ts.net through MagicDNS when a VPN

@@ -1,7 +1,6 @@
-//! Anser on NSH (nsh.dev): the desktop app's pages, ported from the GPUI app
-//! (desktop/app), on the same data and logic (anser-core).
+//! The NSH desktop and web clients share their pages and anser-core data.
 //!
-//! The shell: the sidebar (every page, grouped as in the GPUI app), the
+//! The shell includes the sidebar, the
 //! header (title, the local copy's state as a pill that syncs, privacy and
 //! dark / light), the keyboard (Ctrl+1…9, Ctrl+Y, Ctrl+U, Ctrl+, for pages;
 //! Ctrl+R sync; Ctrl+K the search palette, palette.rs; Ctrl+H privacy;
@@ -20,10 +19,8 @@ pub mod category;
 pub mod charts;
 pub mod filterbar;
 #[cfg(not(target_family = "wasm"))]
-#[path = "../../app/src/downloads.rs"]
 pub mod downloads;
 #[cfg(not(target_family = "wasm"))]
-#[path = "../../app/src/formats.rs"]
 pub mod formats;
 pub mod fmt;
 pub mod icon;

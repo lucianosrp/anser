@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 license = "MIT"
-description = "Anser's desktop app on NSH (nsh.dev): the GPUI pages (desktop/app) ported one at a time."
+description = "Anser's desktop app on NSH (nsh.dev): native and web clients."
 
 # Its own workspace, so NSH stays out of desktop/'s lockfile and builds: build
 # from this folder, `cargo build --release` (flock'd like every build here).
@@ -17,19 +17,20 @@ anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
 env_logger = "0.11"
 log = "0.4"
-# no config dir on the web: its calls answer None (as desktop/web does)
+# no config dir on the web: its calls answer None (on wasm)
 dirs = "7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
 
 # Desktop only: the local replica (SQLite + export bundle) and the logic the
-# pages share with the GPUI app; the keyring unlocks an encrypted copy without
+# pages share with the server; the keyring unlocks an encrypted copy without
 # asking; --demo builds the demo household (made-up data) with the engine.
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
 rusqlite = { version = "0.41", features = ["bundled"] }
 anser-core = { path = "../core", features = ["keyring"] }
 anser-engine = { path = "../engine" }
+anser-server = { path = "../server" }
 
 # The web build (`nsh package --target web`): no SQLite, no filesystem, no HTTP
 # client; the ledger arrives as JSON from the server that served the page, as in

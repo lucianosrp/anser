@@ -6,7 +6,7 @@ Release tarballs ship this file and LICENSE next to the binary.
 
 ## Brand logos
 
-`desktop/app/assets/logos/` holds 46 brand logos as SVG paths from
+`desktop/nsh-app/assets/logos/` holds 46 brand logos as SVG paths from
 [Simple Icons](https://simpleicons.org) 16.33.0, released under CC0 1.0
 (`LICENSE.simple-icons.md`). CC0 covers the SVG paths only. The brands
 themselves, their names and their marks remain the trademarks of their
@@ -16,14 +16,14 @@ them. Simple Icons' own notice is in `DISCLAIMER.simple-icons.md`. See
 
 ## Icons
 
-The UI icons come from [Lucide](https://lucide.dev) through `gpui-kit-assets`:
+The UI icons come from [Lucide](https://lucide.dev) in `desktop/nsh-app/assets/icons`:
 ISC license (Copyright (c) 2026 Lucide Icons and Contributors), with the
 icons derived from Feather under the MIT license (Copyright (c) 2013-present
-Cole Bemis). The full text ships in the `gpui-kit-assets` crate (`LICENSE-LUCIDE`).
+Cole Bemis). The full text ships in the same directory (`LICENSE-LUCIDE`).
 
 ## Fonts
 
-In `desktop/web/fonts/` (the desktop app embeds the same files):
+In `desktop/nsh-app/assets/fonts/` (the desktop app embeds the same files):
 
 - Noto Sans, Noto Sans Mono and Noto Serif Italic, subset. Copyright 2022 The
   Noto Project Authors. SIL Open Font License 1.1.
@@ -33,9 +33,9 @@ In `desktop/web/fonts/` (the desktop app embeds the same files):
   Inc.; DejaVu changes are in the public domain. Bitstream Vera / DejaVu Fonts
   License.
 
-Full texts: `desktop/web/fonts/OFL.txt` and
-`desktop/web/fonts/LICENSE-DejaVu.txt`; the per-file summary is
-`desktop/web/fonts/LICENSE.txt`.
+Full texts: `desktop/nsh-app/assets/fonts/OFL.txt` and
+`desktop/nsh-app/assets/fonts/LICENSE-DejaVu.txt`; the per-file summary is
+`desktop/nsh-app/assets/fonts/LICENSE.txt`.
 
 ## Data
 
@@ -62,12 +62,10 @@ dependencies). The licenses of the crates in the build, from `cargo metadata`:
 - MPL-2.0, used unmodified from crates.io: `dwrote`, `nucleo-matcher`,
   `option-ext` (and `cbindgen`, a build tool). Their source is on crates.io
   and in each crate's repository.
-- [GPUI](https://gpui.rs) (the `gpui-pre-*` crates) and
-  [gpui-kit](https://gpui-kit.com) (`gpui-kit`, `gpui-kit-assets`) are
-  Apache-2.0.
+- [NSH](https://github.com/longbridge/nsh) is distributed under Apache-2.0.
 - SQLite, bundled through `libsqlite3-sys`, is in the public domain.
 - zstd (`zstd`, `zstd-sys`): BSD-3-Clause.
-- FreeType, linked by the desktop app through GPUI's font stack
+- FreeType, linked by the desktop app through the system font stack
   (`freetype-sys`): used under the FreeType License. Portions of this software
   are copyright © The FreeType Project (www.freetype.org). All rights
   reserved.

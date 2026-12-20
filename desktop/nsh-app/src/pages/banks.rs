@@ -302,4 +302,3 @@ fn group_block(g: &Group, today: NaiveDate, pct: f64, share: &dyn Fn(f64) -> f64
                 .child(num(format!("{:.0}%", share(a.base)), if compact { 36. } else { 48. }).text_color(muted))
         }))))
 }
-

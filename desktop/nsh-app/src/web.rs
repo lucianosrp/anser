@@ -1,5 +1,4 @@
-//! The browser's side of the app (the wasm build only; desktop/web is the
-//! GPUI app's twin of this file): `fetch()` on the page's own origin with
+//! The NSH browser client uses same-origin fetch with
 //! the session cookie for every call `anser_core::client` makes, the
 //! sign-in's resume key and the look kept in localStorage, and the `?demo=1`
 //! switch. The server that served the page is the server: the packaged site

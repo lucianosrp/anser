@@ -23,7 +23,7 @@ const CARD: f32 = 520.;
 const CARD_MIN_H: f32 = 400.;
 /// The welcome card's italic accent line (Noto Serif Italic, OFL, subset).
 const ACCENT_FONT: &str = "Noto Serif";
-const ACCENT_BYTES: &[u8] = include_bytes!("../../../web/fonts/NotoSerif-Italic-subset.ttf");
+const ACCENT_BYTES: &[u8] = include_bytes!("../../assets/fonts/NotoSerif-Italic-subset.ttf");
 
 /// The wizard, over the whole window.
 pub fn render(wiz: Wiz) -> View {

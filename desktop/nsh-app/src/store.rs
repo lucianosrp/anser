@@ -1,10 +1,6 @@
-//! The data the pages draw: the local replica (the SQLite ledger and the
-//! export bundle the GPUI app syncs into its profile folder), read once at
-//! start, off the UI thread.
-//!
-//! This app doesn't sync yet: it reads the copy the GPUI app keeps current
-//! (`anser_core::cache`). `--demo` builds the demo household (made-up data)
-//! into the demo profile's folder first, as the GPUI app's demo does.
+//! The native client reads a synced profile off the UI thread. The web
+//! client fetches the ledger and export concurrently from the same origin.
+//! Demo data stays in its own profile.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;

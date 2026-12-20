@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   CARGO_NET_RETRY: 10
-  # no debug info: the GPUI workspace's debug build otherwise outgrows the
+  # no debug info: the NSH workspace's debug build otherwise outgrows the
   # runner's disk (tens of GB)
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_PROFILE_TEST_DEBUG: 0
@@ -40,12 +40,12 @@ jobs:
           sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h /
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: System libraries (GPUI, keyring)
+      - name: System libraries (NSH, keyring)
         working-directory: .
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            pkg-config libgtk-4-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libfontconfig-dev libfreetype-dev libx11-xcb-dev \
             libxcb1-dev libxcb-xkb-dev libasound2-dev libdbus-1-dev libssl-dev \
             libzstd-dev poppler-utils
@@ -56,7 +56,9 @@ jobs:
         with:
           workspaces: desktop
       - name: Test (builds the whole workspace)
-        run: cargo test --workspace --locked
+        run: |
+          cargo test --workspace --locked
+          cargo test --manifest-path nsh-app/Cargo.toml --locked
       - name: Disk left
         if: always()
         working-directory: .
@@ -77,11 +79,7 @@ jobs:
           workspaces: desktop
           key: wasm
       - name: Check the web build
-        env:
-          RUSTC_BOOTSTRAP: wasm_thread
-        run: cargo check -p anser-web --target wasm32-unknown-unknown --locked
-      - name: Service worker tests
-        run: node --test web/sw.test.mjs
+        run: cargo check --manifest-path nsh-app/Cargo.toml --lib --target wasm32-unknown-unknown --locked
 
   audit:
     name: Dependency advisories (cargo-audit)
@@ -100,4 +98,6 @@ jobs:
       - name: Install cargo-audit
         run: command -v cargo-audit || cargo install cargo-audit --locked
       - name: Audit Cargo.lock
-        run: cargo audit
+        run: |
+          cargo audit
+          cargo audit --file nsh-app/Cargo.lock

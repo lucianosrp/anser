@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install anser for this user so launchers (fuzzel, rofi, the dock)
-# find it, with an icon in the current accent color.
+# find it, with an icon for the launcher color.
 #
 #   desktop/scripts/install.sh              build (release) + install
 #   desktop/scripts/install.sh --uninstall  remove what install put in place
@@ -32,13 +32,14 @@ if [[ "${1:-}" == "--uninstall" ]]; then
 fi
 
 echo "==> building (release)"
-cargo build --release -p anser-desktop --manifest-path "$here/Cargo.toml"
+cargo build --release --locked --manifest-path "$here/nsh-app/Cargo.toml" --target-dir "$here/target"
 
 echo "==> linking $bin"
 mkdir -p "$(dirname "$bin")"
-ln -sfn "$here/target/release/anser" "$bin"
+ln -sfn "$here/target/release/anser-nsh" "$bin"
 
-echo "==> icon in the current accent"
+echo "==> icon for the launcher"
+mkdir -p "$(dirname "$icon")"
 "$bin" --icon "$icon"
 
 echo "==> launcher entry"

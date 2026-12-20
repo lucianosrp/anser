@@ -1,4 +1,4 @@
-//! The web app (the desktop app built for the browser, `desktop/web`):
+//! The web app (the desktop app built for the browser, `desktop/nsh-app`):
 //! build the bundle, then install it on the server. Blocking: call these
 //! off the UI thread. The Doctor page's "install the web app on the
 //! server" is [`build_and_install`].
@@ -13,8 +13,27 @@ use std::time::Duration;
 
 use anyhow::{bail, ensure, Context, Result};
 
-/// Files the server requires in a bundle.
-pub const REQUIRED: [&str; 3] = ["index.html", "anser_web.js", "anser_web_bg.wasm"];
+/// NSH hashes the runtime filenames. Validate the actual entry point
+/// and its local dependencies before replacing the installed application.
+pub fn validate(files: &[(String, Vec<u8>)]) -> Result<()> {
+    let get = |name: &str| files.iter().find(|(n, b)| n == name && !b.is_empty())
+        .map(|(_, b)| b.as_slice()).with_context(|| format!("missing {name}"));
+    let html = std::str::from_utf8(get("index.html")?)?;
+    let mut runtime = false;
+    let mut start = false;
+    for name in html.split('"') {
+        let name = name.strip_prefix("./").unwrap_or(name);
+        if name.ends_with(".wasm") {
+            ensure!(get(name)?.starts_with(b"\0asm"), "invalid WebAssembly in {name}");
+            runtime |= name.starts_with("nsh.");
+        } else if name.ends_with(".js") || name.ends_with(".css") || name.ends_with(".bin") || name.ends_with(".webmanifest") {
+            get(name)?;
+            start |= name.starts_with("nsh-start.") && name.ends_with(".js");
+        }
+    }
+    ensure!(runtime && start, "missing NSH runtime or startup script");
+    Ok(())
+}
 
 /// `desktop/` of the checkout this binary was built from.
 pub fn desktop_dir() -> PathBuf {
@@ -51,7 +70,7 @@ pub fn toolchain() -> Option<Missing> {
     if !script.is_file() {
         return Some(Missing { why: "this app wasn't built from a checkout (no scripts/build-web.sh)".into(), commands: vec![] });
     }
-    let want = std::fs::read_to_string(desktop_dir().join("Cargo.lock")).ok().and_then(|l| locked_version(&l, "wasm-bindgen"));
+    let want = std::fs::read_to_string(desktop_dir().join("nsh-app/Cargo.lock")).ok().and_then(|l| locked_version(&l, "wasm-bindgen"));
     let run = |cmd: &str, args: &[&str]| Command::new(cmd).args(args).output().ok().filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
     let mut why = Vec::new();
@@ -59,6 +78,10 @@ pub fn toolchain() -> Option<Missing> {
     if !run("rustup", &["target", "list", "--installed"]).is_some_and(|t| t.lines().any(|l| l.trim() == "wasm32-unknown-unknown")) {
         why.push("the wasm32 target".to_string());
         commands.push("rustup target add wasm32-unknown-unknown".to_string());
+    }
+    if !run("nsh", &["--version"]).is_some_and(|s| s.split_whitespace().nth(1) == Some("0.10.1")) {
+        why.push("NSH 0.10.1".into());
+        commands.push("Install the NSH 0.10.1 CLI and web runtime from github.com/longbridge/nsh/releases/tag/v0.10.1".into());
     }
     let have = run("wasm-bindgen", &["--version"]).and_then(|v| v.split_whitespace().nth(1).map(String::from));
     let install = format!("cargo install wasm-bindgen-cli --version {}", want.as_deref().unwrap_or("<Cargo.lock's wasm-bindgen>"));
@@ -118,9 +141,7 @@ pub fn bundle_files(dir: &Path) -> Result<Vec<(String, Vec<u8>)>> {
         files.push((name, std::fs::read(entry.path())?));
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
-    for req in REQUIRED {
-        ensure!(files.iter().any(|(n, _)| n == req), "{} has no {req}: build it first", dir.display());
-    }
+    validate(&files)?;
     Ok(files)
 }
 
@@ -176,11 +197,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hashed_assets_must_match_the_entry_point() {
+        let mut files = vec![
+            ("index.html".into(), br#"<script src="nsh-start.abc.js"></script>["nsh.123.wasm"]"#.to_vec()),
+            ("nsh-start.abc.js".into(), b"start()".to_vec()),
+            ("nsh.123.wasm".into(), b"\0asm".to_vec()),
+        ];
+        validate(&files).unwrap();
+        files[2].1 = b"invalid".to_vec();
+        assert!(validate(&files).is_err());
+        files[2] = ("nsh.456.wasm".into(), b"\0asm".to_vec());
+        assert!(validate(&files).is_err());
+    }
+
+    #[test]
     fn reads_the_locked_version() {
         let lock = "[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.129\"\nsource = \"x\"\n";
         assert_eq!(locked_version(lock, "wasm-bindgen").as_deref(), Some("0.2.129"));
         assert_eq!(locked_version(lock, "gpui"), None);
-        let real = std::fs::read_to_string(desktop_dir().join("Cargo.lock")).unwrap();
+        let real = std::fs::read_to_string(desktop_dir().join("nsh-app/Cargo.lock")).unwrap();
         assert!(locked_version(&real, "wasm-bindgen").is_some());
     }
 }

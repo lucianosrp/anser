@@ -13,7 +13,7 @@ HTML pages of its own.
 
 ```bash
 cd desktop
-cargo build -p anser-server --release      # never the app crate: GPUI is slow to build
+cargo build -p anser-server --release      # headless server only
 target/release/anser-server serve              # 127.0.0.1:8787
 ```
 
@@ -750,7 +750,7 @@ files that only the new definition reads are picked up.
 
 ## The web app
 
-`data/webapp/` holds the browser build of the desktop app
+`data/webapp/` holds the NSH browser build
 (`desktop/scripts/build-web.sh`). `GET /app/<file>` serves it (a `.gz`
 sibling when the client takes gzip; ETag + `no-cache`), and `/` serves its
 `index.html`. Until a bundle is installed, `/` and `/app/` answer a short page

@@ -1,32 +1,19 @@
-# anser-nsh: Anser on NSH
+# Anser on NSH
 
-The desktop app's pages, ported from the GPUI app (`desktop/app`) to
-[NSH](https://nsh.dev) (Longbridge's native UI framework: GTK 4 on Linux,
-AppKit on macOS, Win32 on Windows, real HTML on the web) one page at a time.
-The GPUI app keeps shipping until this one has every page; then the `anser`
-binary switches over.
-
-It reads the same data as the GPUI app: the local replica
-(`anser_core::cache`), with the same `anser-core` logic, and the same
-`theme.toml`, `budgets.toml` and `calendar.toml`. It syncs that replica
-itself (Ctrl+R or the status pill; on start when the copy is over an hour
-old). A passphrase-encrypted copy opens behind an unlock screen
-(`ANSER_DESKTOP_PASSPHRASE` still skips it), with Start over for a lost key.
+The native and web clients share Rust pages and `anser-core`. The desktop
+app reads the local replica and syncs on startup when it is over an hour
+old. Ctrl+R or the status pill requests a fresh copy. The web client
+fetches the ledger and export from the server serving the page.
 
 ```sh
 cd desktop/nsh-app
-cargo build --release                 # its own workspace: NSH stays out of desktop/'s lockfile
-../target/release/anser-nsh           # your local copy
-../target/release/anser-nsh --demo    # the demo household, made-up data
-cargo test --release
+cargo run --release --locked -- --demo
+cargo test --locked
 ```
 
-Build under the shared lock like every build here:
-`CARGO_TARGET_DIR=$PWD/../target flock -o -w 3600 ../target/.build.lock cargo build --release`.
+## Pages and controls
 
-## What's ported
-
-- **The shell:** the sidebar (every page in the GPUI app's groups and order,
+- **The shell:** the sidebar (every page in navigation order,
   hidden when the server has nothing for it, key hints), the header (title,
   the local copy's age or the demo pill, privacy, dark / light), the keys
   (Ctrl+1…9, Ctrl+Y, Ctrl+U, Ctrl+, for pages; Ctrl+H privacy; Ctrl+T dark /
@@ -88,8 +75,7 @@ Build under the shared lock like every build here:
   accounts and pockets, the currency mix, cash over time, net cashflow per
   month (in up, out down), and what you're owed (deposits, the partner,
   reimbursements; the same card Overview's tile opens).
-- **Investments, with Broker folded in** (the GPUI app had two pages that
-  said much the same twice). An account picker (All, Broker, FlexInvest,
+- **Investments, with Broker folded in**. An account picker (All, Broker, FlexInvest,
   Crypto, Revolut) over six tabs, every tab reading the picked account; the
   Broker key opens it on the broker. Overview: everything against the
   benchmarks, the accounts, the next milestones; one account its value and
@@ -107,7 +93,7 @@ Build under the shared lock like every build here:
   one target system, the asset mix first and optional weights inside the
   broker with the next contribution's split, then the look-through and how
   the holdings move together. All its settings live in invest.toml (the
-  GPUI app's targets.toml is read while it has no weights); the demo keeps
+  legacy targets.toml is read while it has no weights); the demo keeps
   them for the session and never reads yours.
 - **Crypto:** holdings, the gain (one tile, or recurring buys and all coins
   apart when coins came in from elsewhere), BTC's average cost, the prices
@@ -143,8 +129,8 @@ Build under the shared lock like every build here:
   last, with its gaps, over 12 months or all time; a bank behind the broker
   or an exchange is called out (its transfers count twice until the
   statement is uploaded). A press opens a source's span, gaps and lag under
-  its row (the GPUI page kept them in a tooltip).
-- **Setup wizard** (`src/onboarding/`): the GPUI first-run wizard over the
+  its row.
+- **Setup wizard** (`src/onboarding/`): the first-run wizard over the
   whole window (no sidebar, tab bar or banners). One centred card per step
   with the shared rules of `anser_core::onboarding`: welcome ("Get
   started" / "Just try it") → where (this machine's server, or another; on
@@ -167,9 +153,7 @@ Build under the shared lock like every build here:
   replica, the sources, phone access with its QR code, the web app, the
   theme, the logos and the config files, each filling in as it lands, with
   the same one-press fixes (sync, server setup, a local server, pairing,
-  installing the web app) and system commands to copy. The launcher and GPU
-  rows are left out: the launcher belongs to the real app, and the GPU row
-  is about GPUI's renderer.
+  installing the web app) and system commands to copy.
 - **Upload:** drop bank, card or crypto exports anywhere in the window (any
   page: the page opens and takes them, and the window says "Drop to upload"
   while you drag) or "Choose files…". Each file is read here first (one per
@@ -215,13 +199,13 @@ Build under the shared lock like every build here:
   devices with Remove and Sign out, Delete all the server and/or this
   computer, behind a typed phrase).
 
-Every page and Settings tab of the GPUI app is here.
+
 
 ## Shell
 
 - **Collapsed sidebar** (`src/shell.rs`): Ctrl+B or the chevron at the foot
   of the sidebar; a 56 px rail of icons with tooltips, saved as
-  `sidebar_collapsed` in theme.toml (the GPUI app's key).
+  `sidebar_collapsed` in theme.toml.
 - **Compact (phone) layout**: under 600 px (times the zoom) the sidebar gives
   way to a bottom tab bar (Overview, Spending, Activity, Invest, More; More is
   a sheet with every page), the gutter shrinks, the header loses its
@@ -242,7 +226,7 @@ Every page and Settings tab of the GPUI app is here.
   demo checks (they would touch real accounts); the list is unit-tested.
 - **Saved filters** (`src/saved.rs`, the filter bar's "Saved" popover on
   Transactions and Spending): save the bar's query under a name, apply or
-  delete one. Same file and server setting as the GPUI app.
+  delete one.
 
 ## Not yet
 
@@ -255,11 +239,11 @@ Glass's transparent window. The web build
   privacy, dark, the projection's growth).
 - `src/store.rs`: loading the copy off the UI thread, the budgets and the
   calendar.
-- `src/theme.rs`: the GPUI app's palettes as NSH theme tokens, both modes in
+- `src/theme.rs`: Anser's palettes as NSH theme tokens, both modes in
   each token, so dark / light is `set_color_scheme` with no rebuild.
 - `src/zoom.rs`: the zoom. Its `px` shadows NSH's in every file, so every
   length follows it; rem lengths follow the theme's `font-size` token.
-- `src/ui.rs`: the GPUI app's `ui.rs` pieces (cards, labels, chips, tiles,
+- `src/ui.rs`: shared components (cards, labels, chips, tiles,
   sparklines, the pace bar).
 - `src/charts.rs`: the charts the pages share: stacked bars (negative parts
   go down), and lines over time (fills, sized dots, a log axis drawn as ln v
@@ -268,10 +252,8 @@ Glass's transparent window. The web build
   arcs, stops, labels that dodge each other, and the hover tip.
 - `src/filterbar.rs`: the filter bar (chips, pickers, menus), shared by
   Transactions and Spending.
-- `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: the GPUI app's
-  formatting, logo matching and category icons, copied (they leave with the
-  GPUI app).
-- `src/pages/`: one file per page, as in `desktop/app/src/pages`;
+- `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: shared formatting, logo matching and category icons.
+- `src/pages/`: one file per page;
   Investments is a folder (`invest/`: the model computed once per load, a
   file per tab, the shared table and steppers).
 
@@ -294,19 +276,12 @@ NSH notes worth knowing:
 - A plot's tooltip *slot* is a JS-side name. From Rust, the hovered row goes
   to a readout above the chart (`on_hover_change`).
 
-## In a browser (web target)
+## In a browser
 
-The same app builds for the browser with NSH's web runtime (`nsh component list` shows `web`):
-
-```sh
-cd desktop/nsh-app
-CARGO_TARGET_DIR=~/repos/finance/desktop/target flock -o -w 3600 $CARGO_TARGET_DIR/.build.lock \
-  nsh package --target web -o /some/dir        # -> /some/dir/Anser (a static site, ~10 MB, wasm ~8 MB / 3 MB gzip)
-```
-
-It must be served from the server it talks to, same origin (the session cookie rides on `fetch`):
-put the `Anser` folder at `<ANSER_HOME>/data/webapp` (a symlink does) and open `<server>/app/`
-(`?demo=1` for the made-up household, no sign-in). Without a token it opens on the sign-in card.
+Run `desktop/scripts/build-web.sh` from the repository root. This packages
+NSH and sets the asset base for both `/` and `/app/`. Use the
+[deployment guide](../../DEPLOY.md#the-web-app) to install the result.
+Open `/app/?demo=1` for the demo or sign in to see your own data.
 
 How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 
@@ -322,7 +297,7 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 * `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Doctor, Backups,
   Assistants, This computer's copy (vault), Downloads, the unlock screen, the accounts menu.
 * `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
-  `/api/logout` then a reload, as the GPUI web build does. `ui::blocking` runs inline on wasm.
+  `/api/logout` then a reload. `ui::blocking` runs inline on wasm.
 
 Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
 and mapping an unknown bank's columns.
