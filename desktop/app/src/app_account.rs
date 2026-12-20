@@ -168,14 +168,14 @@ impl AnserApp {
         self.sync = super::SyncState::Running;
         cx.notify();
         cx.spawn(async move |this, cx| {
-            let l = client::send(Request::new("GET", "/api/ledger.json")).await;
-            let b = client::send(Request::new("GET", "/api/export.json")).await;
+            let (l, b) = anser_core::preload::join(
+                client::send(Request::new("GET", "/api/ledger.json")),
+                client::send(Request::new("GET", "/api/export.json")),
+            ).await;
             let res = match (l, b) {
                 (Ok(l), Ok(b)) if l.ok() && b.ok() => {
                     signin::note_status(200);
-                    let a = client::send(Request::new("GET", "/api/profile/avatar")).await;
-                    let pic = a.ok().filter(|a| a.status == 200 && a.body.starts_with(b"\x89PNG")).map(|a| a.body);
-                    let _ = anser_core::cache::set_avatar(pic.as_deref());
+                    anser_core::preload::set_avatar(None);
                     anser_core::preload::set(&l.body, &b.body).map_err(|e| format!("{e:#}"))
                 }
                 (Ok(l), Ok(b)) => {
@@ -203,6 +203,23 @@ impl AnserApp {
     pub(super) fn after_store(&mut self, bundle: &Bundle, cx: &mut Context<Self>) {
         crate::settings_sync::on_bundle(bundle, cx);
         crate::avatar::refresh(bundle.0.get("profile").unwrap_or(&serde_json::Value::Null), cx);
+        #[cfg(target_family = "wasm")]
+        if !anser_core::demo::active() && crate::avatar::picture(cx).is_none()
+            && anser_core::avatar::Spec::from_profile(&bundle.0["profile"]).has_picture() {
+            use anser_core::client::{self, Request};
+            let stamp = bundle.generated_at();
+            cx.spawn(async move |this, cx| {
+                let Ok(pic) = client::send(Request::new("GET", "/api/profile/avatar")).await else { return };
+                if pic.status == 200 && pic.body.starts_with(b"\x89PNG") {
+                    let _ = this.update(cx, |this, cx| {
+                        if this.store.as_ref().is_some_and(|s| s.bundle.generated_at() == stamp) {
+                            crate::avatar::set_picture(Some(pic.body), cx);
+                            cx.notify();
+                        }
+                    });
+                }
+            }).detach();
+        }
         let caps = Capabilities::of(bundle);
         let has_data = caps.sources.iter().any(|s| s.has_data);
         let configured = caps.sources.iter().any(|s| s.configured && s.kind != "bank" && s.kind != "card" && s.group != "funds" && s.kind != "crypto_wallet");

@@ -16,7 +16,17 @@ pub struct SyncReport {
 }
 
 fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
+    conditional_get(agent, url, limit, None)?.context("missing response body")
+}
+
+pub fn snapshot_tag(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("\"{}\"", crate::replica::hex_encode(&Sha256::digest(bytes)))
+}
+
+fn conditional_get(agent: &ureq::Agent, url: &str, limit: u64, tag: Option<&str>) -> Result<Option<Vec<u8>>> {
     let mut req = agent.get(url);
+    if let Some(tag) = tag { req = req.header("If-None-Match", tag); }
     if let Some(b) = crate::auth::bearer(&cache::server_url()) {
         req = req.header("Authorization", &b);
     }
@@ -25,16 +35,39 @@ fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
         crate::signin::note_status(401);
         bail!("{}", crate::signin::NOT_SIGNED_IN);
     }
+    if resp.status() == 304 && tag.is_some() { return Ok(None); }
     if resp.status() != 200 {
         bail!("GET {url}: HTTP {}", resp.status());
     }
+    bounded(resp.into_body().into_reader(), limit).map(Some).with_context(|| format!("reading {url}"))
+}
+
+fn bounded(reader: impl Read, limit: u64) -> Result<Vec<u8>> {
     let mut body = Vec::new();
-    resp.into_body()
-        .into_reader()
-        .take(limit)
-        .read_to_end(&mut body)
-        .with_context(|| format!("reading {url}"))?;
+    reader.take(limit + 1).read_to_end(&mut body)?;
+    anyhow::ensure!(body.len() as u64 <= limit, "download exceeds {limit} bytes");
     Ok(body)
+}
+
+fn validate_db(bytes: &[u8]) -> Result<()> {
+    anyhow::ensure!(bytes.len() >= 100 && bytes.starts_with(b"SQLite format 3\0"), "invalid SQLite header");
+    let mut conn = rusqlite::Connection::open_in_memory()?;
+    conn.deserialize_read_exact("main", bytes, bytes.len(), true)?;
+    let status: String = conn.query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+    anyhow::ensure!(status == "ok", "invalid SQLite snapshot: {status}");
+    conn.prepare("SELECT source, txn_date FROM bank_transactions LIMIT 0")?;
+    Ok(())
+}
+
+#[test]
+fn rejects_partial_downloads() {
+    assert_eq!(bounded(&b"abc"[..], 3).unwrap(), b"abc");
+    assert!(bounded(&b"abcd"[..], 3).is_err());
+    let mut c = rusqlite::Connection::open_in_memory().unwrap();
+    c.execute_batch("CREATE TABLE bank_transactions(source, txn_date)").unwrap();
+    let data = c.serialize("main").unwrap();
+    validate_db(&data).unwrap();
+    assert!(validate_db(&data[..data.len()/2]).is_err());
 }
 
 /// Fetch both files, validate, then replace the cache. The database is only
@@ -48,6 +81,7 @@ pub fn pull() -> Result<SyncReport> {
         bail!("{}", crate::signin::NOT_SIGNED_IN);
     }
     let server = cache::server_url();
+    let dir = cache::dir();
     // another account on this machine, not signed in yet: never pull as
     // nobody (that would be whatever the server shows anonymous readers)
     if crate::auth::bearer(&server).is_none() && crate::profiles::needs_token() {
@@ -64,17 +98,16 @@ pub fn pull() -> Result<SyncReport> {
         bail!("server speaks bundle version {:?}, this app expects {}", parsed.get("version"),
               crate::bundle::SUPPORTED_VERSION);
     }
-    let db = get(&agent, &format!("{server}/api/db.sqlite"), 512 << 20)?;
-    if !db.starts_with(b"SQLite format 3\0") {
-        bail!("db.sqlite is not a SQLite file");
-    }
-
-    // sealed when the local copy is encrypted: no plaintext on disk
-    crate::replica::write(cache::DB_FILE, &db)?;
-    crate::replica::write(cache::BUNDLE_FILE, &bundle)?;
+    // Hash the actual local image, so deleting or damaging it forces a full pull.
+    let path = dir.join(cache::DB_FILE);
+    let tag = crate::replica::read(&path).ok().map(|bytes| snapshot_tag(&bytes));
+    let db = conditional_get(&agent, &format!("{server}/api/db.sqlite"), 512 << 20, tag.as_deref())?;
+    if let Some(bytes) = &db { validate_db(bytes)?; }
+    anyhow::ensure!(cache::dir() == dir && cache::server_url() == server, "account changed during sync");
+    crate::replica::publish(&dir, db.as_deref(), &bundle)?;
     crate::signin::note_status(200);
     pull_avatar(&agent, &server);
-    Ok(SyncReport { server, bundle_bytes: bundle.len(), db_bytes: db.len(), elapsed: started.elapsed() })
+    Ok(SyncReport { server, bundle_bytes: bundle.len(), db_bytes: db.as_ref().map_or(0, Vec::len), elapsed: started.elapsed() })
 }
 
 /// The profile picture next to the replica, so the app shows it offline:

@@ -166,8 +166,8 @@ struct Tail {
     as_of_len: usize,
 }
 
-/// (fingerprint, prices key) -> tail. One slot: the bundle is one document.
-static TAIL: Mutex<Option<(cache::Fingerprint, String, Arc<Tail>)>> = Mutex::new(None);
+/// (fingerprint, prices key) -> tail. Keep one current version per database, bounded across users.
+static TAIL: Mutex<Vec<(cache::Fingerprint, String, Arc<Tail>)>> = Mutex::new(Vec::new());
 
 #[cfg(feature = "test-hooks")]
 static TAIL_BUILDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -184,7 +184,7 @@ pub fn tail_builds() -> usize {
 #[cfg(feature = "test-hooks")]
 pub fn clear_tail() {
     if let Ok(mut slot) = TAIL.lock() {
-        *slot = None;
+        slot.clear();
     }
 }
 
@@ -227,7 +227,7 @@ pub fn bundle_bytes(ctx: &Ctx, net_worth: &Value) -> Vec<u8> {
     let fp = ctx.fingerprint();
     let hit = fp.as_ref().and_then(|fp| {
         let slot = TAIL.lock().ok()?;
-        let (f, k, t) = slot.as_ref()?;
+        let (f, k, t) = slot.iter().find(|(f, _, _)| f.path() == fp.path())?;
         (f == fp && *k == px_key).then(|| t.clone())
     });
     let tail = hit.unwrap_or_else(|| {
@@ -237,7 +237,9 @@ pub fn bundle_bytes(ctx: &Ctx, net_worth: &Value) -> Vec<u8> {
         let t = Arc::new(t);
         if let (Some(fp), true) = (fp.filter(|fp| ctx.cacheable(fp)), ok) {
             if let Ok(mut slot) = TAIL.lock() {
-                *slot = Some((fp, px_key, t.clone()));
+                slot.retain(|(f, _, _)| f.path() != fp.path());
+                if slot.len() >= 4 { slot.remove(0); }
+                slot.push((fp, px_key, t.clone()));
             }
         }
         t

@@ -202,11 +202,18 @@ impl Ledger {
         Ok(l)
     }
 
+    pub fn load_shared(path: &Path) -> Result<std::sync::Arc<Self>> {
+        #[cfg(feature = "native")]
+        { Self::load(path).map(std::sync::Arc::new) }
+        #[cfg(not(feature = "native"))]
+        { let _ = path; crate::preload::ledger() }
+    }
+
     /// Web build: no replica file, so `load` hands out the ledger the page
     /// fetched before the app started (see [`crate::preload`]).
     #[cfg(not(feature = "native"))]
     pub fn load(_db: &Path) -> Result<Self> {
-        crate::preload::ledger()
+        crate::preload::ledger().map(|l| (*l).clone())
     }
 
     #[cfg(feature = "native")]

@@ -203,9 +203,73 @@ impl Vault {
         [self.dir.join(cache::DB_FILE), self.dir.join(cache::BUNDLE_FILE), self.dir.join(cache::AVATAR_FILE)]
     }
 
+    // Stage both files under their final names (also the sealed associated
+    // data). Publishing the directory commits the pair. A restart can finish
+    // either or both renames without the key or a network connection.
+    fn sync_lock(&self) -> Result<std::fs::File> {
+        std::fs::create_dir_all(&self.dir)?;
+        let file = std::fs::File::options().create(true).truncate(false).read(true).write(true)
+            .open(self.dir.join(".sync-lock"))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    fn finish_sync(&self) -> Result<()> {
+        let ready = self.dir.join(".sync-ready");
+        if !ready.try_exists()? { return Ok(()); }
+        for name in [cache::DB_FILE, cache::BUNDLE_FILE] {
+            for file in [name.to_string(), format!("{name}.enc")] {
+                let src = ready.join(&file);
+                if src.try_exists()? {
+                    std::fs::rename(src, self.dir.join(&file))?;
+                }
+            }
+        }
+        std::fs::remove_dir(ready)?;
+        Ok(())
+    }
+
+    fn recover(&self) -> Result<()> {
+        if self.dir.join(".sync-ready").try_exists()? {
+            let _lock = self.sync_lock()?;
+            self.finish_sync()?;
+        }
+        Ok(())
+    }
+
+    fn begin_update(&self) -> Result<std::fs::File> {
+        let lock = self.sync_lock()?;
+        self.finish_sync()?;
+        let stage = self.dir.join(".sync-stage");
+        if stage.try_exists()? { std::fs::remove_dir_all(stage)?; }
+        Ok(lock)
+    }
+
+    fn publish(&self, db: Option<&[u8]>, bundle: &[u8], key: Option<&Key>) -> Result<()> {
+        let _lock = self.begin_update()?;
+        let stage = self.dir.join(".sync-stage");
+        std::fs::create_dir(&stage)?;
+        let encrypted = self.encrypted();
+        if encrypted { self.check(key.context("unlock the local copy first")?)?; }
+        let write = |name: &str, data: &[u8]| {
+            let path = stage.join(name);
+            if encrypted {
+                let key = key.context("unlock the local copy first")?;
+                write_atomic(&enc_path(&path), &seal(key, name, data)?)
+            } else {
+                write_atomic(&path, data)
+            }
+        };
+        if let Some(bytes) = db { write(cache::DB_FILE, bytes)?; }
+        write(cache::BUNDLE_FILE, bundle)?;
+        std::fs::rename(stage, self.dir.join(".sync-ready"))?;
+        self.finish_sync()
+    }
+
     /// Turn encryption on with `key`: write the config, then seal the
     /// existing replica (and `extra` files) and remove their plaintext.
     pub fn enable(&self, key: &Key, source: KeySource, salt: &[u8], m_kib: u32, t: u32, extra: &[PathBuf]) -> Result<()> {
+        let _lock = self.begin_update()?;
         if self.encrypted() {
             bail!("the local copy is already encrypted");
         }
@@ -232,6 +296,7 @@ impl Vault {
 
     /// Turn it off: decrypt back to plain files, drop the config.
     pub fn disable(&self, key: &Key, extra: &[PathBuf]) -> Result<()> {
+        let _lock = self.begin_update()?;
         self.check(key)?;
         let all: Vec<PathBuf> = self.files().into_iter().chain(extra.iter().cloned()).collect();
         for p in &all {
@@ -250,6 +315,7 @@ impl Vault {
     /// The key is lost: drop the sealed files and the config (a sync
     /// fetches the replica again).
     pub fn forget(&self, extra: &[PathBuf]) -> Result<()> {
+        let _lock = self.begin_update()?;
         for p in self.files().iter().chain(extra) {
             remove(&enc_path(p))?;
             remove(&PathBuf::from(format!("{}.enc.tmp", p.display())))?;
@@ -577,6 +643,7 @@ pub fn unlock_dir(dir: &Path) -> Result<()> {
 /// private in-memory copy. Every replica reader opens it through here.
 pub fn open_db(path: &Path) -> Result<Connection> {
     let v = Vault::new(path.parent().unwrap_or(Path::new(".")));
+    v.recover()?;
     let stored = v.stored(path);
     if stored == path {
         return Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
@@ -587,12 +654,22 @@ pub fn open_db(path: &Path) -> Result<Connection> {
 
 /// A replica file's bytes (decrypted when sealed).
 pub fn read(path: &Path) -> Result<Vec<u8>> {
-    Vault::new(path.parent().unwrap_or(Path::new("."))).read(path, key().as_ref())
+    let v = Vault::new(path.parent().unwrap_or(Path::new(".")));
+    v.recover()?;
+    v.read(path, key().as_ref())
 }
 
 /// The file that holds `path` on disk (its size and mtime).
 pub fn stored_path(path: &Path) -> PathBuf {
     Vault::new(path.parent().unwrap_or(Path::new("."))).stored(path)
+}
+
+pub fn recover_sync(dir: &Path) -> Result<()> {
+    Vault::new(dir).recover()
+}
+
+pub(crate) fn publish(dir: &Path, db: Option<&[u8]>, bundle: &[u8]) -> Result<()> {
+    Vault::new(dir).publish(db, bundle, key().as_ref())
 }
 
 /// Write a replica file into the cache dir (sync): sealed when on.
@@ -657,6 +734,24 @@ mod tests {
     }
 
     #[test]
+    fn interrupted_pair_finishes_on_read() {
+        let dir = tmp("pair");
+        let v = Vault::new(&dir);
+        v.publish(Some(&db_image()), BUNDLE, None).unwrap();
+        let ready = dir.join(".sync-ready");
+        std::fs::create_dir(&ready).unwrap();
+        std::fs::write(ready.join(cache::BUNDLE_FILE), b"new").unwrap();
+        assert_eq!(read(&dir.join(cache::BUNDLE_FILE)).unwrap(), b"new");
+        assert!(!ready.exists());
+        let k = random_key();
+        v.enable(&k, KeySource::Passphrase, &[1;16], 256, 1, &[]).unwrap();
+        v.publish(Some(&db_image()), BUNDLE, Some(&k)).unwrap();
+        no_plaintext(&dir);
+        assert_eq!(v.read(&dir.join(cache::BUNDLE_FILE), Some(&k)).unwrap(), BUNDLE);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn round_trip_and_no_plaintext_after_a_sync() {
         let dir = tmp("rt");
         let v = Vault::new(&dir);
@@ -670,7 +765,7 @@ mod tests {
         v.write(cache::BUNDLE_FILE, BUNDLE, Some(&k)).unwrap();
         no_plaintext(&dir);
         let names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        assert!(names.iter().all(|n| n.ends_with(".enc") || n == CONFIG_FILE), "{names:?}");
+        assert!(names.iter().all(|n| n.ends_with(".enc") || n == CONFIG_FILE || n == ".sync-lock"), "{names:?}");
         // read back in memory
         assert_eq!(v.read(&dir.join(cache::BUNDLE_FILE), Some(&k)).unwrap(), BUNDLE);
         let c = mem_db(v.read(&dir.join(cache::DB_FILE), Some(&k)).unwrap()).unwrap();

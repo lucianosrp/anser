@@ -42,6 +42,9 @@ use crate::{auth, formats, live, push, syncer, upload, webapp};
 
 /// One default port for server and client (core cache::DEFAULT_SERVER).
 pub const DEFAULT_BIND: &str = "127.0.0.1:8787";
+#[path = "payload.rs"]
+mod payload;
+
 const WORKERS: usize = 8;
 const TEXT: &str = "text/plain; charset=utf-8";
 
@@ -179,11 +182,11 @@ fn get(req: &Request, path: &str, who: &Who) -> Result<Reply> {
         },
         "/api/ledger.json" => {
             data_request();
-            Reply::served(webapp::json_bytes(webapp::ledger_json()?, accept.as_deref()))
+            Reply::served(payload::ledger(accept.as_deref())?)
         }
         // "Just try it" in the browser: made-up data, no sign-in (demo.rs)
         "/api/demo/ledger.json" => Reply::served(webapp::json_bytes(crate::demo::files()?.0.to_vec(), accept.as_deref())),
-        "/api/demo/export.json" => Reply::new(200, "application/json; charset=utf-8", crate::demo::files()?.1.to_vec()),
+        "/api/demo/export.json" => Reply::served(webapp::json_bytes(crate::demo::files()?.1.to_vec(), accept.as_deref())),
         "/api/live" => Reply::json(&live::net_worth()),
         "/api/export.json" => {
             data_request();
@@ -191,9 +194,9 @@ fn get(req: &Request, path: &str, who: &Who) -> Result<Reply> {
             let net_worth = live::net_worth();
             let conn = db::open()?;
             let body = export::bundle_bytes(&Ctx::new(&conn, &REQUEST_FEED), &net_worth);
-            Reply::new(200, "application/json; charset=utf-8", body)
+            Reply::served(webapp::json_bytes(body, accept.as_deref()))
         }
-        "/api/db.sqlite" => Reply::new(200, "application/vnd.sqlite3", db::snapshot_bytes()?),
+        "/api/db.sqlite" => payload::snapshot(header(req, "If-None-Match").as_deref())?,
         // each data source's state for the Doctor; never a secret (sources.rs)
         // what the server has (sources, features): the bundle carries it too
         "/api/capabilities" => {

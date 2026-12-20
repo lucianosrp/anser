@@ -455,9 +455,9 @@ impl AnserApp {
         // the demo's made-up months follow the calendar
         #[cfg(not(target_family = "wasm"))]
         demo::refresh_if_stale();
-        let loaded = Ledger::load(&cache::db_path()).and_then(|ledger| {
+        let loaded = Ledger::load_shared(&cache::db_path()).and_then(|ledger| {
             crate::timing::mark("ledger loaded");
-            Ok((ledger, Bundle::load(&cache::bundle_path())?))
+            Ok((ledger, Bundle::load_shared(&cache::bundle_path())?))
         });
         crate::timing::mark("bundle loaded");
         match loaded {
@@ -514,12 +514,10 @@ impl AnserApp {
         .detach();
     }
 
-    fn set_store(&mut self, ledger: Ledger, bundle: Bundle, cx: &mut Context<Self>) {
-        let ledger = Arc::new(ledger);
+    fn set_store(&mut self, ledger: Arc<Ledger>, bundle: Arc<Bundle>, cx: &mut Context<Self>) {
         self.load_error = None;
         let trips = Arc::new(anser_core::travel::discover(&ledger));
         let recurring = Arc::new(anser_core::recurring::detect(&ledger));
-        let bundle = Arc::new(bundle);
         self.budgets.update(cx, |b, cx| b.set_ledger(ledger.clone(), cx));
         self.home_setup.update(cx, |h, cx| h.set_ledger(ledger.clone(), cx));
         self.review.update(cx, |r, cx| r.set_data(ledger.clone(), bundle.clone(), trips.clone(), cx));
@@ -615,8 +613,8 @@ impl AnserApp {
         cx.notify();
         let task = cx.background_spawn(async move {
             sync::pull()?;
-            let ledger = Ledger::load(&cache::db_path())?;
-            let bundle = Bundle::load(&cache::bundle_path())?;
+            let ledger = Ledger::load_shared(&cache::db_path())?;
+            let bundle = Bundle::load_shared(&cache::bundle_path())?;
             anyhow::Ok((ledger, bundle))
         });
         cx.spawn(async move |this, cx| {
@@ -1494,6 +1492,9 @@ impl AnserApp {
         let (icon, title, detail) = match &self.sync {
             SyncState::Failed(e) => (IconName::TriangleAlert, "Couldn't reach the server".to_string(),
                 format!("No local copy yet, and the sync failed: {}", e.chars().take(160).collect::<String>())),
+            #[cfg(target_family = "wasm")]
+            _ if self.load_error.is_some() => (IconName::TriangleAlert, "Couldn’t load your data".to_string(),
+                self.load_error.as_deref().unwrap_or_default().chars().take(180).collect()),
             _ => (IconName::Inbox, "No local data yet".to_string(),
                 format!("Sync once from {} and everything works offline afterwards.", cache::server_url())),
         };
