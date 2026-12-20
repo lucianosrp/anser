@@ -116,8 +116,8 @@ async fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
     let resp: web_sys::Response = resp.dyn_into().map_err(|_| format!("{url}: not a Response"))?;
     // a 401 (ANSER_AUTH=all, this browser not signed in) is remembered,
     // and the app shows its sign-in screen: no navigation, no reload
-    anser_core::signin::note_status(resp.status());
     if resp.status() == 401 {
+        anser_core::signin::note_status(401);
         return Err(format!("{url}: this browser isn't signed in"));
     }
     if !resp.ok() {
@@ -176,6 +176,7 @@ pub fn start() {
         let (ledger, bundle) = anser_core::preload::join(fetch_bytes(lp), fetch_bytes(bp)).await;
         match (ledger, bundle) {
             (Ok(l), Ok(b)) => {
+                anser_core::signin::note_status(200);
                 if let Err(e) = anser_core::preload::set(&l, &b) {
                     anser_core::preload::failed(format!("Could not read the downloaded data. {e:#}"));
                 }

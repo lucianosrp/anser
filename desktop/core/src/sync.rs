@@ -15,20 +15,16 @@ pub struct SyncReport {
     pub elapsed: Duration,
 }
 
-fn get(agent: &ureq::Agent, url: &str, limit: u64) -> Result<Vec<u8>> {
-    conditional_get(agent, url, limit, None)?.context("missing response body")
-}
-
 pub fn snapshot_tag(bytes: &[u8]) -> String {
     use sha2::{Digest, Sha256};
     format!("\"{}\"", crate::replica::hex_encode(&Sha256::digest(bytes)))
 }
 
-fn conditional_get(agent: &ureq::Agent, url: &str, limit: u64, tag: Option<&str>) -> Result<Option<Vec<u8>>> {
+fn conditional_get(agent: &ureq::Agent, url: &str, limit: u64, bearer: Option<&str>, tag: Option<&str>) -> Result<Option<Vec<u8>>> {
     let mut req = agent.get(url);
     if let Some(tag) = tag { req = req.header("If-None-Match", tag); }
-    if let Some(b) = crate::auth::bearer(&cache::server_url()) {
-        req = req.header("Authorization", &b);
+    if let Some(b) = bearer {
+        req = req.header("Authorization", b);
     }
     let resp = req.call().with_context(|| format!("GET {url}"))?;
     if resp.status() == 401 {
@@ -84,7 +80,8 @@ pub fn pull() -> Result<SyncReport> {
     let dir = cache::dir();
     // another account on this machine, not signed in yet: never pull as
     // nobody (that would be whatever the server shows anonymous readers)
-    if crate::auth::bearer(&server).is_none() && crate::profiles::needs_token() {
+    let bearer = crate::auth::bearer(&server);
+    if bearer.is_none() && crate::profiles::needs_token() {
         crate::signin::note_status(401);
         bail!("{}", crate::signin::NOT_SIGNED_IN);
     }
@@ -92,36 +89,39 @@ pub fn pull() -> Result<SyncReport> {
     // tailnet-aware: a VPN owning the system DNS can't misroute the server's name
     let agent = crate::tailnet::agent(Duration::from_secs(120));
 
-    let bundle = get(&agent, &format!("{server}/api/export.json"), 64 << 20)?;
-    let parsed: serde_json::Value = serde_json::from_slice(&bundle).context("export.json is not JSON")?;
-    if parsed.get("version").and_then(|v| v.as_u64()) != Some(crate::bundle::SUPPORTED_VERSION) {
-        bail!("server speaks bundle version {:?}, this app expects {}", parsed.get("version"),
-              crate::bundle::SUPPORTED_VERSION);
+    let bundle = conditional_get(&agent, &format!("{server}/api/export.json"), 64 << 20, bearer.as_deref(), None)?
+        .context("missing export")?;
+    #[derive(serde::Deserialize)]
+    struct Header { version: u64 }
+    let parsed: Header = serde_json::from_slice(&bundle).context("invalid export.json")?;
+    if parsed.version != crate::bundle::SUPPORTED_VERSION {
+        bail!("server speaks bundle version {}, this app expects {}", parsed.version, crate::bundle::SUPPORTED_VERSION);
     }
     // Hash the actual local image, so deleting or damaging it forces a full pull.
     let path = dir.join(cache::DB_FILE);
     let tag = crate::replica::read(&path).ok().map(|bytes| snapshot_tag(&bytes));
-    let db = conditional_get(&agent, &format!("{server}/api/db.sqlite"), 512 << 20, tag.as_deref())?;
+    let db = conditional_get(&agent, &format!("{server}/api/db.sqlite"), 512 << 20, bearer.as_deref(), tag.as_deref())?;
     if let Some(bytes) = &db { validate_db(bytes)?; }
     anyhow::ensure!(cache::dir() == dir && cache::server_url() == server, "account changed during sync");
     crate::replica::publish(&dir, db.as_deref(), &bundle)?;
     crate::signin::note_status(200);
-    pull_avatar(&agent, &server);
+    pull_avatar(&agent, &server, &dir, bearer.as_deref());
     Ok(SyncReport { server, bundle_bytes: bundle.len(), db_bytes: db.as_ref().map_or(0, Vec::len), elapsed: started.elapsed() })
 }
 
 /// The profile picture next to the replica, so the app shows it offline:
 /// 200 keeps it, 404 (initials) drops the old one, anything else leaves it.
-fn pull_avatar(agent: &ureq::Agent, server: &str) {
+fn pull_avatar(agent: &ureq::Agent, server: &str, dir: &std::path::Path, bearer: Option<&str>) {
     let mut req = agent.get(&format!("{server}/api/profile/avatar"));
-    if let Some(b) = crate::auth::bearer(server) {
-        req = req.header("Authorization", &b);
+    if let Some(b) = bearer {
+        req = req.header("Authorization", b);
     }
     let Ok(resp) = req.call() else { return };
+    if cache::dir() != dir { return; }
     match resp.status().as_u16() {
         200 => {
-            let mut png = Vec::new();
-            if resp.into_body().into_reader().take(4 << 20).read_to_end(&mut png).is_ok() && png.starts_with(b"\x89PNG") {
+            let Ok(png) = bounded(resp.into_body().into_reader(), 4 << 20) else { return };
+            if png.starts_with(b"\x89PNG") && cache::dir() == dir {
                 let _ = cache::set_avatar(Some(&png));
             }
         }
@@ -267,7 +267,10 @@ pub fn healthz(server: &str) -> Result<Duration> {
     let started = Instant::now();
     let agent = crate::tailnet::agent(Duration::from_secs(6));
     let url = format!("{}/healthz", server.trim().trim_end_matches('/'));
-    let body = get(&agent, &url, 1024)?;
+    // Discovery probes candidate addresses before the user selects a server.
+    let response = agent.get(&url).call()?;
+    anyhow::ensure!(response.status() == 200, "GET {url}: HTTP {}", response.status());
+    let body = bounded(response.into_body().into_reader(), 1024)?;
     if !body.starts_with(b"ok") {
         bail!("unexpected reply from {url}");
     }

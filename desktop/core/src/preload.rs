@@ -31,28 +31,32 @@ pub fn set(ledger_json: &[u8], bundle_json: &[u8]) -> Result<()> {
     let bundle = Bundle(serde_json::from_slice(bundle_json).map_err(|e| anyhow!("parsing export.json: {e}"))?);
     *LEDGER.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(ledger));
     *BUNDLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(bundle));
-    *ERROR.lock().unwrap() = None;
+    *ERROR.lock().unwrap_or_else(|e| e.into_inner()) = None;
     Ok(())
 }
 
+static ERROR: Mutex<Option<String>> = Mutex::new(None);
+
+pub fn failed(message: String) {
+    *ERROR.lock().unwrap_or_else(|e| e.into_inner()) = Some(message);
+}
+
+fn missing() -> anyhow::Error {
+    let error = ERROR.lock().unwrap_or_else(|e| e.into_inner());
+    anyhow!("{}", error.as_deref().unwrap_or("No data loaded from the server"))
+}
+
 pub fn ledger() -> Result<Arc<Ledger>> {
-    LEDGER.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| anyhow!(ERROR.lock().unwrap().clone().unwrap_or_else(|| "No data loaded from the server".into())))
+    LEDGER.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(missing)
 }
 
 pub fn bundle() -> Result<Arc<Bundle>> {
-    BUNDLE.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(|| anyhow!(ERROR.lock().unwrap().clone().unwrap_or_else(|| "No data loaded from the server".into())))
+    BUNDLE.lock().unwrap_or_else(|e| e.into_inner()).clone().ok_or_else(missing)
 }
 
 /// Whether [`set`] succeeded (the age the app shows is the bundle's own).
 pub fn loaded() -> bool {
     BUNDLE.lock().map(|b| b.is_some()).unwrap_or(false)
-}
-
-
-static ERROR: Mutex<Option<String>> = Mutex::new(None);
-
-pub fn failed(message: String) {
-    *ERROR.lock().unwrap() = Some(message);
 }
 
 /// Both fetches in flight at once (no futures crate needed for two).

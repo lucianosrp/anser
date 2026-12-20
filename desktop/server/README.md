@@ -680,7 +680,12 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   `categories.rs` (see Categories and rules). Every request passes `gate.rs` first.
   Anything else is a plain-text 404, and a failing handler a plain-text 500.
 - `/api/db.sqlite` is built in memory (backup API into an in-memory db,
-  serialized, journal mode DELETE in the header): no plaintext copy in /tmp.
+  serialized, journal mode DELETE in the header). No plaintext copy goes to /tmp.
+  The client sends the SHA-256 ETag of its local snapshot in `If-None-Match`.
+  A match returns 304 with no database body. On Unix a read-only SQLite
+  connection per cached database tracks `PRAGMA data_version` and file
+  identity. A commit or a replacement invalidates the snapshot tag and
+  compressed ledger together. At most four databases stay cached.
 - The data requests (`/api/export.json`, `/api/ledger.json`) run auto-ingest
   first, so a file dropped in `transactions/` shows up on the next one. When
   the last ledger fetch is older than a day, they also start a background
@@ -704,7 +709,11 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   price row recomputes on the next request. Every `Ctx` under one
   fingerprint also shares the inputs (bank rows, ledgers, the sheet, ...).
   `/api/export.json` keeps everything after `net_worth` serialized and only
-  writes the head per request.
+  writes the head per request. Four databases can retain their own serialized
+  exports. Ledger and export responses support gzip.
+  Run `cargo test -p anser-server --lib demo_payloads -- --nocapture` from
+  `desktop/` to compare cold and warm payload generation on the demo household.
+  Timings exclude transport, rendering and automatic ingest.
 - The network reaches the views only through `feed::LiveFeed`: frankfurter
   FX, Yahoo OHLC and quotes, Binance tickers (3 s bound, cached 60 s), and the
   exchange-balance sweep (one 3 s deadline). Under `ANSER_OFFLINE=1`, the views
