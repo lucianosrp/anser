@@ -20,6 +20,15 @@ The first build takes about 1–2 minutes (GPUI). Rebuilds take seconds.
 
 (The made-up demo household; see *Screenshots* for how these are made.)
 
+## Replica sync
+
+The desktop client checks download limits and runs SQLite `quick_check`
+on new snapshots before replacing the local copy. Unchanged databases skip
+the transfer. The export still refreshes so live values and settings stay
+current. Sync stages the files in the profile directory, encrypted when
+the vault is enabled. If the process stops after publishing the staged
+directory, the next read finishes the pending replacements.
+
 ## Install
 
 ```bash
@@ -1899,3 +1908,12 @@ and a fourth *Owed* segment in the hero's allocation; the cash series and tile
 exclude it, and the projection starts it in the cash bucket. Banks lists each
 deposit and the partner balance with since-dates, plus reimbursed office spend
 as an information line (`pages/owed.rs`).
+
+## Measuring startup with the demo household
+
+From `desktop/`, run `cargo run -p anser-server --example demo_startup`.
+The first pass and five repeats load the replica and compute trips and
+recurring payments. The OS may already have the files in memory. Rendering
+and network time are excluded. On Linux the example also reports peak
+resident memory including demo generation. Compare the same build profile
+on the same machine. For window timing use `ANSER_DESKTOP_TIMING=1`.
