@@ -42,6 +42,7 @@ pub fn installed() -> bool {
 }
 
 /// A file served from the bundle (or a generated body), with its headers.
+#[derive(Clone)]
 pub struct Served {
     pub status: u16,
     pub content_type: &'static str,
@@ -73,8 +74,14 @@ pub fn valid_name(name: &str) -> bool {
         && name.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
 }
 
-fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
-    accept_encoding.is_some_and(|v| v.split(',').any(|e| e.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("gzip")))
+pub(crate) fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
+    accept_encoding.is_some_and(|v| v.split(',').any(|entry| {
+        let mut parts = entry.split(';');
+        parts.next().unwrap_or("").trim().eq_ignore_ascii_case("gzip") && parts.all(|param| {
+            let Some((key, value)) = param.split_once('=') else { return true };
+            !key.trim().eq_ignore_ascii_case("q") || value.trim().parse::<f32>().is_ok_and(|q| q > 0. && q <= 1.)
+        })
+    }))
 }
 
 fn etag(path: &Path) -> Option<String> {
@@ -126,7 +133,7 @@ pub fn json_bytes(body: Vec<u8>, accept_encoding: Option<&str>) -> Served {
             return Served { status: 200, content_type: ct, body: z, headers: vec![("Content-Encoding", "gzip".into()), ("Vary", "Accept-Encoding".into())] };
         }
     }
-    Served { status: 200, content_type: ct, body, headers: vec![] }
+    Served { status: 200, content_type: ct, body, headers: vec![("Vary", "Accept-Encoding".into())] }
 }
 
 /// Every ledger row of the server's database, as `anser_core::Ledger` JSON.
@@ -192,5 +199,6 @@ mod tests {
         assert!(accepts_gzip(Some("br;q=1.0, gzip;q=0.8")));
         assert!(!accepts_gzip(Some("br")));
         assert!(!accepts_gzip(None));
+        assert!(!accepts_gzip(Some("br, GZip; q=0.00")));
     }
 }

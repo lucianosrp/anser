@@ -98,8 +98,8 @@ impl AnserApp {
         let Some(store) = &self.store else { return };
         let mut ledger = (*store.ledger).clone();
         ledger.apply_write(&reply);
-        let bundle = (*store.bundle).clone();
-        self.set_store(ledger, bundle, cx);
+        let bundle = store.bundle.clone();
+        self.set_store(ledger.into(), bundle, cx);
         self.sync_after_write(cx);
         cx.notify();
     }

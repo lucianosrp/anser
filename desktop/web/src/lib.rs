@@ -173,61 +173,21 @@ pub fn start() {
         anser_core::demo::set_active(demo);
         status(if demo { "Making up a household…" } else { "Fetching your data…" });
         let (lp, bp) = if demo { ("/api/demo/ledger.json", "/api/demo/export.json") } else { ("/api/ledger.json", "/api/export.json") };
-        let (ledger, bundle) = futures_join(fetch_bytes(lp), fetch_bytes(bp)).await;
+        let (ledger, bundle) = anser_core::preload::join(fetch_bytes(lp), fetch_bytes(bp)).await;
         match (ledger, bundle) {
             (Ok(l), Ok(b)) => {
                 if let Err(e) = anser_core::preload::set(&l, &b) {
-                    web_sys::console::error_1(&format!("anser-web: {e:#}").into());
-                }
-                // the avatar, best effort (404: initials; the demo has none)
-                if let Ok(png) = if demo { Err(String::new()) } else { fetch_bytes("/api/profile/avatar").await } {
-                    if png.starts_with(b"\x89PNG") {
-                        anser_core::preload::set_avatar(Some(png));
-                    }
+                    anser_core::preload::failed(format!("Could not read the downloaded data. {e:#}"));
                 }
             }
             (l, b) => {
                 let e = l.err().or(b.err()).unwrap_or_default();
-                web_sys::console::error_1(&format!("anser-web: {e}").into());
+                anser_core::preload::failed(format!("Could not download your data. {e}"));
             }
         }
         status("Starting…");
         run();
     });
-}
-
-/// Both fetches in flight at once (no futures crate needed for two).
-async fn futures_join<A: std::future::Future, B: std::future::Future>(a: A, b: B) -> (A::Output, B::Output) {
-    let a = std::pin::pin!(a);
-    let b = std::pin::pin!(b);
-    let mut a = Some(a);
-    let mut b = Some(b);
-    let (mut ra, mut rb) = (None, None);
-    std::future::poll_fn(move |cx| {
-        use std::task::Poll;
-        if ra.is_none() {
-            if let Some(f) = a.as_mut() {
-                if let Poll::Ready(v) = f.as_mut().poll(cx) {
-                    ra = Some(v);
-                    a = None;
-                }
-            }
-        }
-        if rb.is_none() {
-            if let Some(f) = b.as_mut() {
-                if let Poll::Ready(v) = f.as_mut().poll(cx) {
-                    rb = Some(v);
-                    b = None;
-                }
-            }
-        }
-        if ra.is_some() && rb.is_some() {
-            Poll::Ready((ra.take().unwrap(), rb.take().unwrap()))
-        } else {
-            Poll::Pending
-        }
-    })
-    .await
 }
 
 /// The demo in (`?demo=1`) or out: the page again, with or without it.

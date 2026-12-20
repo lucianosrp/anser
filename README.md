@@ -1,6 +1,6 @@
 <p align="center"><img src="desktop/docs/screenshots/hero.png" alt="Anser: local-first personal finance. Banks, cards, brokers and crypto in one fast app, on your own server." width="100%"></p>
 
-<p align="center"><sub>Rust · GPUI · SQLite · coded primarily with <a href="https://www.anthropic.com/claude">Claude Opus 5.5</a> via <a href="https://claude.com/claude-code">Claude Code</a>, with <a href="https://x.ai/grok">Grok</a></sub></p>
+<p align="center"><sub>Rust · GPUI · SQLite · coded primarily with <a href="https://www.anthropic.com/claude">Claude Opus 5.5</a> via <a href="https://claude.com/claude-code">Claude Code</a>, with <a href="https://x.ai/grok">Grok</a> and Astra via Codex</sub></p>
 
 # Anser
 
@@ -292,7 +292,8 @@ The project has been coded primarily by
 [Claude Code](https://claude.com/claude-code), with
 [Grok](https://x.ai/grok) (xAI) building parts of it (the first-load
 warm-up, the Mox statement parser, the release workflow), directed and
-reviewed by its owner.
+reviewed by its owner. OpenAI’s Astra via Codex contributed to replica sync,
+web startup, server caching and the NSH 0.10.1 upgrade.
 
 ## The name
 

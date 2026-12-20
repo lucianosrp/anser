@@ -16,6 +16,10 @@ pub struct Bundle(pub Value);
 
 impl Bundle {
     pub fn load(path: &Path) -> Result<Self> {
+        Self::load_shared(path).map(std::sync::Arc::unwrap_or_clone)
+    }
+
+    pub fn load_shared(path: &Path) -> Result<std::sync::Arc<Self>> {
         #[cfg(not(feature = "native"))]
         let b = {
             // web build: what the page fetched (crate::preload)
@@ -26,7 +30,7 @@ impl Bundle {
         let b = {
             // plain, or the encrypted replica decrypted in memory
             let raw = crate::replica::read(path)?;
-            Bundle(serde_json::from_slice(&raw).context("parsing export.json")?)
+            std::sync::Arc::new(Bundle(serde_json::from_slice(&raw).context("parsing export.json")?))
         };
         // whose money, where: the pages read it (crate::base)
         crate::base::set_from_bundle(&b.0);
