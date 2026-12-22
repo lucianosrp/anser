@@ -11,7 +11,32 @@ use chrono::NaiveDate;
 /// One daily bar in the symbol's major currency unit: (open, high, low, close).
 pub type Bar = (f64, f64, f64, f64);
 
+/// Data a view holds an older, usable copy of and would like fresher.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Want {
+    /// this month's rate of a pair, over start..=end
+    Fx { base: String, quote: String, start: NaiveDate, end: NaiveDate },
+    /// a symbol's daily bars, as [`MarketFeed::equity_ohlc`] takes them
+    Bars { symbol: String, range: String, want_ccy: Option<String> },
+}
+
 pub trait MarketFeed: Send + Sync {
+    /// Asked before a refresh of something the database already has an older
+    /// copy of. True: the feed fetches and stores it behind the caller, who
+    /// goes on with the older copy (a request never waits on it). False: the
+    /// caller fetches now. Never asked when there is nothing to show yet.
+    fn behind(&self, want: Want) -> bool {
+        let _ = want;
+        false
+    }
+
+    /// Moves when something the views use but the database doesn't hold (a
+    /// quote fetched behind a request) changed: part of the fingerprint, so
+    /// the views computed without it are computed again.
+    fn epoch(&self) -> u64 {
+        0
+    }
+
     /// One rate per month (the month's last daily
     /// rate) for base->quote over start..=end, as (month start, rate).
     fn fx_monthly(&self, base: &str, quote: &str, start: NaiveDate, end: NaiveDate) -> Result<Vec<(NaiveDate, f64)>> {

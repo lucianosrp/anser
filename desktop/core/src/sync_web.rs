@@ -1,6 +1,7 @@
 //! Web build stand-in for `sync.rs`. Blocking HTTP is impossible in the
-//! browser and the page fetched fresh data when it loaded, so a sync is a
-//! page reload: the web entry point registers it with [`set_reload_hook`].
+//! browser: the app's own sync fetches the data again in the page
+//! (`store::load_web`), and [`pull`] is the page starting over, a reload the
+//! web entry point registers with [`set_reload_hook`].
 //!
 //! Never while the server turns this browser away: then a reload would
 //! fetch, get its 401 and come back here, a loop (`crate::signin`). The

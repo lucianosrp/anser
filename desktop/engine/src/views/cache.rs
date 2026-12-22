@@ -53,6 +53,8 @@ pub struct Fingerprint {
     today: NaiveDate,
     /// the views ran through the cache-only feed (Ctx::offline / ANSER_OFFLINE)
     offline_feed: bool,
+    /// MarketFeed::epoch: the quotes fetched behind a request
+    epoch: u64,
     content: Arc<Vec<Sql>>,
 }
 
@@ -198,13 +200,13 @@ pub struct FpMemo(std::cell::RefCell<Option<(Stat, Fingerprint)>>);
 
 /// The fingerprint of `conn`'s database for views computed today. None for
 /// an in-memory database or one missing a table (nothing gets cached then).
-pub fn fingerprint(conn: &Connection, today: NaiveDate, offline_feed: bool, memo: &FpMemo) -> Option<Fingerprint> {
+pub fn fingerprint(conn: &Connection, today: NaiveDate, offline_feed: bool, epoch: u64, memo: &FpMemo) -> Option<Fingerprint> {
     let path = conn.path().filter(|p| !p.is_empty())?;
     // stat BEFORE the content queries: a commit landing in between moves
     // the stat, so the next call recomputes instead of trusting stale content
     let (st, settled) = stat(path)?;
     if let Some((mst, fp)) = memo.0.borrow().as_ref() {
-        if *mst == st && fp.today == today && fp.offline_feed == offline_feed && &*fp.path == path {
+        if *mst == st && fp.today == today && fp.offline_feed == offline_feed && fp.epoch == epoch && &*fp.path == path {
             return Some(fp.clone());
         }
     }
@@ -229,7 +231,7 @@ pub fn fingerprint(conn: &Connection, today: NaiveDate, offline_feed: bool, memo
             (path, content)
         }
     };
-    let fp = Fingerprint { path, today, offline_feed, content };
+    let fp = Fingerprint { path, today, offline_feed, epoch, content };
     *memo.0.borrow_mut() = Some((st, fp.clone()));
     Some(fp)
 }

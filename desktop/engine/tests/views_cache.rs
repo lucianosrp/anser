@@ -5,7 +5,7 @@
 
 use anser_engine::db::{self, NewBankTxn};
 use anser_engine::export;
-use anser_engine::views::{cache, Ctx};
+use anser_engine::views::{cache, fx, prices, Ctx, MarketFeed, Want};
 use serde_json::Value;
 
 fn txn(date: &str, amount: f64, desc: &str, i: usize) -> NewBankTxn {
@@ -121,4 +121,83 @@ fn a_context_that_saw_a_write_caches_nothing_stale() {
     let fresh = cache::costs(&Ctx::offline(&conn)).unwrap();
     assert_eq!(fresh["flexinvest"]["cliff_hkd"], serde_json::json!(0), "the next request sees the edit, not the stale value");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A feed that would rather refresh behind the caller, and counts what it
+/// was asked to do.
+#[derive(Default)]
+struct Behind {
+    asked: std::sync::Mutex<Vec<Want>>,
+    waited: std::sync::atomic::AtomicUsize,
+    epoch: std::sync::atomic::AtomicU64,
+}
+
+impl MarketFeed for Behind {
+    fn behind(&self, want: Want) -> bool {
+        self.asked.lock().unwrap().push(want);
+        true
+    }
+    fn epoch(&self) -> u64 {
+        self.epoch.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    fn fx_monthly(&self, _: &str, _: &str, start: chrono::NaiveDate, _: chrono::NaiveDate) -> anyhow::Result<Vec<(chrono::NaiveDate, f64)>> {
+        self.waited.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(vec![(start, 9.0)])
+    }
+}
+
+/// A Ctx on `feed` for a day in September 2026, whatever ANSER_OFFLINE says.
+fn ctx_on<'a>(conn: &'a rusqlite::Connection, feed: &'a dyn MarketFeed) -> Ctx<'a> {
+    let mut ctx = Ctx::offline(conn);
+    ctx.feed = feed;
+    ctx.today = chrono::NaiveDate::from_ymd_opt(2026, 9, 20).unwrap();
+    ctx
+}
+
+#[test]
+fn refreshes_wait_only_when_there_is_nothing_to_show() {
+    let (dir, conn) = fresh_db("behind");
+    let waited = |f: &Behind| f.waited.load(std::sync::atomic::Ordering::SeqCst);
+    let month = chrono::NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+
+    // no rate at all: fetched on the spot, for every pair
+    let feed = Behind::default();
+    let rates = fx::monthly_rates(&ctx_on(&conn, &feed), month, month);
+    assert_eq!(waited(&feed), rates.ccys.len());
+    assert!(feed.asked.lock().unwrap().is_empty());
+    assert!(rates.cols.iter().all(|c| c == &[Some(9.0)]));
+
+    // a rate for the month: used as it is, its refresh is left to the feed
+    let feed = Behind::default();
+    let again = fx::monthly_rates(&ctx_on(&conn, &feed), month, month);
+    assert_eq!(waited(&feed), 0);
+    assert_eq!(feed.asked.lock().unwrap().len(), again.ccys.len());
+    assert_eq!(again.cols, rates.cols);
+
+    // a month missing in the past: fetched on the spot
+    let feed = Behind::default();
+    fx::monthly_rates(&ctx_on(&conn, &feed), chrono::NaiveDate::from_ymd_opt(2026, 7, 1).unwrap(), month);
+    assert_eq!(waited(&feed), again.ccys.len());
+
+    // closes from weeks ago are shown (flagged stale) and refreshed behind
+    let old = std::collections::BTreeMap::from([("2026-08-03".to_string(), (1.0, 1.0, 1.0, 1.0))]);
+    prices::upsert_equity_bars(&conn, "TST", &old, None);
+    let feed = Behind::default();
+    let (hist, stale) = prices::equity_price_hist(&ctx_on(&conn, &feed), "TST", true, None, "1y");
+    assert_eq!((hist.last_close(), stale), (Some(1.0), true));
+    assert_eq!(*feed.asked.lock().unwrap(), [Want::Bars { symbol: "TST".into(), range: "1y".into(), want_ccy: None }]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_quote_that_landed_recomputes_the_views() {
+    let (dir, conn) = fresh_db("epoch");
+    let feed = Behind::default();
+    let spend = || cache::spending(&ctx_on(&conn, &feed), None, None).unwrap();
+    let _ = spend(); // seeds the default rules
+    let first = spend();
+    assert!(std::sync::Arc::ptr_eq(&first, &spend()));
+    feed.epoch.store(1, std::sync::atomic::Ordering::SeqCst);
+    assert!(!std::sync::Arc::ptr_eq(&first, &spend()), "computed again");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -79,6 +79,17 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, Fetch> {
     }
 }
 
+/// Whether the server has another version of the app than this page runs
+/// (its page starts another program). False when that can't be told.
+pub async fn outdated() -> bool {
+    let running = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id("nsh-app")).and_then(|e| e.text_content());
+    let Some(running) = running.filter(|t| !t.is_empty()) else { return false };
+    match send("GET".into(), "/app/".into(), None, None).await {
+        Ok(r) if r.status == 200 => String::from_utf8(r.body).is_ok_and(|page| page.contains("id=\"nsh-app\"") && !page.contains(&running)),
+        _ => false,
+    }
+}
+
 fn fetch(req: Request) -> BoxFuture {
     let body = req.body.as_ref().map(|b| JsValue::from(js_sys::Uint8Array::from(&b[..])));
     Box::pin(send(req.method, req.path, body, req.content_type))
@@ -212,7 +223,7 @@ fn navigate(demo: bool) {
 }
 
 /// Once, before the first page: the origin is the server, calls go through
-/// `fetch`, a sync is a reload, and `?demo=1` is the demo household.
+/// `fetch`, starting over is a reload, and `?demo=1` is the demo household.
 pub fn install() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {

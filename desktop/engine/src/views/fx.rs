@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::NaiveDate;
 use rusqlite::{params, Connection};
 
+use super::feed::Want;
 use super::{month_range, month_start, next_month, Ctx};
 
 /// The base currency: the profile's, else config::BASE_CURRENCY.
@@ -203,7 +204,14 @@ pub fn monthly_rates(ctx: &Ctx, start: NaiveDate, end: NaiveDate) -> MonthlyRate
             months.iter().copied().filter(|m| !have.contains(&m.to_string()) || *m == current).collect();
         if let (Some(first), Some(last)) = (missing.first(), missing.last()) {
             let fetch_end = (next_month(*last) - chrono::Duration::days(1)).min(ctx.today);
-            if let Ok(rows) = ctx.feed.fx_monthly(base, quote, *first, fetch_end) {
+            // only the running month, and a rate to go on with: it can be
+            // refreshed behind (a gap in the past has to be fetched now)
+            let behind = *first == current
+                && has_rate(conn, base, quote, current)
+                && ctx.feed.behind(Want::Fx { base: base.clone(), quote: quote.clone(), start: *first, end: fetch_end });
+            if behind {
+                // the cached rates below
+            } else if let Ok(rows) = ctx.feed.fx_monthly(base, quote, *first, fetch_end) {
                 upsert_rates(conn, base, quote, &rows);
                 ctx.invalidate_rates();
             }
@@ -223,8 +231,18 @@ pub fn monthly_rates(ctx: &Ctx, start: NaiveDate, end: NaiveDate) -> MonthlyRate
     MonthlyRates { months, ccys, base: base_currency(conn), cols }
 }
 
+/// Whether the pair has a rate for `month` or an earlier one.
+fn has_rate(conn: &Connection, base: &str, quote: &str, month: NaiveDate) -> bool {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM fx_rates WHERE base=? AND quote=? AND month<=?)",
+        params![base, quote, month.to_string()],
+        |r| r.get(0),
+    )
+    .unwrap_or(false)
+}
+
 /// fx._upsert_rates.
-fn upsert_rates(conn: &Connection, base: &str, quote: &str, rows: &[(NaiveDate, f64)]) {
+pub fn upsert_rates(conn: &Connection, base: &str, quote: &str, rows: &[(NaiveDate, f64)]) {
     let now_ms = chrono::Utc::now().timestamp_millis();
     for (m, r) in rows {
         let _ = conn.execute(

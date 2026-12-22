@@ -722,8 +722,11 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   FX, Yahoo OHLC and quotes, Binance tickers (3 s bound, cached 60 s), and the
   exchange-balance sweep (one 3 s deadline). Under `ANSER_OFFLINE=1`, the views
   get `views::Offline` instead and fall back to their caches. HTTP
-  requests fetch through `REQUEST_FEED`, whose tickers are stale-while-
-  revalidate: a request never waits on Binance.
+  requests fetch through `REQUEST_FEED`, which goes on with what is cached
+  (tickers, quotes, this month's rates, a symbol's closes) and refreshes it
+  behind the request, then warms the views again. A request waits on the
+  network only for what the database has nothing of, such as the first file
+  in a new currency; one that failed isn't tried again for 10 minutes.
 - `/api/live` and the bundle's `net_worth` are the live valuation, computed by
   a background thread and cached 60 s. A request gets the cached one and, when
   it's expired, starts a refresh behind it. Before the first refresh it gets
@@ -731,7 +734,7 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   flagged stale.
 - `serve` warms the live valuation and the bundle's views in the background
   at startup (every tenant, owner first, one at a time), after each live
-  refresh, after a background sync and after an upload. A request for
+  refresh, after a background sync, after an upload and when a new day starts. A request for
   `/api/export.json` that arrives while its tenant's warm-up is running
   waits for **that pass** to finish (30 s at most), then serves from the
   cache; a later rerun of the same tenant (a live refresh, a sync) does not
@@ -755,9 +758,11 @@ files that only the new definition reads are picked up.
 ## The web app
 
 `data/webapp/` holds the NSH browser build
-(`desktop/scripts/build-web.sh`). `GET /app/<file>` serves it (a `.gz`
-sibling when the client takes gzip; ETag + `no-cache`), and `/` serves its
-`index.html`. Until a bundle is installed, `/` and `/app/` answer a short page
+(`desktop/scripts/build-web.sh`). `GET /app/<file>` serves it (its `.br`
+or `.gz` sibling when the client takes that), and `/` serves its `index.html`.
+Files named after their content (`nsh.<hash>.wasm`) are kept by the browser
+for good; the page itself is checked on every visit (ETag + `no-cache`), so a
+new version is picked up by a reload, or by the next sync in an open page. Until a bundle is installed, `/` and `/app/` answer a short page
 saying how to install it: the desktop app's Doctor (*Install web app on the
 server*), or `desktop/scripts/build-web.sh --install URL`.
 `GET /api/ledger.json` is every ledger row as `anser_core::Ledger` JSON,

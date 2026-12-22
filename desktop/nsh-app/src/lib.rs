@@ -130,14 +130,29 @@ impl Ui {
         anser_core::signin::user_action();
         self.sync.set(Sync::Running);
         ui::task(async move {
-            let r = blocking(|| anser_core::sync::pull().map_err(|e| format!("{e:#}"))).await;
-            match r {
+            #[cfg(not(target_family = "wasm"))]
+            match blocking(|| anser_core::sync::pull().map_err(|e| format!("{e:#}"))).await {
                 Ok(Ok(_)) => {
                     self.sync.set(Sync::Idle);
                     load(self);
                 }
                 Ok(Err(e)) => self.sync_failed(e),
                 Err(e) => self.sync_failed(format!("{e:?}")),
+            }
+            // the browser has no copy to pull into: fetch the data again and
+            // swap it in; when that fails, what is on the page stays
+            #[cfg(target_family = "wasm")]
+            match store::load_web().await {
+                Ok(s) => {
+                    self.sync.set(Sync::Idle);
+                    show(self, Ok(Rc::new(s)));
+                    // a new version was installed: the page starts it
+                    if web::outdated().await {
+                        let _ = anser_core::sync::pull();
+                    }
+                }
+                Err(Missing::NoCopy(e)) if !e.is_empty() => self.sync_failed(e),
+                Err(_) => self.sync_failed(anser_core::signin::NOT_SIGNED_IN.into()),
             }
             self.doc.synced();
         });
@@ -391,32 +406,37 @@ fn load(ui: Ui) {
             Ok(Err(m)) => Err(m),
             Err(e) => Err(Missing::NoCopy(format!("{e:?}"))),
         };
-        if let Ok(st) = &s {
-            ui.bud.budgets.set(st.budgets.clone());
-            ui.cf.load(st.calendar.clone());
-        }
         // a copy over an hour old (or none): pull a fresh one, once
-        // (the web build fetched it just now: a sync there is a reload)
+        // (the web build fetched it just now)
         let stale = !cfg!(target_family = "wasm") && match &s {
             Ok(st) => st.bundle.generated_at().is_none_or(|ms| chrono::Utc::now().timestamp_millis() - ms > 3_600_000),
             Err(_) => true,
         };
-        // an empty server (no data, no configured source, onboarding not done): the wizard, once
-        if let Ok(st) = &s {
-            if !store::demo() && wizard_due(&st.bundle) {
-                ui.wiz.open_once();
-            }
-        }
-        // the browser turned away (401): the sign-in screen, first
-        #[cfg(target_family = "wasm")]
-        if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && anser_core::signin::needed() {
-            ui.wiz.open_sign_in();
-        }
-        ui.store.set(Some(s));
+        show(ui, s);
         if stale && !STARTED.swap(true, std::sync::atomic::Ordering::Relaxed) {
             ui.sync_now();
         }
     });
+}
+
+/// Puts loaded data (or why there is none) on the pages.
+fn show(ui: Ui, s: Result<Rc<Store>, Missing>) {
+    if let Ok(st) = &s {
+        ui.bud.budgets.set(st.budgets.clone());
+        ui.cf.load(st.calendar.clone());
+    }
+    // an empty server (no data, no configured source, onboarding not done): the wizard, once
+    if let Ok(st) = &s {
+        if !store::demo() && wizard_due(&st.bundle) {
+            ui.wiz.open_once();
+        }
+    }
+    // the browser turned away (401): the sign-in screen, first
+    #[cfg(target_family = "wasm")]
+    if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && anser_core::signin::needed() {
+        ui.wiz.open_sign_in();
+    }
+    ui.store.set(Some(s));
 }
 
 /// Is the server empty, so the wizard opens by itself? (`should_run`: no

@@ -2,10 +2,12 @@
 //! data tree so installing it is copying files, no rebuild of the server.
 //!
 //! * `GET /app/` (and `/` once installed) -> `data/webapp/index.html`;
-//!   `GET /app/<file>` -> that file. A `<file>.gz` sibling is sent instead
-//!   when the client accepts gzip (the build script writes one for the
-//!   wasm). Files carry an ETag and `Cache-Control: no-cache`, so a phone
-//!   revalidates instead of downloading the wasm again.
+//!   `GET /app/<file>` -> that file. A `<file>.br` or `<file>.gz` sibling
+//!   is sent instead when the client accepts it (the build writes them). A
+//!   file named after its content (`nsh.acaa8e0d3b.wasm`) is kept by the
+//!   browser for good; the others carry an ETag and `Cache-Control:
+//!   no-cache`, so the page itself is checked on every visit and names the
+//!   files of the installed version.
 //! * `GET /sw.js` retires the legacy shell cache on existing devices.
 //! * `GET /api/ledger.json` -> every ledger row (`anser_core::Ledger`,
 //!   the same rows the desktop app reads from its SQLite replica), gzipped
@@ -70,13 +72,25 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 pub(crate) fn accepts_gzip(accept_encoding: Option<&str>) -> bool {
+    accepts(accept_encoding, "gzip")
+}
+
+/// Whether an Accept-Encoding header takes `coding` (named, and not `q=0`).
+fn accepts(accept_encoding: Option<&str>, coding: &str) -> bool {
     accept_encoding.is_some_and(|v| v.split(',').any(|entry| {
         let mut parts = entry.split(';');
-        parts.next().unwrap_or("").trim().eq_ignore_ascii_case("gzip") && parts.all(|param| {
+        parts.next().unwrap_or("").trim().eq_ignore_ascii_case(coding) && parts.all(|param| {
             let Some((key, value)) = param.split_once('=') else { return true };
             !key.trim().eq_ignore_ascii_case("q") || value.trim().parse::<f32>().is_ok_and(|q| q > 0. && q <= 1.)
         })
     }))
+}
+
+/// `name.<10 hex digits>.ext`: the build puts a file's hash in its name, so
+/// a changed file is another file.
+fn named_by_content(name: &str) -> bool {
+    let mut parts = name.rsplit('.').skip(1);
+    parts.next().is_some_and(|h| h.len() == 10 && h.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))) && parts.next().is_some()
 }
 
 fn etag(path: &Path) -> Option<String> {
@@ -95,11 +109,17 @@ pub fn file(name: &str, accept_encoding: Option<&str>, if_none_match: Option<&st
     if !plain.is_file() {
         return None;
     }
-    let gz = dir().join(format!("{name}.gz"));
-    let use_gz = accepts_gzip(accept_encoding) && gz.is_file();
-    let path = if use_gz { gz } else { plain };
+    let packed = [("br", "br"), ("gzip", "gz")].into_iter().find_map(|(coding, ext)| {
+        let p = dir().join(format!("{name}.{ext}"));
+        (accepts(accept_encoding, coding) && p.is_file()).then_some((coding, p))
+    });
+    let (coding, path) = match packed {
+        Some((c, p)) => (Some(c), p),
+        None => (None, plain),
+    };
     let tag = etag(&path);
-    let mut headers = vec![("Cache-Control", "no-cache".to_string()), ("Vary", "Accept-Encoding".to_string())];
+    let cache = if named_by_content(name) { "public, max-age=31536000, immutable" } else { "no-cache" };
+    let mut headers = vec![("Cache-Control", cache.to_string()), ("Vary", "Accept-Encoding".to_string())];
     if let Some(t) = &tag {
         headers.push(("ETag", t.clone()));
     }
@@ -107,8 +127,8 @@ pub fn file(name: &str, accept_encoding: Option<&str>, if_none_match: Option<&st
         return Some(Served { status: 304, content_type: content_type(name), body: vec![], headers });
     }
     let body = std::fs::read(&path).ok()?;
-    if use_gz {
-        headers.push(("Content-Encoding", "gzip".to_string()));
+    if let Some(c) = coding {
+        headers.push(("Content-Encoding", c.to_string()));
     }
     Some(Served { status: 200, content_type: content_type(name), body, headers })
 }
@@ -183,10 +203,23 @@ mod tests {
     }
 
     #[test]
+    fn only_files_named_by_content_are_kept_for_good() {
+        assert!(named_by_content("nsh.acaa8e0d3b.wasm"));
+        assert!(named_by_content("nsh-start.c2514b10c2.js"));
+        assert!(!named_by_content("index.html"));
+        assert!(!named_by_content("sw.js"));
+        assert!(!named_by_content("manifest.webmanifest"));
+        assert!(!named_by_content("acaa8e0d3b.wasm"));
+        assert!(!named_by_content("anser.ACAA8E0D3B.js"));
+    }
+
+    #[test]
     fn gzip_negotiation() {
         assert!(accepts_gzip(Some("gzip, deflate, br")));
         assert!(accepts_gzip(Some("br;q=1.0, gzip;q=0.8")));
         assert!(!accepts_gzip(Some("br")));
+        assert!(accepts(Some("gzip, deflate, br"), "br"));
+        assert!(!accepts(Some("gzip, br;q=0"), "br"));
         assert!(!accepts_gzip(None));
         assert!(!accepts_gzip(Some("br, GZip; q=0.00")));
     }

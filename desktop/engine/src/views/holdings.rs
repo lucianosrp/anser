@@ -19,7 +19,7 @@ use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
 use super::fx::Rates;
-use super::prices::{equity_price_hist, refresh_before, upsert_equity_bars, Hist};
+use super::prices::{bars_behind, equity_price_hist, refresh_before, upsert_equity_bars, Hist};
 use super::{get_f64, get_str, month_date, month_range, month_start, ms_to_date, next_month, num, opt_num, query_json,
             r2, round_n, take_chars, ym_of, Ctx};
 
@@ -491,7 +491,9 @@ pub fn flexinvest_history(ctx: &Ctx, holding: &str, live: bool) -> Value {
     let cutoff = refresh_before(ctx);
     let old = |h: &Hist| h.last_date().is_none_or(|d| d < cutoff.as_str());
     let mut stale = false;
-    if live && old(&hist) {
+    if live && old(&hist) && bars_behind(ctx, &hist, proxy, "10y", Some("USD")) {
+        stale = true;
+    } else if live && old(&hist) {
         match ctx.feed.equity_ohlc(proxy, "10y", None) {
             Ok(bars) => {
                 upsert_equity_bars(conn, proxy, &bars, Some("USD"));

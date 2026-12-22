@@ -48,7 +48,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, Row};
 use serde_json::{Map, Value};
 
-pub use feed::{MarketFeed, Offline};
+pub use feed::{MarketFeed, Offline, Want};
 
 /// Everything a view needs: the store, the market-data seam and the pinned
 /// clock (config::utc_today(), so ANSER_TODAY freezes every view at once).
@@ -103,7 +103,7 @@ impl<'a> Ctx<'a> {
     /// The view-cache fingerprint of this context (cache::fingerprint):
     /// re-checked per call, so a write made during this request counts.
     pub fn fingerprint(&self) -> Option<cache::Fingerprint> {
-        let fp = cache::fingerprint(self.conn, self.today, self.feed_offline, &self.memo.fingerprint);
+        let fp = cache::fingerprint(self.conn, self.today, self.feed_offline, self.feed.epoch(), &self.memo.fingerprint);
         self.memo.first_fp.get_or_init(|| fp.clone());
         fp
     }
