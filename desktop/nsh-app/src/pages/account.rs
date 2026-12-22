@@ -184,7 +184,7 @@ impl Acct {
         }
     }
 
-    pub(super) fn who(self) -> Option<WhoAmI> {
+    pub(crate) fn who(self) -> Option<WhoAmI> {
         self.who.with(|w| match w {
             Who::Known(w) => Some(w.clone()),
             _ => None,
@@ -197,6 +197,12 @@ impl Acct {
 
     pub(crate) fn profile_map(self) -> serde_json::Map<String, Value> {
         self.profile.with_untracked(|p| p.0.as_ref().and_then(|p| p.as_object().cloned())).unwrap_or_default()
+    }
+
+    /// Open the sign-out's confirmation (the browser's avatar menu).
+    #[cfg(target_family = "wasm")]
+    pub(crate) fn ask_sign_out(self) {
+        self.ask.set(Some(Ask::SignOut { good: false }));
     }
 
     /// Signed in as an admin of the server (the Admin tab shows then).

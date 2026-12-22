@@ -2,14 +2,15 @@
 //! the GPUI app). Three parts, the GPUI tab's three cards:
 //!
 //! * **Admin**: Invite someone (a one-time code for one new account, 24
-//!   hours), Lock reads (every request needs a paired device,
+//!   hours), the invites still waiting (Cancel) and who used the last ones,
+//!   Lock reads (every request needs a paired device,
 //!   ANSER_AUTH=all; offered while reads are open and the mode isn't set
 //!   by the environment) and Import keys from .env (into the server's
 //!   encrypted store).
-//! * **Users**: the accounts and their devices, Remove for an account (not
-//!   the owner, not you) and Sign out for a device (a signed-out one, which
-//!   can still jump back in with its code, loses that too). Nobody's data is
-//!   shown.
+//! * **Users**: the accounts and their devices, Make admin / Remove admin
+//!   and Remove for an account (not the owner, not you) and Sign out for a
+//!   device (a signed-out one, which can still jump back in with its code,
+//!   loses that too). Nobody's data is shown.
 //! * **Danger zone, Delete all**: the server (every account, device, upload,
 //!   database and key; its nightly backups and keys can stay), this
 //!   computer (every account, local copy, token and setting; the backup key
@@ -18,7 +19,8 @@
 //! Changed from the GPUI tab, and why:
 //!
 //! * Confirmations are panels in the card (account.rs `confirm_panel`), not
-//!   modal dialogs: Remove asks under the user's row, Delete all asks under
+//!   modal dialogs: Remove asks under the user's row, a device's Sign out
+//!   under the device, Delete all asks under
 //!   its button and wants "DELETE ALL" typed.
 //! * Delete all's checkboxes are the check-marked choice buttons the rest of
 //!   the app uses, and it does nothing at all in the demo (the demo is not an
@@ -78,21 +80,32 @@ impl DeleteAll {
     }
 }
 
+/// What waits for its confirmation (one at a time).
+#[derive(Clone, Copy, PartialEq)]
+enum Ask {
+    /// remove a user
+    Remove(i64),
+    /// make a user an admin (true), or a plain user again
+    Role(i64, bool),
+    /// sign out a device
+    Device(i64),
+    /// revoke an assistant's key
+    Key(i64),
+}
+
 /// The tab's state, kept across page switches.
 #[derive(Clone, Copy)]
 pub struct Adm {
     loaded: Signal<bool>,
     users: Signal<Json>,
     devices: Signal<Json>,
+    invites: Signal<Json>,
     /// (code, expires ms) of the last invite
     invite: Signal<Option<(String, i64)>>,
     copied: Signal<bool>,
     note: Signal<Note>,
     users_note: Signal<Note>,
-    /// the user waiting for "Remove"'s confirmation
-    remove: Signal<Option<i64>>,
-    /// the assistant key waiting for "Revoke"'s confirmation
-    revoke_key: Signal<Option<i64>>,
+    ask: Signal<Option<Ask>>,
     dz: Signal<DeleteAll>,
     dz_ask: Signal<bool>,
     typed: Signal<String>,
@@ -105,12 +118,12 @@ impl Adm {
             loaded: signal(false),
             users: signal(Json::default()),
             devices: signal(Json::default()),
+            invites: signal(Json::default()),
             invite: signal(None),
             copied: signal(false),
             note: signal(None),
             users_note: signal(None),
-            remove: signal(None),
-            revoke_key: signal(None),
+            ask: signal(None),
             dz: signal(DeleteAll::default()),
             dz_ask: signal(false),
             typed: signal(String::new()),
@@ -118,7 +131,7 @@ impl Adm {
         }
     }
 
-    /// The accounts and the devices (no one's data).
+    /// The accounts, the devices and the invites (no one's data).
     fn refresh(self) {
         self.loaded.set(true);
         ui::task(async move {
@@ -128,6 +141,10 @@ impl Adm {
             if let Ok(v) = json_of(client::send(Request::new("GET", "/api/admin/devices")).await) {
                 self.devices.set(Json(Some(v)));
             }
+            // a server from before the list says 404: nothing to show
+            if let Ok(v) = json_of(client::send(Request::new("GET", "/api/admin/invites")).await) {
+                self.invites.set(Json(Some(v)));
+            }
         });
     }
 
@@ -136,7 +153,7 @@ impl Adm {
     }
 
     fn remove_user(self, id: i64) {
-        self.remove.set(None);
+        self.ask.set(None);
         ui::task(async move {
             match json_of(client::send(Request::new("DELETE", &format!("/api/admin/users/{id}"))).await) {
                 Ok(v) => self.users_note.set(Some((true, format!(
@@ -149,7 +166,7 @@ impl Adm {
     }
 
     fn revoke_device(self, id: i64, done: &'static str) {
-        self.revoke_key.set(None);
+        self.ask.set(None);
         ui::task(async move {
             match json_of(client::send(Request::new("DELETE", &format!("/api/admin/devices/{id}"))).await) {
                 Ok(_) => self.users_note.set(Some((true, done.into()))),
@@ -159,12 +176,42 @@ impl Adm {
         });
     }
 
+    fn set_role(self, id: i64, name: String, admin: bool) {
+        self.ask.set(None);
+        ui::task(async move {
+            let role = json!({"role": if admin { "admin" } else { "user" }});
+            match json_of(client::send(Request::new("PATCH", &format!("/api/admin/users/{id}")).json(&role)).await) {
+                Ok(_) => self.users_note.set(Some((true, if admin { format!("{name} is an admin now.") } else { format!("{name} is no longer an admin.") }))),
+                Err(e) => self.users_note.set(Some((false, e))),
+            }
+            self.refresh();
+        });
+    }
+
+    fn cancel_invite(self, id: i64, expires: i64) {
+        ui::task(async move {
+            match json_of(client::send(Request::new("DELETE", &format!("/api/admin/invites/{id}"))).await) {
+                Ok(_) => {
+                    // the code on screen, if it was that one, is worth nothing now
+                    if self.invite.get_untracked().is_some_and(|(_, e)| e == expires) {
+                        self.invite.set(None);
+                    }
+                    self.note.set(Some((true, "Invite cancelled: its code no longer works.".into())));
+                }
+                Err(e) => self.note.set(Some((false, e))),
+            }
+            self.refresh();
+        });
+    }
+
     fn invite(self) {
+        self.note.set(None);
         ui::task(async move {
             match json_of(client::send(Request::new("POST", "/api/admin/invite")).await) {
                 Ok(v) => {
                     self.copied.set(false);
                     self.invite.set(Some((v["code"].as_str().unwrap_or("").to_string(), v["expires"].as_i64().unwrap_or(0))));
+                    self.refresh();
                 }
                 Err(e) => self.note.set(Some((false, e))),
             }
@@ -234,6 +281,32 @@ impl Default for Adm {
     }
 }
 
+/// An invite's line: (id, expires, what it says, still waiting). One that
+/// ran out unused says nothing.
+fn invite_lines(list: &[Value], now: i64) -> Vec<(i64, i64, String, bool)> {
+    list.iter().filter_map(|i| {
+        let (id, expires) = (i["id"].as_i64()?, i["expires"].as_i64()?);
+        let by = i["created_by"].as_str().map(|n| format!(" · from {n}")).unwrap_or_default();
+        if i["used"].as_bool().unwrap_or(false) {
+            let who = i["used_by"].as_str().unwrap_or("an account since removed");
+            return Some((id, expires, format!("Used by {who}{by}"), false));
+        }
+        (expires > now).then(|| (id, expires, format!("Not used yet, works until {}{by}", when_of(Some(expires), "%a %H:%M").unwrap_or_default()), true))
+    }).collect()
+}
+
+fn invites(a: Adm) -> Option<View> {
+    let lines = invite_lines(&Adm::list(a.invites, "invites"), chrono::Utc::now().timestamp_millis());
+    if lines.is_empty() {
+        return None;
+    }
+    Some(view().gap(px(2.0)).child(ui::eyebrow("Invites")).children(lines.into_iter().map(|(id, expires, line, waiting)| {
+        view().flex_row().items_center().gap(px(8.0)).min_h(px(30.0))
+            .child(view().flex_1().min_w(px(0.0)).child(ui::caption_wrap(line)))
+            .when(waiting, |d| d.child(ui::button("Cancel", None, Btn::Ghost, move || a.cancel_invite(id, expires))))
+    })))
+}
+
 fn admin_card(a: Adm, acct: Acct, sources: Rc<dyn Fn()>) -> View {
     let who = acct.who();
     let reads_open = who.as_ref().is_some_and(|w| w.reads_open());
@@ -248,34 +321,45 @@ fn admin_card(a: Adm, acct: Acct, sources: Rc<dyn Fn()>) -> View {
             d.child(code_row(a.copied, &code, format!("an invite for one new account, until {until}: on the sign-in screen, No, Create a new account. \
                 The account gets data of its own: it never sees yours, nor you its.")))
         })
+        .when_some(invites(a), |d, v| d.child(v))
         .when(reads_open, |d| d.child(ui::caption_wrap("Reads are open to every tailnet device: lock them once your devices are paired.").text_color(ui::tok("warning"))))
         .when_some(note(a.note.get()), |d, n| d.child(n))
 }
 
+/// The confirmation's Cancel.
+fn never_mind(a: Adm) -> Rc<dyn Fn()> {
+    Rc::new(move || a.ask.set(None))
+}
+
 /// One device line under its user: its name, when, a tag, Sign out.
 fn device_row(a: Adm, id: i64, name: String, when: String, tag: Option<&'static str>) -> View {
-    view().flex_row().flex_wrap().items_center().gap(px(8.0)).pl(px(12.0))
-        .child(text(name).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground))
-        .child(ui::caption(when))
-        .when_some(tag, |d, t| d.child(ui::tag(t)))
-        .child(view().flex_1())
-        .when(tag != Some("this device"), |d| d.child(ui::button("Sign out", None, Btn::Ghost, move || a.revoke_device(id, "Device signed out."))))
+    let asking = a.ask.get() == Some(Ask::Device(id));
+    view().gap(px(4.0))
+        .child(view().flex_row().flex_wrap().items_center().gap(px(8.0)).pl(px(12.0))
+            .child(text(name.clone()).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground))
+            .child(ui::caption(when))
+            .when_some(tag, |d, t| d.child(ui::tag(t)))
+            .child(view().flex_1())
+            .when(tag != Some("this device") && !asking, |d| d.child(ui::button("Sign out…", None, Btn::Ghost, move || a.ask.set(Some(Ask::Device(id)))))))
+        .when(asking, |d| d.child(confirm_panel(a.typed,
+            format!("Sign out {name}? It needs a new pairing code to come back. If it is a computer, what it already downloaded stays on it."),
+            "Sign out", None, Rc::new(move || a.revoke_device(id, "Device signed out.")), never_mind(a))))
 }
 
 /// An assistant's (MCP) key under its user: not a device anyone holds.
 /// Revoking it stops whatever uses it, so it asks first.
 fn key_row(a: Adm, id: i64, name: String, when: String) -> View {
-    let asking = a.revoke_key.get() == Some(id);
+    let asking = a.ask.get() == Some(Ask::Key(id));
     view().gap(px(4.0))
         .child(view().flex_row().flex_wrap().items_center().gap(px(8.0)).pl(px(12.0))
             .child(text(name.clone()).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground))
             .child(ui::caption(when))
             .child(ui::tag("assistant key"))
             .child(view().flex_1())
-            .when(!asking, |d| d.child(ui::button("Revoke…", None, Btn::Ghost, move || a.revoke_key.set(Some(id))))))
+            .when(!asking, |d| d.child(ui::button("Revoke…", None, Btn::Ghost, move || a.ask.set(Some(Ask::Key(id)))))))
         .when(asking, |d| d.child(confirm_panel(a.typed,
             format!("Revoke the key {name}? The assistant that uses it can't read this account's data any more, until it gets a new key (Settings, Assistants)."),
-            "Revoke", None, Rc::new(move || a.revoke_device(id, "Assistant key revoked.")), Rc::new(move || a.revoke_key.set(None)))))
+            "Revoke", None, Rc::new(move || a.revoke_device(id, "Assistant key revoked.")), never_mind(a))))
 }
 
 /// `scopes` is a comma-separated list; an assistant's key has `mcp` alone.
@@ -286,7 +370,7 @@ fn assistant_key(d: &Value) -> bool {
 fn users_card(a: Adm, acct: Acct) -> View {
     let (me, this_device) = acct.who().map(|w| (w.user.map(|u| u.id).unwrap_or(0), w.device.map(|d| d.id).unwrap_or(0))).unwrap_or((0, 0));
     let (users, devices, signed_out) = (Adm::list(a.users, "users"), Adm::list(a.devices, "devices"), Adm::list(a.devices, "signed_out"));
-    let confirming = a.remove.get();
+    let confirming = a.ask.get();
     let mut card = ui::card().gap(px(6.0));
     if users.is_empty() {
         card = card.child(ui::caption("loading the accounts…"));
@@ -295,16 +379,19 @@ fn users_card(a: Adm, acct: Acct) -> View {
         let id = u["id"].as_i64().unwrap_or(0);
         let name = u["name"].as_str().unwrap_or("").to_string();
         let owner = u["owner"].as_bool().unwrap_or(false);
-        let asking = confirming == Some(id);
+        let admin = u["role"] == "admin";
+        let asking = matches!(confirming, Some(Ask::Remove(i) | Ask::Role(i, _)) if i == id);
         let mut block = view().gap(px(4.0)).py(px(4.0))
             .child(view().flex_row().flex_wrap().items_center().gap(px(8.0))
                 .child(text(name.clone()).text_size(px(ts::BODY)).font_weight(FontWeight::SEMIBOLD))
-                .child(ui::tag(if u["role"] == "admin" { "admin" } else { "user" }))
+                .child(ui::tag(if admin { "admin" } else { "user" }))
                 .when(owner, |d| d.child(ui::tag("owner of this server")))
                 .when(id == me, |d| d.child(ui::tag("you")))
                 .when_some(u["email"].as_str().filter(|e| !e.is_empty()).map(String::from), |d, e| d.child(ui::caption(e)))
                 .child(view().flex_1())
-                .when(!owner && id != me && !asking, |d| d.child(ui::button("Remove…", None, Btn::Ghost, move || a.remove.set(Some(id))))));
+                .when(!owner && id != me && !asking, |d| d
+                    .child(ui::button(if admin { "Remove admin…" } else { "Make admin…" }, None, Btn::Ghost, move || a.ask.set(Some(Ask::Role(id, !admin)))))
+                    .child(ui::button("Remove…", None, Btn::Ghost, move || a.ask.set(Some(Ask::Remove(id)))))));
         for d in devices.iter().filter(|d| d["user_id"].as_i64() == Some(id) && !assistant_key(d)) {
             let did = d["id"].as_i64().unwrap_or(0);
             let seen = when_of(d["last_seen"].as_i64(), "last seen %d %b %H:%M").unwrap_or_else(|| "never seen".into());
@@ -319,11 +406,22 @@ fn users_card(a: Adm, acct: Acct) -> View {
             let used = when_of(d["last_seen"].as_i64(), "last used %d %b %H:%M").unwrap_or_else(|| "never used".into());
             block = block.child(key_row(a, d["id"].as_i64().unwrap_or(0), d["name"].as_str().unwrap_or("").to_string(), used));
         }
-        if asking {
-            block = block.child(confirm_panel(a.typed,
+        block = match confirming {
+            Some(Ask::Remove(i)) if i == id => block.child(confirm_panel(a.typed,
                 format!("Remove {name}? Their devices are signed out and the account goes. Their data stays on the server's disk."),
-                "Remove", None, Rc::new(move || a.remove_user(id)), Rc::new(move || a.remove.set(None))));
-        }
+                "Remove", None, Rc::new(move || a.remove_user(id)), never_mind(a))),
+            Some(Ask::Role(i, make)) if i == id => {
+                let body = if make {
+                    format!("Make {name} an admin? They can then invite and remove accounts, sign out anyone's devices and delete everything on this \
+                        server. They still can't open anyone else's data in the app.")
+                } else {
+                    format!("{name} keeps the account and its data, and can no longer manage this server.")
+                };
+                let action = if make { "Make admin" } else { "Remove admin" };
+                block.child(confirm_panel(a.typed, body, action, None, Rc::new(move || a.set_role(id, name.clone(), make)), never_mind(a)))
+            }
+            _ => block,
+        };
         card = card.child(block);
     }
     card.child(view().h(px(1.0)).bg(theme().border))
@@ -363,7 +461,12 @@ pub fn render(a: Adm, acct: Acct, sources: Rc<dyn Fn()>) -> View {
     if !a.loaded.get_untracked() {
         a.refresh();
     }
-    let col = |w: f32| view().flex_1().min_w(px(w)).gap(px(sp::M));
+    // on a phone each column takes the width there is
+    let compact = crate::shell::compact();
+    let col = |w: f32| {
+        let v = view().gap(px(sp::M));
+        if compact { v.w_full().min_w(px(0.0)) } else { v.flex_1().min_w(px(w)) }
+    };
     view().gap(px(sp::M))
         .child(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
             .child(col(360.0).child(ui::section("Admin", "devices, access, keys")).child(admin_card(a, acct, sources)))
@@ -374,6 +477,19 @@ pub fn render(a: Adm, acct: Acct, sources: Rc<dyn Fn()>) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invites_say_who_and_until_when_and_one_that_ran_out_nothing() {
+        let list = json!([
+            {"id": 3, "created_by": "Ana", "expires": 2_000, "used": false, "used_by": null},
+            {"id": 2, "created_by": "Ana", "expires": 900, "used": true, "used_by": "Sam"},
+            {"id": 4, "created_by": null, "expires": 900, "used": true, "used_by": null},
+            {"id": 1, "created_by": "Ana", "expires": 900, "used": false, "used_by": null}]);
+        let l = invite_lines(list.as_array().unwrap(), 1_000);
+        assert_eq!(l.iter().map(|l| (l.0, l.3)).collect::<Vec<_>>(), [(3, true), (2, false), (4, false)]);
+        assert!(l[0].2.starts_with("Not used yet, works until ") && l[0].2.ends_with(" · from Ana"), "{}", l[0].2);
+        assert_eq!((l[1].2.as_str(), l[2].2.as_str()), ("Used by Sam · from Ana", "Used by an account since removed"));
+    }
 
     #[test]
     fn delete_all_says_what_goes() {

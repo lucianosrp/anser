@@ -198,9 +198,10 @@ cargo test --locked
   my account; confirmations are panels in the card,
   not dialogs; the demo has nobody to sign out; this tab is the only place
   that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
-  Invite someone, Lock reads, Import keys from .env, the users and their
-  devices with Remove and Sign out, assistants' keys with Revoke, Delete all the server and/or this
-  computer, behind a typed phrase).
+  Invite someone, the invites waiting (Cancel) and who used the last ones,
+  Lock reads, Import keys from .env, the users and their devices with Make
+  admin / Remove admin, Remove and Sign out, assistants' keys with Revoke,
+  Delete all the server and/or this computer, behind a typed phrase).
 
 
 
@@ -298,8 +299,10 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 * the look: `theme.toml`'s text kept in localStorage (`anser-theme`), one per browser.
 * `ui::WEB`: wording that says "this machine" or "the local copy" on the desktop; Settings hides
   Sync & storage and Assistants (the origin is the server, nothing is kept on disk).
+* `accounts_menu_web.rs`: the avatar menu in a browser: who is signed in, Account and devices, the
+  demo and Sign out (one server and one account per tab, so nothing to switch).
 * `*_web.rs` stand-ins (same public surface, a "desktop app only" note): Doctor, Backups,
-  Assistants, This computer's copy (vault), Downloads, the unlock screen, the accounts menu.
+  Assistants, This computer's copy (vault), Downloads, the unlock screen.
 * `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
   `/api/logout` then a reload. `ui::blocking` runs inline on wasm.
 

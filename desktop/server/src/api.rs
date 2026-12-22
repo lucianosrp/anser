@@ -118,7 +118,7 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
             if let Some(id) = path.strip_prefix("/api/admin/users/") {
                 return match method {
                     "DELETE" => Some(remove_user(id, who)),
-                    "PATCH" => Some(rename_user(req, id)),
+                    "PATCH" => Some(change_user(req, id, who)),
                     _ => None,
                 };
             }
@@ -374,11 +374,22 @@ fn wipe(req: &mut Request, who: &Who) -> Result<Reply> {
     Ok(Reply::json(&json!({"ok": true, "removed": gone.len(), "restarting": true})))
 }
 
-fn rename_user(req: &mut Request, id: &str) -> Result<Reply> {
+fn change_user(req: &mut Request, id: &str, who: &Who) -> Result<Reply> {
     let Ok(id) = id.parse::<i64>() else { return Ok(bad("not a user id")) };
     let body = json_body(req, 4096)?;
-    let name = body.get("name").and_then(Value::as_str).unwrap_or("");
-    match auth::rename_user(id, name) {
+    let changed = match body.get("role").and_then(Value::as_str) {
+        Some(_) if who.device().is_some_and(|d| d.user_id == id) => return Ok(bad("another admin has to change your role")),
+        Some(role @ ("admin" | "user")) => {
+            let done = auth::set_role(id, role == "admin");
+            if matches!(done, Ok(true)) {
+                log(&format!("[users] user {id} is now: {role}"));
+            }
+            done
+        }
+        Some(_) => return Ok(bad("role must be admin or user")),
+        None => auth::rename_user(id, body.get("name").and_then(Value::as_str).unwrap_or("")),
+    };
+    match changed {
         Ok(true) => Ok(Reply::json(&json!({"ok": true}))),
         Ok(false) => Ok(Reply::json_status(404, &json!({"ok": false, "error": "no such user"}))),
         Err(e) => Ok(bad(e.to_string())),

@@ -19,14 +19,12 @@
 
 
 use anser_core::profiles::{self, Profile};
-use nsh_base::{menu, menu_item, sheet, theme};
+use nsh_base::{menu, sheet, theme};
 use nsh_core::element::input;
 use nsh_core::prelude::*;
 
-use crate::filterbar::{POPUP, check_item, menu_line};
+use crate::filterbar::{POPUP, check_item, menu_line, menu_note, menu_row};
 use crate::pages::account::{Restart, restart};
-use crate::pages::settings::Tab;
-use crate::pages::Page;
 use crate::ui::{self, Btn, ts};
 use crate::zoom::px;
 use crate::Ui;
@@ -72,30 +70,6 @@ pub fn entries(profiles: &[Profile], active: &str) -> Vec<Entry> {
     profiles.iter().map(|p| Entry { id: p.id.clone(), label: profiles::display(p), on: p.id == active }).collect()
 }
 
-/// Settings, Account.
-fn open_account(ui: Ui) {
-    ui.set.tab.set(Tab::Account);
-    ui.go(Page::Settings);
-}
-
-fn row(label: &str, icon: &str, press: impl Fn() + 'static) -> impl IntoElement {
-    menu_item().on_select(move || press()).child(
-        view()
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .h(px(30.0))
-            .min_w(px(220.0))
-            .pl(px(6.0))
-            .pr(px(12.0))
-            .rounded(crate::ui::r(6.0))
-            .cursor(Cursor::Pointer)
-            .hover(|s| s.bg(theme().accent))
-            .child(view().w(px(16.0)).items_center().child(crate::icon::icon(icon, 13.0).text_color(theme().muted_foreground)))
-            .child(text(label.to_owned()).text_size(px(ts::BODY)).number_of_lines(1u32)),
-    )
-}
-
 /// Restart the app on the owner's own data.
 pub(crate) fn leave_demo() {
     restart(&Restart { demo: Some(false), ..Default::default() })
@@ -106,19 +80,15 @@ pub(crate) fn set_up_for_real() {
     restart(&Restart { demo: Some(false), setup: true, ..Default::default() })
 }
 
-fn note(s: impl Into<SharedString>) -> View {
-    view().px(px(8.0)).py(px(4.0)).max_w(px(300.0)).child(ui::caption_wrap(s))
-}
-
 /// `trigger` (the brand) opens the menu.
 pub(crate) fn menu_on(ui: Ui, trigger: View) -> AnyElement {
     let mut m = menu().popup_class(POPUP).trigger(trigger);
     if crate::store::demo() {
         return m
-            .child(note(anser_core::demo::NOTE))
+            .child(menu_note(anser_core::demo::NOTE))
             .child(menu_line())
-            .child(row("Set up for real", "arrow-right", set_up_for_real))
-            .child(row("Leave the demo", "x", leave_demo))
+            .child(menu_row("Set up for real", "arrow-right", set_up_for_real))
+            .child(menu_row("Leave the demo", "x", leave_demo))
             .into_element();
     }
     // never an unfinished account (pruned at start; menu_list hides one that slips through)
@@ -137,14 +107,14 @@ pub(crate) fn menu_on(ui: Ui, trigger: View) -> AnyElement {
         m = m.child(menu_line());
     }
     let add = ui.shell.add;
-    m.child(row("Add an account…", "plus", move || {
+    m.child(menu_row("Add an account…", "plus", move || {
         add.note.set(None);
         add.open.set(true);
     }))
     // made-up data, nothing of yours: the app again with --demo
-    .child(row("Just try it (made-up data)", "eye", || restart(&Restart { demo: Some(true), ..Default::default() })))
+    .child(menu_row("Just try it (made-up data)", "eye", || restart(&Restart { demo: Some(true), ..Default::default() })))
     .child(menu_line())
-    .child(row("Account and sign out…", "users", move || open_account(ui)))
+    .child(menu_row("Account and sign out…", "users", move || ui.open_account()))
     .into_element()
 }
 

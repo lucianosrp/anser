@@ -187,10 +187,13 @@ $ANSER_HOME/                  user 1, the owner: the tree as it always was, in p
   (`auth::effective_mode`; whoami's `household`): it would otherwise be
   read as the owner's.
 - **Admins manage accounts, not data.** `GET /api/admin/users` (names,
-  roles, device counts; no paths), `PATCH /api/admin/users/{id}` {name},
+  roles, device counts; no paths), `PATCH /api/admin/users/{id}` {name}
+  or {role: "admin" | "user"} (not your own, nor the owner's),
   `DELETE /api/admin/users/{id}` (devices and account go, the tree stays
   on disk), `GET /api/admin/devices`, `DELETE /api/admin/devices/{id}`,
-  invites, pairing codes, the auth mode, the web app. Anyone sees, renames
+  invites (`GET /api/admin/invites` says who made and who used each, never
+  the code; `DELETE /api/admin/invites/{id}` takes back an unused one),
+  pairing codes, the auth mode, the web app. Anyone sees, renames
   and signs out their own devices (`GET /api/me/devices`, `PATCH` {name} and
   `DELETE /api/me/devices/{id}`; `DELETE /api/me/devices` for all but the one
   asking), no one else's. `DELETE /api/me/pair-code` takes back a pairing

@@ -7,7 +7,9 @@
 //!   on a server with no users becomes the admin; any other needs an invite
 //!   (or ANSER_ALLOW_SIGNUP) and has no data yet (auth.rs). Wrong invites
 //!   count against the same throttle as pairing codes.
-//! * `POST /api/admin/invite` -> {code, expires}: one account, 24 hours.
+//! * `POST /api/admin/invite` -> {code, expires}: one account, 24 hours;
+//!   `GET /api/admin/invites` lists them (no codes), `DELETE
+//!   /api/admin/invites/{id}` takes an unused one back.
 //! * `GET /api/profile/avatar[?refresh=1]`: the picture (PNG, 256×256), 404
 //!   when the avatar is initials; `PUT /api/profile/avatar` (the picture's
 //!   bytes, raw or multipart): resized, kept, the kind set to upload;
@@ -32,6 +34,7 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
         ("POST", "/api/signup") => signup(req, false),
         ("POST", "/api/signup/session") => signup(req, true),
         ("POST", "/api/admin/invite") => invite(who),
+        ("GET", "/api/admin/invites") => auth::invites().map(|v| Reply::json(&json!({"invites": v}))),
         ("GET", "/api/profile/avatar") => {
             let refresh = req.url().split_once('?').is_some_and(|(_, q)| q.split('&').any(|kv| kv == "refresh=1"));
             get_avatar(refresh)
@@ -40,8 +43,16 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
         ("PUT" | "POST", "/api/profile/avatar") => put_avatar(req),
         ("DELETE", "/api/profile/avatar") => clear_avatar(),
         ("POST", "/api/profile/avatar/gravatar") => use_gravatar(req),
-        _ => return None,
+        _ => match path.strip_prefix("/api/admin/invites/").filter(|_| method == "DELETE") {
+            Some(id) => cancel_invite(id),
+            None => return None,
+        },
     })
+}
+
+fn cancel_invite(id: &str) -> Result<Reply> {
+    let gone = id.parse::<i64>().map(auth::cancel_invite).unwrap_or(Ok(false))?;
+    Ok(if gone { Reply::json(&json!({"ok": true})) } else { refusal(404, "that invite was used already, or is gone", "gone") })
 }
 
 fn refusal(status: u16, error: impl std::fmt::Display, reason: &str) -> Reply {
