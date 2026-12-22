@@ -24,8 +24,8 @@
 //!   stray click.
 //! * The sign-out code shows in the Device card (with Copy) until Done, so it
 //!   is never gone before it was seen; no dialog that locks the window.
-//! * The eight "code slots" widget is a plain field that keeps only a code's
-//!   own characters, with a Paste button; the sending rule (once per code,
+//! * The eight "code slots" are NSH's `otp_input` (crate::code_cells), with a
+//!   Paste button; the sending rule (once per code,
 //!   `anser_core::signin::CodeSubmit`) is the same.
 //! * "Run setup again" (by Save) opens the setup wizard (crate::onboarding)
 //!   over the whole window; in the demo it is "Set up for real" (a restart
@@ -49,7 +49,7 @@ use anser_core::signin::CodeSubmit;
 use nsh_base::theme;
 #[cfg(not(target_family = "wasm"))]
 use nsh_core::element::pick_paths;
-use nsh_core::element::{input, timer};
+use nsh_core::element::timer;
 #[cfg(not(target_family = "wasm"))]
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
@@ -57,6 +57,7 @@ use serde_json::{Value, json};
 
 use super::settings::{field, row};
 use super::sources::{Json, json_of};
+use crate::code_cells::code_cells;
 use crate::ui::{self, Btn, sp, ts};
 use crate::zoom::px;
 /// What the app calls the machine it runs on.
@@ -991,15 +992,15 @@ fn pairing_panel(a: Acct, code: &str) -> View {
             .child(view().flex_row().child(ui::button("Cancel", None, Btn::Ghost, move || a.cancel_code()))))
 }
 
-/// The pairing code's field: keeps a code's own characters, sends a whole
-/// code by itself.
+/// The pairing code's cells; a whole code sends itself.
 fn code_field(a: Acct, signed: Rc<dyn Fn()>) -> View {
     let (s1, s2) = (signed.clone(), signed);
-    view().w(px(150.0)).h(px(30.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
-        .child(input().w_full().text_size(px(ts::BODY)).font_family("monospace").placeholder("ABCD-EFGH")
-            .value(move || anser_core::signin::format_code(&a.code.get()))
-            .on_change(move |v: &str| a.typed_code(v, s1.clone()))
-            .on_submit(move |_: &str| a.pair_asked(s2.clone())))
+    view().max_w(relative(1.0)).child(code_cells().label("Pairing code").cell(32.0)
+        // the card is drawn again when a code was refused: type the next one
+        .auto_focus(a.pair_note.with_untracked(|n| matches!(n, Some((false, _)))))
+        .value(move || a.code.get())
+        .on_change(move |v: &SharedString| a.typed_code(v, s1.clone()))
+        .on_submit(move || a.pair_asked(s2.clone())))
 }
 
 /// A confirmation in the card: what will happen, a phrase to type for the
