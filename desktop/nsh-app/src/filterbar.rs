@@ -377,6 +377,30 @@ fn picker(s: &Rc<Store>, dim: Dim, negate: bool, f: &Filter, on_query: OnQuery) 
 }
 
 
+/// A menu's plain row: an icon and what a press does.
+pub fn menu_row(label: &str, icon: &str, press: impl Fn() + 'static) -> impl IntoElement {
+    menu_item().on_select(move || press()).child(
+        view()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .h(px(30.0))
+            .min_w(px(220.0))
+            .pl(px(6.0))
+            .pr(px(12.0))
+            .rounded(crate::ui::r(6.0))
+            .cursor(Cursor::Pointer)
+            .hover(|s| s.bg(theme().accent))
+            .child(view().w(px(16.0)).items_center().child(crate::icon::icon(icon, 13.0).text_color(theme().muted_foreground)))
+            .child(text(label.to_owned()).text_size(px(ts::BODY)).number_of_lines(1u32)),
+    )
+}
+
+/// A line of text in a menu, not a choice.
+pub fn menu_note(s: impl Into<SharedString>) -> View {
+    view().px(px(8.0)).py(px(4.0)).max_w(px(300.0)).child(crate::ui::caption_wrap(s))
+}
+
 pub fn menu_line() -> View {
     view().h(px(1.0)).my(px(4.0)).bg(theme().border)
 }

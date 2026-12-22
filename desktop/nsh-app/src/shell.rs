@@ -112,21 +112,27 @@ fn tip(s: String) -> impl nsh_core::element::IntoTooltip {
         .border_color(current_theme().border).child(text(s).text_size(px(ts::CAPTION)))
 }
 
-/// The account's label and the server's short host, for the brand.
-#[cfg(not(target_family = "wasm"))]
-fn account_names() -> (String, String) {
-    let p = anser_core::profiles::active();
-    let host = anser_core::profiles::short_host(&p.url).to_owned();
-    (p.label, host)
+/// Who the server says is signed in, once it answered (tracked).
+fn user_name(ui: Ui) -> String {
+    ui.set.acct.who().and_then(|w| w.user).map(|u| u.name).unwrap_or_default()
 }
 
-/// The browser has no accounts list: the signed-in user's name (the profile
-/// the page fetched) over the server it was served from.
+/// The account's name and the server's short host, for the brand.
+#[cfg(not(target_family = "wasm"))]
+fn account_names(ui: Ui) -> (String, String) {
+    let user = user_name(ui);
+    let p = anser_core::profiles::active();
+    let host = anser_core::profiles::short_host(&p.url).to_owned();
+    (if p.label.is_empty() { user } else { p.label }, host)
+}
+
+/// The browser has no accounts list: the user over the server the page was
+/// served from.
 #[cfg(target_family = "wasm")]
-fn account_names() -> (String, String) {
+fn account_names(ui: Ui) -> (String, String) {
     let url = anser_core::cache::server_url();
     let host = url.split("://").nth(1).unwrap_or(&url).to_owned();
-    (String::new(), host)
+    (user_name(ui), host)
 }
 
 /// The avatar tile and, when full, the name over the server.
@@ -134,7 +140,7 @@ fn brand(ui: Ui, rail: bool) -> AnyElement {
     let (title, who) = if store::demo() {
         (anser_core::demo::NAME.to_owned(), anser_core::demo::LABEL.to_owned())
     } else {
-        let (label, host) = account_names();
+        let (label, host) = account_names(ui);
         let title = if label.is_empty() { "Anser".to_owned() } else { label };
         (title, if host.is_empty() { "local-first".to_owned() } else { host })
     };
@@ -163,14 +169,24 @@ fn avatar_tile(initial: String, size: f32) -> View {
 }
 
 /// The header's avatar on the phone layout: it opens the accounts menu.
-pub(crate) fn header_avatar(ui: Ui) -> AnyElement {
-    let name = if store::demo() { anser_core::demo::NAME.to_owned() } else { account_names().0 };
+pub(crate) fn header_avatar(ui: Ui) -> impl IntoElement {
+    dynamic(move || vec![header_avatar_now(ui)])
+}
+
+fn header_avatar_now(ui: Ui) -> AnyElement {
+    let name = if store::demo() { anser_core::demo::NAME.to_owned() } else { account_names(ui).0 };
     let initial: String = name.split_whitespace().take(2).filter_map(|w| w.chars().next()).collect::<String>().to_uppercase();
     let initial = if initial.is_empty() { "A".to_owned() } else { initial };
     let acct = ui.set.acct;
     let tile = view().cursor(Cursor::Pointer)
         .child(dynamic(move || vec![crate::pages::account::avatar(acct, 32.0).unwrap_or_else(|| avatar_tile(initial.clone(), 32.0)).into_element()]));
     crate::accounts_menu::menu_on(ui, tile)
+}
+
+/// The groups with their visible pages; one with none has no heading either.
+fn groups(ui: Ui) -> Vec<(&'static str, Vec<Page>)> {
+    GROUPS.iter().map(|(label, pages)| (*label, pages.iter().copied().filter(|p| ui.visible(*p)).collect::<Vec<_>>()))
+        .filter(|(_, pages)| !pages.is_empty()).collect()
 }
 
 /// The sidebar, drawn again when it collapses or expands.
@@ -182,7 +198,7 @@ fn sidebar_now(ui: Ui, rail: bool) -> View {
     let pad = if rail { 8.0 } else { 10.0 };
     let nav = scroll().flex_1().child(view().gap(px(2.0)).child(dynamic(move || {
         let mut out: Vec<AnyElement> = Vec::new();
-        for (label, pages) in GROUPS {
+        for (label, pages) in groups(ui) {
             if rail {
                 // the groups as hairlines between icons
                 out.push(view().mx(px(10.0)).my(px(8.0)).h(px(1.0)).bg(ui::tok("sidebar-border")).into_element());
@@ -190,7 +206,7 @@ fn sidebar_now(ui: Ui, rail: bool) -> View {
                 out.push(text(label.to_uppercase()).text_size(px(10.5)).font_weight(FontWeight::MEDIUM)
                     .text_color(current_theme().muted_foreground.opacity(0.8)).px(px(10.0)).pt(px(14.0)).pb(px(4.0)).into_element());
             }
-            for p in pages.iter().copied().filter(|p| ui.visible(*p)) {
+            for p in pages {
                 out.push(nav_item(ui, p, rail, pad).into_element());
             }
         }
@@ -263,7 +279,8 @@ fn sidebar_now(ui: Ui, rail: bool) -> View {
         .bg(ui::tok("sidebar"))
         .border_r_1()
         .border_color(current_theme().border)
-        .child(brand(ui, rail))
+        // drawn again when the server says who is signed in
+        .child(dynamic(move || vec![brand(ui, rail)]))
         .child(nav)
         .child(footer)
 }
@@ -357,9 +374,9 @@ fn more_sheet(ui: Ui) -> impl IntoElement {
         }
         let page = ui.page.get_untracked();
         let mut list = view().gap(px(2.0)).px(px(12.0)).pb(px(12.0));
-        for (label, pages) in GROUPS {
+        for (label, pages) in groups(ui) {
             list = list.child(ui::eyebrow(label).px(px(12.0)).pt(px(8.0)).pb(px(2.0)));
-            for p in pages.iter().copied().filter(|p| ui.visible(*p)) {
+            for p in pages {
                 let on = p == page;
                 list = list.child(
                     view()

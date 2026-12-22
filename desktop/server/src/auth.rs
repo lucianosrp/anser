@@ -608,6 +608,46 @@ pub fn new_invite(created_by: i64) -> Result<(String, i64)> {
     Ok((code, expires))
 }
 
+/// An invite as Settings, Admin lists it (never its code: only the hash is
+/// kept).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Invite {
+    pub id: i64,
+    /// who made it, when that account still exists
+    pub created_by: Option<String>,
+    pub expires: i64,
+    pub used: bool,
+    /// the account it made, when that still exists
+    pub used_by: Option<String>,
+}
+
+/// The invites that can still be used and the ones used lately (they are
+/// swept a week after they expire), newest first.
+pub fn invites() -> Result<Vec<Invite>> {
+    let conn = open()?;
+    let mut st = conn.prepare(
+        "SELECT i.rowid, c.name, i.expires, i.used, u.name FROM invites i
+         LEFT JOIN users c ON c.id = i.created_by LEFT JOIN users u ON u.id = i.used_by
+         WHERE i.used = 1 OR i.expires > ?1 ORDER BY i.expires DESC",
+    )?;
+    let v = st
+        .query_map([now_ms()], |r| Ok(Invite { id: r.get(0)?, created_by: r.get(1)?, expires: r.get(2)?, used: r.get(3)?, used_by: r.get(4)? }))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(v)
+}
+
+/// Take back an invite nobody used. False when it is gone or used.
+pub fn cancel_invite(id: i64) -> Result<bool> {
+    Ok(open()?.execute("DELETE FROM invites WHERE rowid = ? AND used = 0", [id])? > 0)
+}
+
+/// Make an account an admin, or a plain user again. Its devices follow at
+/// their next request. The owner of the server (user 1) stays an admin.
+pub fn set_role(id: i64, admin: bool) -> Result<bool> {
+    anyhow::ensure!(id != tenant::OWNER_UID, "the owner of this server is always an admin");
+    Ok(open()?.execute("UPDATE users SET role = ?1 WHERE id = ?2", params![if admin { "admin" } else { "user" }, id])? > 0)
+}
+
 /// Spend a code from `table` (pair_codes or invites): Ok(the row's user
 /// column) once, then [`CodeError::Used`]; a past expiry is
 /// [`CodeError::Expired`], an unknown code [`CodeError::Wrong`].

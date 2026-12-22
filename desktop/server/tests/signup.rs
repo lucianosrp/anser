@@ -43,7 +43,11 @@ impl Client {
                 b.call().unwrap()
             }
             (m, body) => {
-                let mut b = if m == "PUT" { self.agent.put(&url) } else { self.agent.post(&url) };
+                let mut b = match m {
+                    "PUT" => self.agent.put(&url),
+                    "PATCH" => self.agent.patch(&url),
+                    _ => self.agent.post(&url),
+                };
                 for (k, v) in hdrs {
                     b = b.header(*k, *v);
                 }
@@ -161,6 +165,38 @@ fn first_account_invites_and_the_avatar() {
     assert!(home.join("users").join(sam_id.to_string()).join("data/anser.db").exists(), "users/<id>/data/anser.db");
     assert_eq!(c.call("GET", "/api/profile/avatar", sam, None).0, 404, "his own: initials");
     assert_eq!(c.post_json("/api/admin/invite", sam, json!({})).0, 403);
+
+    // the list says who used it, and never a code; an unused one can be taken back
+    let list = |h: &[(&str, &str)]| {
+        let (s, _, b) = c.call("GET", "/api/admin/invites", h, None);
+        (s, String::from_utf8(b).unwrap())
+    };
+    assert_eq!((list(&[]).0, list(sam).0), (401, 403), "admins only");
+    let (_, inv) = c.post_json("/api/admin/invite", jane, json!({}));
+    let spare = inv["code"].as_str().unwrap().to_string();
+    let (s, text) = list(jane);
+    assert_eq!(s, 200);
+    assert!(!text.contains(&spare) && !text.contains(&auth::sha256_hex(&spare)) && !text.contains(&code), "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let all = v["invites"].as_array().unwrap();
+    assert_eq!(all.len(), 2, "{v}");
+    let (used, open): (Vec<&Value>, Vec<&Value>) = all.iter().partition(|i| i["used"] == json!(true));
+    assert_eq!((used[0]["used_by"].clone(), used[0]["created_by"].clone()), (json!("Sam"), json!("Jane Doe")));
+    let cancel = |i: &Value| c.call("DELETE", &format!("/api/admin/invites/{}", i["id"]), jane, None).0;
+    assert_eq!((cancel(open[0]), cancel(open[0]), cancel(used[0])), (200, 404, 404));
+    let (s, v) = c.post_json("/api/signup", &[], json!({"name": "Late", "invite": spare}));
+    assert_eq!((s, v["reason"].clone()), (400, json!("wrong")), "{v}");
+
+    // an admin makes another one, and takes it back; not their own, nor the owner's
+    let role = |h: &[(&str, &str)], id: i64, role: &str| {
+        c.call("PATCH", &format!("/api/admin/users/{id}"), h, Some(("application/json", serde_json::to_vec(&json!({"role": role})).unwrap()))).0
+    };
+    assert_eq!(role(sam, sam_id, "admin"), 403);
+    assert_eq!((role(jane, 1, "user"), role(jane, sam_id, "king"), role(jane, 99, "admin")), (400, 400, 404));
+    assert_eq!(role(jane, sam_id, "admin"), 200);
+    assert_eq!((list(sam).0, role(sam, 1, "user"), role(sam, sam_id, "user")), (200, 400, 400));
+    assert_eq!(role(jane, sam_id, "user"), 200);
+    assert_eq!(list(sam).0, 403, "at once");
 
     // an invite expires after 24 hours
     let (_, inv) = c.post_json("/api/admin/invite", jane, json!({}));

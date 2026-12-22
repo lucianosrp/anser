@@ -72,7 +72,6 @@ struct Ui {
     /// None while the copy loads
     store: Signal<Option<Result<Rc<Store>, Missing>>>,
     private: Signal<bool>,
-    dark: Signal<bool>,
     growth: Signal<Growth>,
     zoom: Signal<f32>,
     txn: pages::transactions::Txn,
@@ -215,7 +214,6 @@ impl Ui {
         match key {
             "mode" => {
                 set_color_scheme(theme::appearance(&cfg.mode));
-                self.dark.set(cfg.mode != "light");
             }
             "palette" => {
                 theme::set_terminal(cfg.palette == "terminal");
@@ -233,11 +231,16 @@ impl Ui {
     }
 
     fn toggle_dark(self) {
-        let dark = !self.dark.get_untracked();
-        self.dark.set(dark);
-        let mode = if dark { "dark" } else { "light" };
+        // from what is on the screen now, also when that follows the system
+        let mode = if dark() { "light" } else { "dark" };
         set_color_scheme(theme::appearance(mode));
         theme::save_key("mode", mode.into());
+    }
+
+    /// Settings, Account.
+    fn open_account(self) {
+        self.set.tab.set(pages::settings::Tab::Account);
+        self.go(Page::Settings);
     }
 
     /// Visible with what the server has (every page until the copy loads).
@@ -274,8 +277,6 @@ pub fn App() -> impl IntoElement {
         page,
         store: signal(None),
         private: signal(cfg.privacy),
-        // "system": dark until the first Ctrl+T (as the GPUI app falls back)
-        dark: signal(cfg.mode != "light"),
         growth: signal(Growth::default()),
         zoom: zoom_signal,
         txn: pages::transactions::Txn::new(page),
@@ -340,8 +341,8 @@ pub fn App() -> impl IntoElement {
                 let compact = ui.shell.compact.get();
                 // the setup wizard owns the whole window: no sidebar, tab bar or banners
                 if ui.wiz.is_open() {
-                    let _ = (ui.dark.get(), ui.look.get());
-                    ui::set_dark(ui.dark.get_untracked());
+                    let _ = ui.look.get();
+                    ui::set_dark(dark());
                     return vec![view().flex_1().w_full().h_full().bg(t.background).text_color(t.foreground)
                         .child(onboarding::render(ui.wiz)).into_element()];
                 }
@@ -554,7 +555,6 @@ fn header(ui: Ui, p: Page) -> View {
                 .border_color(current_theme().border).child(text(tip).text_size(px(ts::CAPTION))))
     };
     let private = ui.private.get_untracked();
-    let dark = ui.dark.get_untracked();
     view()
         .flex_row()
         .flex_wrap()
@@ -568,7 +568,7 @@ fn header(ui: Ui, p: Page) -> View {
             .child(pill)
             .child(button(if private { "eye-off" } else { "eye" }, if private { "Show amounts · Ctrl+H" } else { "Hide amounts · Ctrl+H" },
                 Rc::new(move || ui.toggle_private())))
-            .child(button(if dark { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark())))
+            .child(button(if dark() { "sun" } else { "moon" }, "Dark / light · Ctrl+T", Rc::new(move || ui.toggle_dark())))
             // the phone layout has no sidebar to hold the accounts menu
             .when(shell::compact(), |d| d.child(shell::header_avatar(ui))))
 }
@@ -592,7 +592,7 @@ fn main(ui: Ui) -> View {
         let compact = ui.shell.compact.get();
         let _ = ui.private.get();
         let _ = ui.look.get();
-        ui::set_dark(ui.dark.get());
+        ui::set_dark(dark());
         let mut fills = false;
         let body: Vec<AnyElement> = ui.store.with(|s| match s {
             None => vec![ui::caption(if ui::WEB { "Loading…" } else { "Loading the local copy…" }).into_element()],
@@ -659,7 +659,7 @@ fn settings_page(ui: Ui, s: Option<&Rc<store::Store>>) -> Vec<AnyElement> {
         store: s.cloned(),
         dl: ui.dl,
         sync: ui.sync,
-    }, ui.dark.get_untracked(), s.and_then(|s| s.bundle.generated_at()),
+    }, dark(), s.and_then(|s| s.bundle.generated_at()),
         s.map(|s| anser_core::capabilities::Capabilities::of(&s.bundle)).unwrap_or_default())
 }
 
@@ -667,10 +667,7 @@ fn doctor_page(ui: Ui) -> Vec<AnyElement> {
     pages::doctor::render(ui.doc, pages::doctor::Links {
         sync: Rc::new(move || ui.sync_now()),
         upload: Rc::new(move || ui.go(Page::Upload)),
-        account: Rc::new(move || {
-            ui.set.tab.set(pages::settings::Tab::Account);
-            ui.go(Page::Settings);
-        }),
+        account: Rc::new(move || ui.open_account()),
     })
 }
 
