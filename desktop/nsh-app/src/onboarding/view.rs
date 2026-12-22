@@ -699,7 +699,7 @@ fn phone_body(wiz: Wiz) -> View {
     }
     let Some(url) = anser_core::doctor::phone_url(&anser_core::cache::server_url()) else { return view() };
     let open = wiz.qr.get();
-    let qr = anser_core::qr::Qr::encode(&url).map(|q| crate::pages::doctor::qr_view(Rc::new(q), 132.));
+    let qr = anser_core::qr::Qr::encode(&url).map(|q| ui::qr_view(Rc::new(q), 132.));
     view().gap(px(8.0))
         .child(view().flex_row().child(big_ghost("Open it on your phone", "smartphone", move || wiz.qr.update(|v| *v = !*v))))
         .when(open, |d| d.child(view().flex_row().flex_wrap().items_center().gap(px(12.0)).children(qr)

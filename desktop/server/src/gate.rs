@@ -327,6 +327,9 @@ mod tests {
         assert_eq!(classify("POST", "/api/me/pair-code"), Class::Secret);
         assert_eq!(classify("GET", "/api/me/devices"), Class::Secret);
         assert_eq!(classify("DELETE", "/api/me/devices/4"), Class::Secret);
+        assert_eq!(classify("PATCH", "/api/me/devices/4"), Class::Secret);
+        assert_eq!(classify("DELETE", "/api/me/devices"), Class::Secret);
+        assert_eq!(classify("DELETE", "/api/me/pair-code"), Class::Secret);
         assert_eq!(classify("GET", "/api/profile/avatar"), Class::Read);
         assert_eq!(classify("PUT", "/api/profile/avatar"), Class::Write);
     }

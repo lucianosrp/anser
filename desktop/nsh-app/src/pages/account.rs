@@ -5,13 +5,14 @@
 //! * **You**: the picture (a file you choose, a Gravatar the server fetches
 //!   for you, or initials on a colour; each saves at once), the name, base
 //!   currency and home (saved with Save).
-//! * **Device**: signed in as X, or not (a one-time pairing code and a name
+//! * **Devices**: signed in as X, or not (a one-time pairing code and a name
 //!   for this device; the code is sent once it is whole, Enter or Sign in
-//!   sends it again), "Pair another device" (a code for your own phone or
-//!   laptop), Sign out and Sign out for good (the server signs this device
-//!   out; Sign out hands back a code to jump back in), your other devices
-//!   (signed in, and signed out with a code) with Sign out each, and where
-//!   the token is kept.
+//!   sends it again). Signed in, one list: this device first, the others by
+//!   when they were last used, then the signed-out ones that kept a code.
+//!   Each can be renamed and signed out (asked first). "Pair another device"
+//!   shows a code and its QR code until that device joins, the code runs out
+//!   or Cancel, which ends it on the server too. Signing this device out
+//!   hands back a code to jump back in, or none (a shared or lost device).
 //! * **Danger zone**: "Delete my account", with its data or without (a
 //!   member's; the server's owner has Delete all in Admin).
 //!
@@ -61,8 +62,12 @@ use crate::zoom::px;
 /// What the app calls the machine it runs on.
 const HERE: &str = if ui::WEB { "this browser" } else { "this computer" };
 
-/// How often the page looks for the device a pairing code was made for.
-const JOIN_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+/// The page looks for the device a pairing code was made for every so many
+/// seconds.
+const JOIN_POLL: u64 = 3;
+
+/// A device not used for this long is pointed out.
+const IDLE_MS: i64 = 60 * 86_400_000;
 
 pub(super) type Note = Option<(bool, String)>;
 
@@ -79,6 +84,10 @@ enum Who {
 #[derive(Clone, Copy, PartialEq)]
 enum Ask {
     SignOut { good: bool },
+    /// another of the account's devices, by id
+    Device(i64),
+    /// every device but this one
+    Others,
     Delete { purge: bool },
 }
 
@@ -107,6 +116,11 @@ pub struct Acct {
     pairing: Signal<bool>,
     pair_note: Signal<Note>,
     new_code: Signal<Option<(String, i64)>>,
+    /// how many seconds that code still works
+    left: Signal<i64>,
+    /// the device being renamed, and the name typed
+    renaming: Signal<Option<i64>>,
+    new_name: Signal<String>,
     mine: Signal<Json>,
     copied: Signal<bool>,
     ask: Signal<Option<Ask>>,
@@ -144,6 +158,9 @@ impl Acct {
             pairing: signal(false),
             pair_note: signal(None),
             new_code: signal(None),
+            left: signal(0),
+            renaming: signal(None),
+            new_name: s(""),
             mine: signal(Json::default()),
             copied: signal(false),
             ask: signal(None),
@@ -392,6 +409,7 @@ impl Acct {
                 Ok(v) => {
                     self.copied.set(false);
                     let code = (v["code"].as_str().unwrap_or("").to_string(), v["expires"].as_i64().unwrap_or(0));
+                    self.left.set(seconds_left(code.1));
                     self.new_code.set(Some(code.clone()));
                     self.wait_for_join(code, before).await;
                 }
@@ -403,12 +421,20 @@ impl Acct {
     /// Look for the device `code` was made for, while that code is the one
     /// on screen.
     async fn wait_for_join(self, code: (String, i64), mut before: Vec<i64>) {
-        loop {
-            timer(JOIN_POLL).await;
+        for tick in 1u64.. {
+            timer(std::time::Duration::from_secs(1)).await;
             if self.new_code.with_untracked(|c| c.as_ref() != Some(&code)) {
                 return;
             }
+            self.left.set(seconds_left(code.1));
+            if tick % JOIN_POLL != 0 && self.left.get_untracked() > 0 {
+                continue;
+            }
             self.refresh_mine().await;
+            // cancelled while that was out
+            if self.new_code.with_untracked(|c| c.as_ref() != Some(&code)) {
+                return;
+            }
             // this device is always one of them: none means the first ask failed
             if before.is_empty() {
                 before = self.mine.with_untracked(|m| device_ids(m.0.as_ref()));
@@ -419,7 +445,7 @@ impl Acct {
                 self.pair_note.set(Some((true, format!("{name} is signed in."))));
                 return;
             }
-            if chrono::Utc::now().timestamp_millis() >= code.1 {
+            if self.left.get_untracked() <= 0 {
                 self.new_code.set(None);
                 self.pair_note.set(Some((false, "The code expired before a device used it. Make a new one.".into())));
                 return;
@@ -427,12 +453,46 @@ impl Acct {
         }
     }
 
-    fn revoke_mine(self, id: i64) {
+    /// The code on screen goes, and stops working.
+    fn cancel_code(self) {
+        self.new_code.set(None);
         ui::task(async move {
-            match json_of(client::send(Request::new("DELETE", &format!("/api/me/devices/{id}"))).await) {
-                Ok(_) => self.pair_note.set(Some((true, "Device signed out.".into()))),
-                Err(e) => self.pair_note.set(Some((false, e))),
+            if let Err(e) = json_of(client::send(Request::new("DELETE", "/api/me/pair-code")).await) {
+                self.pair_note.set(Some((false, format!("The code still works until it runs out: {e}"))));
             }
+        });
+    }
+
+    fn revoke_mine(self, id: i64) {
+        self.change_devices(Request::new("DELETE", &format!("/api/me/devices/{id}")), |_| "Device signed out.".into());
+    }
+
+    fn sign_out_others(self) {
+        self.new_code.set(None);
+        self.change_devices(Request::new("DELETE", "/api/me/devices"), |v| match v["signed_out"].as_i64() {
+            Some(1) => "1 device signed out.".into(),
+            n => format!("{} devices signed out.", n.unwrap_or(0)),
+        });
+    }
+
+    fn rename_device(self, id: i64) {
+        let name = self.new_name.get_untracked().trim().to_string();
+        if name.is_empty() {
+            return self.pair_note.set(Some((false, "A device needs a name.".into())));
+        }
+        self.renaming.set(None);
+        self.change_devices(Request::new("PATCH", &format!("/api/me/devices/{id}")).json(&json!({"name": name})), move |_| format!("Renamed to {name}."));
+    }
+
+    /// Send a change to the account's devices, say how it went, list them again.
+    fn change_devices(self, req: Request, done: impl FnOnce(&Value) -> String + 'static) {
+        self.ask.set(None);
+        self.pair_note.set(None);
+        ui::task(async move {
+            self.pair_note.set(Some(match json_of(client::send(req).await) {
+                Ok(v) => (true, done(&v)),
+                Err(e) => (false, e),
+            }));
             self.refresh_mine().await;
         });
     }
@@ -456,7 +516,7 @@ impl Acct {
                 if !good && key.is_none() {
                     self.exit.set(Exit::Idle);
                     return self.pair_note.set(Some((false, "This browser can't store what a code to jump back in needs (private browsing?). \
-                        Still signed in: pair another device first, or use Sign out for good.".into())));
+                        Still signed in: pair another device first, or sign out without a code.".into())));
                 }
                 Ok(json_of(client::send(Request::new("POST", "/api/logout").json(&json!({"resume_key": key}))).await)
                     .map(|v| v["reconnect_code"].as_str().filter(|c| !c.is_empty()).map(String::from)))
@@ -763,15 +823,50 @@ pub(super) fn when_of(ms: Option<i64>, fmt: &str) -> Option<String> {
     ms.and_then(chrono::DateTime::from_timestamp_millis).map(|d| d.with_timezone(&chrono::Local).format(fmt).to_string())
 }
 
-/// One of this account's other devices, as a row says it.
-#[derive(Debug, PartialEq)]
+/// One of this account's devices, as a row says it.
+#[derive(Clone, Debug, PartialEq)]
 struct Dev {
     id: i64,
     name: String,
-    /// "last seen 03 Dec 14:20", "never seen", "signed out 03 Dec 14:20"
+    /// "active 2 h ago · added 3 Dec 2026", "signed out 3 Dec 2026"
     line: String,
+    kind: DevKind,
+    /// signed in, and not used for [`IDLE_MS`]
+    idle: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DevKind {
+    This,
+    Other,
     /// signed out, with a code to jump back in
-    out: bool,
+    Out,
+}
+
+impl Dev {
+    /// Its icon, from what it is called (a browser is named after itself and
+    /// its system, a computer after its host).
+    fn icon(&self) -> &'static str {
+        let n = self.name.to_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+        if has(&["phone", "android", "pixel", "galaxy", "ipad", "tablet"]) {
+            "smartphone"
+        } else if has(&["firefox", "chrome", "safari", "edge", "browser"]) {
+            "globe"
+        } else {
+            "laptop"
+        }
+    }
+}
+
+/// Whole seconds until `expires`.
+fn seconds_left(expires: i64) -> i64 {
+    (expires - chrono::Utc::now().timestamp_millis()).max(0) / 1000
+}
+
+/// "9:05"
+fn clock(secs: i64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
 }
 
 fn device_ids(mine: Option<&Value>) -> Vec<i64> {
@@ -784,21 +879,37 @@ fn joined(mine: Option<&Value>, before: &[i64]) -> Option<String> {
     Some(d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("The new device").to_string())
 }
 
-/// The account's devices but this one: signed in first, then signed out.
-fn other_devices(mine: &Value, this: i64) -> Vec<Dev> {
+/// The account's devices: this one, the others signed in (last used first),
+/// then the signed-out ones.
+fn devices_of(mine: &Value, this: i64, now: i64) -> Vec<Dev> {
     let list = |k: &str| mine[k].as_array().cloned().unwrap_or_default();
-    let name = |d: &Value| d["name"].as_str().unwrap_or("").to_string();
-    let signed_in = list("devices").into_iter().filter(|d| d["id"].as_i64() != Some(this)).map(|d| Dev {
-        id: d["id"].as_i64().unwrap_or(0),
-        name: name(&d),
-        line: when_of(d["last_seen"].as_i64(), "last seen %d %b %H:%M").unwrap_or_else(|| "never seen".into()),
-        out: false,
+    let name = |d: &Value| d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("A device").to_string();
+    let mut signed_in = list("devices");
+    signed_in.sort_by_key(|d| (d["id"].as_i64() != Some(this), std::cmp::Reverse(d["last_seen"].as_i64())));
+    let signed_in = signed_in.into_iter().map(|d| {
+        let id = d["id"].as_i64().unwrap_or(0);
+        let seen = d["last_seen"].as_i64();
+        let kind = if id == this { DevKind::This } else { DevKind::Other };
+        let active = match (kind, seen) {
+            (DevKind::This, _) => None,
+            (_, Some(ms)) => Some(format!("active {}", crate::ago(ms))),
+            (_, None) => Some("never used".into()),
+        };
+        let added = when_of(d["created"].as_i64(), "added %-d %b %Y");
+        Dev {
+            id,
+            name: name(&d),
+            line: active.into_iter().chain(added).collect::<Vec<_>>().join(" · "),
+            kind,
+            idle: kind == DevKind::Other && now - seen.or(d["created"].as_i64()).unwrap_or(now) > IDLE_MS,
+        }
     });
     let signed_out = list("signed_out").into_iter().map(|d| Dev {
         id: d["id"].as_i64().unwrap_or(0),
         name: name(&d),
-        line: when_of(d["signed_out"].as_i64(), "signed out %d %b %H:%M").unwrap_or_default(),
-        out: true,
+        line: when_of(d["signed_out"].as_i64(), "signed out %-d %b %Y").unwrap_or_default(),
+        kind: DevKind::Out,
+        idle: false,
     });
     signed_in.chain(signed_out).collect()
 }
@@ -815,6 +926,63 @@ pub(super) fn code_row(copied: Signal<bool>, code: &str, what: String) -> View {
             copied.set(true);
         }))
         .when(!what.is_empty(), |d| d.child(ui::caption_wrap(what).flex_1().min_w(px(200.0))))
+}
+
+/// One device: what it is, when it was used, Rename and Sign out.
+fn device_row(a: Acct, d: Dev) -> View {
+    let (id, kind) = (d.id, d.kind);
+    let editing = a.renaming.get() == Some(id) && kind != DevKind::Out;
+    let icon = crate::icon::icon(d.icon(), 18.0).text_color(theme().muted_foreground);
+    let line = view().flex_row().flex_wrap().items_center().gap(px(8.0)).child(icon);
+    let line = if editing {
+        line.child(field(a.new_name, "This device's name", move || a.rename_device(id)).w(px(200.0)))
+            .child(ui::button("Save", None, Btn::Outline, move || a.rename_device(id)))
+            .child(ui::button("Cancel", None, Btn::Ghost, move || a.renaming.set(None)))
+    } else {
+        let name = d.name.clone();
+        line.child(view().flex_1().min_w(px(150.0)).gap(px(1.0))
+                .child(view().flex_row().flex_wrap().items_center().gap(px(6.0))
+                    .child(text(d.name.clone()).text_size(px(ts::BODY)))
+                    .when(kind == DevKind::This, |r| r.child(ui::tag("this device")))
+                    .when(kind == DevKind::Out, |r| r.child(ui::tag("can jump back in")))
+                    .when(d.idle, |r| r.child(ui::chip("not used lately", ui::tok("warning")))))
+                .when(!d.line.is_empty(), |r| r.child(ui::caption_wrap(d.line.clone()))))
+            .when(kind != DevKind::Out, |r| r.child(ui::button("Rename", None, Btn::Ghost, move || {
+                a.new_name.set(name.clone());
+                a.renaming.set(Some(id));
+            })))
+            .child(ui::button(if kind == DevKind::Out { "Forget…" } else { "Sign out…" }, None, Btn::Ghost, move || {
+                a.ask.set(Some(if kind == DevKind::This { Ask::SignOut { good: false } } else { Ask::Device(id) }));
+            }))
+    };
+    let (body, action) = if kind == DevKind::Out {
+        (format!("The code {} got when it signed out stops working. It then needs a new pairing code.", d.name), "Forget it")
+    } else {
+        (format!("{} is signed out and needs a new pairing code to come back. If it is a computer, what it already downloaded stays on it.", d.name), "Sign out")
+    };
+    view().gap(px(8.0)).child(line)
+        .when(kind != DevKind::This && a.ask.get() == Some(Ask::Device(id)), |v| {
+            v.child(confirm_panel(a.typed, body, action, None, Rc::new(move || a.revoke_mine(id)), cancel_ask(a)))
+        })
+}
+
+/// The code for another device, with its QR code when a phone can reach the
+/// server, until that device joins.
+fn pairing_panel(a: Acct, code: &str) -> View {
+    let link = anser_core::signin::pairing_link(&anser_core::cache::server_url(), code);
+    let qr = link.as_deref().and_then(anser_core::qr::Qr::encode).map(|q| ui::qr_view(Rc::new(q), 164.0));
+    let how = if qr.is_some() {
+        "Scan it with the phone's camera, or enter the code on the other device's sign-in screen."
+    } else {
+        "Enter the code on the other device's sign-in screen."
+    };
+    view().flex_row().flex_wrap().items_center().gap(px(16.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(theme().border)
+        .children(qr)
+        .child(view().flex_1().min_w(px(200.0)).gap(px(8.0))
+            .child(code_row(a.copied, code, String::new()))
+            .child(ui::caption_wrap(how))
+            .child(ui::caption(move || format!("Waiting for the device: {} left", clock(a.left.get()))))
+            .child(view().flex_row().child(ui::button("Cancel", None, Btn::Ghost, move || a.cancel_code()))))
 }
 
 /// The pairing code's field: keeps a code's own characters, sends a whole
@@ -978,12 +1146,13 @@ fn status_line(who: &Who) -> AnyElement {
         Who::Failed(e) => ui::caption_wrap(format!("the server didn't answer: {}", e.chars().take(120).collect::<String>())).text_color(ui::money_out()).into_element(),
         Who::Known(w) => view().flex_row().flex_wrap().items_center().gap(px(8.0))
             .child(ui::dot(if w.paired { ui::money_in() } else { ui::tok("warning") }, 7.0))
-            .child(text(w.label()).text_size(px(ts::BODY)))
-            .when(!w.auth_mode.is_empty() && w.auth_mode != "off", |d| d.child(ui::tag(match w.auth_mode.as_str() {
-                "writes" => "sign-in to change data".to_string(),
-                "on" | "all" => "sign-in required".to_string(),
-                m => format!("sign-in: {m}"),
-            })))
+            .child(text(match &w.user {
+                Some(u) if w.paired => format!("Signed in as {}", u.name),
+                _ if w.paired => "Signed in".into(),
+                _ => "Not signed in".to_string(),
+            }).text_size(px(ts::BODY)))
+            // the usual (every request needs a sign-in) goes without saying
+            .when(w.auth_mode == "writes", |d| d.child(ui::tag("sign-in only to change data")))
             .into_element(),
     }
 }
@@ -996,12 +1165,14 @@ fn sign_out_flow(a: Acct, card: View) -> View {
             } else {
                 "This computer forgets its device token for the account and its local copy of the data. The server keeps everything."
             };
-            let (body, action) = if good {
-                (format!("{gone} No code is given: signing in again on {HERE} takes a new pairing code. For a shared or lost device."), "Sign out for good")
+            let body = if good {
+                format!("{gone} Signing in again on {HERE} takes a new pairing code. For a shared or lost device.")
             } else {
-                (format!("{gone} You get a code to jump back in on {HERE}: it works only here, once, and doesn't expire."), "Sign out")
+                format!("{gone} You get a code to jump back in on {HERE}: it works only here, once, and doesn't expire.")
             };
-            card.child(confirm_panel(a.typed, body, action, None, Rc::new(move || a.sign_out_now(good)), cancel_ask(a)))
+            card.child(view().gap(px(8.0))
+                .child(ui::segmented(&[("Give me a code", false), ("No code", true)], good, move |g| a.ask.set(Some(Ask::SignOut { good: g }))))
+                .child(confirm_panel(a.typed, body, "Sign out", None, Rc::new(move || a.sign_out_now(good)), cancel_ask(a))))
         }
         (_, Exit::Working) => card.child(ui::caption("Signing out…")),
         (_, Exit::Code(code)) => card.child(view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(theme().border)
@@ -1032,7 +1203,7 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
         return sign_out_flow(a, ui::card().gap(px(8.0)));
     }
     let who = a.who.get();
-    let mut card = ui::card().gap(px(8.0)).child(row("This device", status_line(&who)));
+    let mut card = ui::card().gap(px(12.0)).child(status_line(&who));
     if a.who().is_some_and(|w| w.no_data_yet()) {
         card = card.child(ui::caption_wrap("Your account has no data on this server yet: the admin restarts the server to make it.").text_color(ui::tok("warning")));
     }
@@ -1052,29 +1223,31 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
                 .child(view().flex_row().child(ui::button(if a.pairing.get() { "Signing in…" } else { "Sign in" }, None, Btn::Primary, move || a.pair_asked(s2.clone()))))
         }
         Who::Known(w) => {
-            let mut c = card.child(view().flex_row().flex_wrap().gap(px(8.0))
-                .child(ui::button("Pair another device", Some("plus"), Btn::Outline, move || a.my_code()))
-                .child(ui::button("Sign out…", None, Btn::Ghost, move || a.ask.set(Some(Ask::SignOut { good: false }))))
-                .child(ui::button("Sign out for good…", None, Btn::Ghost, move || a.ask.set(Some(Ask::SignOut { good: true })))));
-            if let Some((code, exp)) = a.new_code.get() {
-                let until = when_of(Some(exp), "%H:%M").unwrap_or_default();
-                c = c.child(code_row(a.copied, &code, format!("one device, until {until}: enter it on that device's sign-in screen")));
-            }
             let this = w.device.as_ref().map(|d| d.id).unwrap_or(0);
-            let others = a.mine.with(|m| m.0.as_ref().map(|m| other_devices(m, this)).unwrap_or_default());
-            if !others.is_empty() {
-                c = c.child(view().h(px(1.0)).bg(theme().border)).child(ui::caption("Your other devices"))
-                    .children(others.into_iter().map(|d| {
-                        let id = d.id;
-                        view().flex_row().flex_wrap().items_center().gap(px(8.0))
-                            .child(text(d.name).text_size(px(ts::BODY)))
-                            .child(ui::caption(d.line))
-                            .when(d.out, |r| r.child(ui::tag("can jump back in")))
-                            .child(view().flex_1())
-                            .child(ui::button("Sign out", None, Btn::Ghost, move || a.revoke_mine(id)))
-                    }));
-            }
-            c
+            let devices = a.mine.with(|m| m.0.as_ref().map(|m| devices_of(m, this, chrono::Utc::now().timestamp_millis())).unwrap_or_default());
+            let others = devices.iter().filter(|d| d.kind == DevKind::Other).count();
+            // this device can always be signed out, listed yet or not
+            let mine = devices.iter().find(|d| d.kind == DevKind::This).cloned().unwrap_or_else(|| Dev {
+                id: this,
+                name: w.device.as_ref().map(|d| d.name.clone()).unwrap_or_default(),
+                line: String::new(),
+                kind: DevKind::This,
+                idle: false,
+            });
+            let list = sign_out_flow(a, view().gap(px(8.0)).child(device_row(a, mine)));
+            let list = list.children(devices.into_iter().filter(|d| d.kind != DevKind::This).map(|d| device_row(a, d)));
+            return card.child(list)
+                .child(match a.new_code.get() {
+                    Some((code, _)) => pairing_panel(a, &code),
+                    None => view().flex_row().flex_wrap().gap(px(8.0))
+                        .child(ui::button("Pair another device", Some("plus"), Btn::Outline, move || a.my_code()))
+                        .when(others > 1, |d| d.child(ui::button("Sign out all others…", None, Btn::Ghost, move || a.ask.set(Some(Ask::Others))))),
+                })
+                .when(a.ask.get() == Some(Ask::Others), |d| d.child(confirm_panel(a.typed, format!("Every device but {HERE} is signed out, and codes to jump \
+                    back in stop working. What a computer already downloaded stays on it. Assistant keys aren't touched: revoke those under Assistants."),
+                    "Sign out all others", None, Rc::new(move || a.sign_out_others()), cancel_ask(a))))
+                .child(kept_in())
+                .when_some(note(a.pair_note.get()), |d, n| d.child(n));
         }
         Who::Asking => card,
         // no answer: ask again; this computer can still let go of the account
@@ -1087,7 +1260,7 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
                 .child(ui::button("Sign out…", None, Btn::Ghost, move || a.ask.set(Some(Ask::SignOut { good: false })))))),
     };
     sign_out_flow(a, card)
-        .child(row("Token kept in", ui::caption_wrap(token_label())))
+        .child(kept_in())
         .when_some(note(a.pair_note.get()), |d, n| d.child(n))
 }
 
@@ -1125,11 +1298,15 @@ pub fn render(a: Acct, signed: Rc<dyn Fn()>, setup: Rc<dyn Fn()>) -> View {
     if !a.loaded.get_untracked() {
         a.refresh();
     }
-    let col = |w: f32| view().flex_1().min_w(px(w)).gap(px(sp::M));
+    let compact = crate::shell::compact();
+    let col = |w: f32| {
+        let v = view().gap(px(sp::M));
+        if compact { v.w_full().min_w(px(0.0)) } else { v.flex_1().min_w(px(w)) }
+    };
     view().gap(px(sp::M))
         .child(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
             .child(col(420.0).child(ui::section("You", "profile, on the server")).child(you(a, setup)))
-            .child(col(360.0).child(ui::section("Device", "pairing with the server")).child(device(a, signed))))
+            .child(col(360.0).child(ui::section("Devices", "where this account is signed in")).child(device(a, signed))))
         .when_some(danger(a), |d, z| d.child(view().gap(px(sp::M)).child(ui::section("Danger zone", "can't be undone")).child(z)))
 }
 
@@ -1138,16 +1315,32 @@ mod tests {
     use super::*;
 
     #[test]
-    fn other_devices_skip_this_one() {
+    fn devices_in_one_list_this_one_first() {
+        let day = 86_400_000;
+        let now = chrono::Utc::now().timestamp_millis();
         let mine = json!({
-            "devices": [{"id": 1, "name": "laptop", "last_seen": null}, {"id": 2, "name": "phone", "last_seen": null}],
-            "signed_out": [{"id": 3, "name": "old tablet", "signed_out": null}]
+            "devices": [
+                {"id": 1, "name": "old laptop", "created": now - 200 * day, "last_seen": now - 90 * day},
+                {"id": 2, "name": "Chrome on Android", "created": now - 9 * day, "last_seen": now - 2 * 3_600_000},
+                {"id": 3, "name": "laptop", "created": now - 9 * day, "last_seen": now},
+                {"id": 4, "name": "", "created": now, "last_seen": null}],
+            "signed_out": [{"id": 5, "name": "Firefox on Linux", "signed_out": now}]
         });
-        let d = other_devices(&mine, 1);
-        assert_eq!(d.len(), 2);
-        assert_eq!((d[0].id, d[0].name.as_str(), d[0].line.as_str(), d[0].out), (2, "phone", "never seen", false));
-        assert_eq!((d[1].id, d[1].out), (3, true));
-        assert!(other_devices(&Value::Null, 1).is_empty());
+        let d = devices_of(&mine, 3, now);
+        assert_eq!(d.iter().map(|d| d.id).collect::<Vec<_>>(), [3, 2, 1, 4, 5]);
+        assert_eq!(d.iter().map(|d| d.idle).collect::<Vec<_>>(), [false, false, true, false, false]);
+        assert_eq!((d[0].kind, d[4].kind), (DevKind::This, DevKind::Out));
+        assert!(d[0].line.starts_with("added "), "{}", d[0].line);
+        assert!(d[1].line.starts_with("active 2 h ago · added "), "{}", d[1].line);
+        assert!(d[3].line.starts_with("never used · added "), "{}", d[3].line);
+        assert_eq!(d.iter().map(Dev::icon).collect::<Vec<_>>(), ["laptop", "smartphone", "laptop", "laptop", "globe"]);
+        assert!(devices_of(&Value::Null, 1, now).is_empty());
+    }
+
+    #[test]
+    fn the_countdown_reads_as_a_clock() {
+        assert_eq!([clock(600), clock(65), clock(9), clock(0)], ["10:00", "1:05", "0:09", "0:00"]);
+        assert_eq!(seconds_left(0), 0);
     }
 
     #[test]
@@ -1173,6 +1366,10 @@ fn default_device_name() -> String {
     return String::new();
     #[cfg(not(target_family = "wasm"))]
     anser_core::auth::default_device_name()
+}
+
+fn kept_in() -> Text {
+    ui::caption_wrap(format!("The sign-in is kept in {}.", token_label()))
 }
 
 /// Where this device keeps its sign-in.

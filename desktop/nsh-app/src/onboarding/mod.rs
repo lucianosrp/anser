@@ -224,6 +224,13 @@ impl Wiz {
             return;
         }
         self.begin(Wizard::signing_in(web()), true, false);
+        // opened from a pairing code's QR: the code is in the field, and
+        // Sign in sends it (never by itself: anyone can make a link)
+        #[cfg(target_family = "wasm")]
+        if let Some(code) = crate::web::take_link_code() {
+            self.have_code.set(Some(true));
+            self.code.set(code);
+        }
     }
 
     /// The same, asked for with a copy on screen: it closes back to that.

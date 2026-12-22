@@ -832,6 +832,36 @@ pub fn revoke(device_id: i64) -> Result<bool> {
     Ok(n + conn.execute("DELETE FROM reconnects WHERE device_id = ?", [device_id])? > 0)
 }
 
+/// Give one of `user_id`'s devices another name. False when it isn't theirs
+/// (or is an MCP key).
+pub fn rename_device(user_id: i64, device_id: i64, name: &str) -> Result<bool> {
+    let name = clean_name(name, "");
+    anyhow::ensure!(!name.is_empty(), "a device needs a name");
+    Ok(open()?.execute(
+        "UPDATE devices SET name = ?1 WHERE id = ?2 AND user_id = ?3 AND scopes <> ?4",
+        params![name, device_id, user_id, MCP_SCOPE],
+    )? > 0)
+}
+
+/// Sign out every device of `dev`'s user but `dev`, with the codes to jump
+/// back in and the pairing codes nobody used. MCP keys stay (they are
+/// revoked one by one). Returns how many devices were signed in.
+pub fn sign_out_others(dev: &Device) -> Result<usize> {
+    let mut conn = open()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let n = tx.execute("DELETE FROM devices WHERE user_id = ?1 AND id <> ?2 AND scopes <> ?3", params![dev.user_id, dev.id, MCP_SCOPE])?;
+    tx.execute("DELETE FROM reconnects WHERE user_id = ?", [dev.user_id])?;
+    tx.execute("DELETE FROM pair_codes WHERE user_id = ?", [dev.user_id])?;
+    tx.commit()?;
+    Ok(n)
+}
+
+/// The pairing codes `user_id` made and nobody used stop working.
+pub fn cancel_pair_codes(user_id: i64) -> Result<()> {
+    open()?.execute("DELETE FROM pair_codes WHERE user_id = ? AND used = 0", [user_id])?;
+    Ok(())
+}
+
 /// Wrong codes sent with one resume key before its code stops working.
 pub const MAX_RECONNECT_FAILS: i64 = 5;
 

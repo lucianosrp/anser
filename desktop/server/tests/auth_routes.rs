@@ -77,7 +77,7 @@ fn pairing_login_sources_settings() {
                 b.call().unwrap()
             }
             (m, b) => {
-                let mut rb = if m == "PUT" { agent.put(&url) } else { agent.post(&url) };
+                let mut rb = if m == "PUT" { agent.put(&url) } else if m == "PATCH" { agent.patch(&url) } else { agent.post(&url) };
                 for (k, v) in hdrs {
                     rb = rb.header(*k, *v);
                 }
@@ -219,5 +219,36 @@ fn pairing_login_sources_settings() {
     // logout revokes the browser's device
     assert_eq!(call("POST", "/api/logout", browser_ok, None).0, 200);
     assert_eq!(call("GET", "/api/whoami", browser, None).2.windows(13).any(|w| w == b"\"paired\":true"), false);
+
+    // one's own devices: a new name, a code taken back, all the others out
+    let mine = || {
+        let v = js(&call("GET", "/api/me/devices", auth_h, None).2);
+        let names = |k: &str| v[k].as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        (names("devices"), names("signed_out"))
+    };
+    let this = js(&call("GET", "/api/whoami", auth_h, None).2)["device"]["id"].as_i64().unwrap();
+    let rename = |id: i64, name: &str| call("PATCH", &format!("/api/me/devices/{id}"), auth_h, Some(json!({"name": name}))).0;
+    assert_eq!(rename(this, "  Desk \n"), 200);
+    assert_eq!((rename(this, "  "), rename(this + 99, "x")), (400, 400));
+    assert_eq!(mine().0, ["Desk"]);
+    let new_code = || js(&call("POST", "/api/me/pair-code", auth_h, None).2)["code"].as_str().unwrap().to_string();
+    let code = new_code();
+    assert_eq!(call("DELETE", "/api/me/pair-code", auth_h, None).0, 200);
+    assert_eq!(call("POST", "/api/pair", &[], Some(json!({"code": code, "device_name": "late"}))).0, 400, "cancelled");
+    let pair = |name: &str| js(&call("POST", "/api/pair", &[], Some(json!({"code": new_code(), "device_name": name}))).2)["token"].as_str().unwrap().to_string();
+    let (phone, tablet) = (pair("phone"), pair("tablet"));
+    let (phone, tablet) = (format!("Bearer {phone}"), format!("Bearer {tablet}"));
+    // the tablet signs out and could jump back in; an assistant has a key
+    assert_eq!(call("POST", "/api/logout", &[("Authorization", &tablet)], Some(json!({"resume_key": "k".repeat(40)}))).0, 200);
+    let (_, key) = auth::add_mcp_key(1, "helper").unwrap();
+    assert_eq!(rename(key.id, "x"), 400, "not a device");
+    assert_eq!(mine(), (vec!["Desk".to_string(), "phone".into()], vec!["tablet".to_string()]));
+    let unused = new_code();
+    let (s, _, b) = call("DELETE", "/api/me/devices", auth_h, None);
+    assert_eq!((s, js(&b)["signed_out"].clone()), (200, json!(1)));
+    assert_eq!(mine(), (vec!["Desk".to_string()], vec![]));
+    assert_eq!(call("GET", "/api/me/devices", &[("Authorization", &phone)], None).0, 401);
+    assert_eq!(call("POST", "/api/pair", &[], Some(json!({"code": unused, "device_name": "late"}))).0, 400);
+    assert_eq!(auth::mcp_keys(1).unwrap().len(), 1, "assistants keep their keys");
     let _ = std::fs::remove_dir_all(home);
 }

@@ -64,14 +64,21 @@ fn body_json(req: &mut Request) -> Result<Value> {
     Ok(if b.is_empty() { Value::Null } else { serde_json::from_slice(&b).unwrap_or(Value::Null) })
 }
 
-/// A browser's device name from its User-Agent ("Chrome (web)").
+/// A browser's device name from its User-Agent ("Chrome on Linux").
 pub fn browser_name(req: &Request) -> String {
-    let ua = header(req, "User-Agent").unwrap_or_default();
-    // Chrome's User-Agent says Safari too: Chrome first
-    const KINDS: [(&str, &str); 7] =
-        [("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Firefox", "Firefox"), ("Edg/", "Edge"), ("Chrome", "Chrome"), ("Safari", "Safari")];
-    let kind = KINDS.iter().find(|(k, _)| ua.contains(k)).map_or("browser", |(_, name)| name);
-    format!("{kind} (web)")
+    name_of_agent(&header(req, "User-Agent").unwrap_or_default())
+}
+
+fn name_of_agent(ua: &str) -> String {
+    let first = |known: &[(&str, &'static str)]| known.iter().find(|(k, _)| ua.contains(k)).map(|(_, name)| *name);
+    // most say they are others too: Edge says Chrome, Chrome says Safari,
+    // an Android says Linux, an iPhone says Mac
+    let browser = first(&[("Firefox", "Firefox"), ("FxiOS", "Firefox"), ("Edg", "Edge"), ("CriOS", "Chrome"), ("Chrome", "Chrome"), ("Safari", "Safari")]);
+    let system = first(&[("iPhone", "iPhone"), ("iPad", "iPad"), ("Android", "Android"), ("Windows", "Windows"), ("Mac OS", "Mac"), ("CrOS", "ChromeOS"), ("Linux", "Linux")]);
+    match (browser.unwrap_or("Browser"), system) {
+        (b, Some(s)) => format!("{b} on {s}"),
+        (b, None) => b.into(),
+    }
 }
 
 fn signup(req: &mut Request, browser: bool) -> Result<Reply> {
@@ -207,4 +214,23 @@ fn clear_avatar() -> Result<Reply> {
     let conn = db::open()?;
     profile::picture_changed(&conn, "initials", None)?;
     Ok(profile_reply(&conn))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browsers_are_named_after_themselves_and_their_system() {
+        for (ua, name) in [
+            ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36", "Chrome on Linux"),
+            ("Mozilla/5.0 (Linux; Android 16; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36", "Chrome on Android"),
+            ("Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/19.0 Mobile/15E148 Safari/604.1", "Safari on iPhone"),
+            ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0", "Edge on Windows"),
+            ("Mozilla/5.0 (Macintosh; Intel Mac OS X 15.0; rv:150.0) Gecko/20100101 Firefox/150.0", "Firefox on Mac"),
+            ("curl/8.0", "Browser"),
+        ] {
+            assert_eq!(name_of_agent(ua), name);
+        }
+    }
 }

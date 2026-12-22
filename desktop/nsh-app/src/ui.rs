@@ -399,6 +399,30 @@ pub enum Btn {
     Danger,
 }
 
+/// The QR code, module by module: dark on white whatever the theme
+/// (scanners want that contrast), with the standard 4-module quiet zone.
+pub fn qr_view(qr: std::rc::Rc<anser_core::qr::Qr>, side: f32) -> View {
+    let s = side * crate::zoom::get();
+    view().w(px(side)).h(px(side)).flex_shrink_0().child(canvas(move || {
+        let n = qr.size + 8;
+        let m = (s / n as f32).floor().max(1.);
+        let off = ((s - m * n as f32) / 2.).floor();
+        let white = nsh_core::color::Hsla { h: 0., s: 0., l: 1., a: 1. };
+        let black = nsh_core::color::Hsla { h: 0., s: 0., l: 0., a: 1. };
+        let mut p = Painter::new().begin_path().rect(Bounds::new(point(nsh_core::prelude::px(0.), nsh_core::prelude::px(0.)),
+            size(nsh_core::prelude::px(s), nsh_core::prelude::px(s)))).fill_color(white).fill().begin_path();
+        for y in 0..qr.size {
+            for x in 0..qr.size {
+                if qr.dark(x, y) {
+                    p = p.rect(Bounds::new(point(nsh_core::prelude::px(off + m * (x + 4) as f32), nsh_core::prelude::px(off + m * (y + 4) as f32)),
+                        size(nsh_core::prelude::px(m), nsh_core::prelude::px(m))));
+                }
+            }
+        }
+        p.fill_color(black).fill()
+    }).absolute().inset_0())
+}
+
 /// A small button: an optional icon and a label.
 pub fn button(label: &str, icon: Option<&str>, kind: Btn, press: impl Fn() + 'static) -> View {
     let (fg, bg, border) = match kind {
