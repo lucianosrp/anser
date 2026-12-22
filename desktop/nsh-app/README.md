@@ -190,7 +190,8 @@ cargo test --locked
   dropped on Done or when the tab or Settings is left; `ANSER_DESKTOP_MCP=stub`
   fills it with made-up keys for looking at it in `--demo`); Account (the
   picture: a file, a Gravatar or initials on a colour; name, base currency
-  and home; this device's pairing with a one-time code; one list of your
+  and home; this device's pairing with a one-time code (`src/code_cells.rs`:
+  NSH's `otp_input`, also in the setup wizard); one list of your
   devices, this one first, each with Rename and Sign out; "Pair another
   device": a code with its QR code (a phone's camera opens the web app with
   the code filled in) and the time left, until a device used it; Sign out all

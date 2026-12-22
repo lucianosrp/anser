@@ -15,6 +15,7 @@
 
 #[cfg_attr(target_family = "wasm", path = "accounts_menu_web.rs")]
 pub mod accounts_menu;
+pub mod code_cells;
 pub mod category;
 pub mod charts;
 pub mod filterbar;

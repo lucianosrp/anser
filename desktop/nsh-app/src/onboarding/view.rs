@@ -12,6 +12,7 @@ use nsh_core::element::input;
 use nsh_core::prelude::*;
 
 use super::{Wiz, android};
+use crate::code_cells::code_cells;
 use crate::ui::{self, Btn, ts};
 use crate::zoom::px;
 use crate::{icon, logo, shell};
@@ -469,7 +470,6 @@ fn demo_choice(wiz: Wiz) -> View {
 }
 
 fn sign_in_body(wiz: Wiz, w: &Wizard) -> View {
-    let t = theme();
     let muted = |s: &str| ui::caption_wrap(s.to_string()).text_size(px(ts::BODY));
     if let Some(n) = wiz.no_data.get() {
         return view().gap(px(12.0))
@@ -494,27 +494,28 @@ fn sign_in_body(wiz: Wiz, w: &Wizard) -> View {
             // a turned-away device has no welcome card before this one
             .when(!w.welcome, |d| d.child(demo_choice(wiz))),
         Some(true) => view().gap(px(12.0))
-            .child(view().w_full().h(px(touch() + 8.0)).px(px(12.0)).justify_center().rounded(ui::r(8.0)).border_1().border_color(t.input)
-                .child(input().w_full().text_size(px(22.0)).font_family("monospace").letter_spacing(px(2.0)).placeholder("ABCD-EFGH")
-                    .auto_focus(!shell::compact())
-                    .value(move || signin_format(wiz.code.get()))
-                    .on_change(move |v: &str| wiz.typed_code(v))
-                    .on_submit(move |_: &str| wiz.primary())))
+            .child(code_cells().label("Pairing code").cell(46.0)
+                // on a phone the keyboard waits for a tap, or a refused code
+                .auto_focus(!shell::compact() || wiz.note.with_untracked(|n| matches!(n, Some((false, _)))))
+                .value(move || wiz.code.get())
+                .on_change(move |v: &SharedString| wiz.typed_code(v))
+                .on_submit(move || wiz.primary()))
             .child(view().flex_row().child(big_ghost("Paste", "copy", move || wiz.paste_code())))
             .when_some(why_row(wiz, w), |d, y| d.child(y)),
         Some(false) => {
             let mode = wiz.signup_mode();
             view().gap(px(14.0))
                 .child(field("Your name", wiz.acct_name, "Your name", true, false, move || wiz.primary()))
-                .when(mode == Signup::Invite, |d| d.child(field("Invite", wiz.invite, "ABCD-EFGH", false, false, move || wiz.primary())))
+                .when(mode == Signup::Invite, |d| d.child(view().gap(px(5.0))
+                    .child(ui::caption("Invite code"))
+                    .child(code_cells().label("Invite code").cell(38.0)
+                        .value(move || wiz.invite.get())
+                        .on_change(move |v: &SharedString| wiz.invite.set(v.to_string()))
+                        .on_submit(move || wiz.primary()))))
                 .when(mode != Signup::First, |d| d.child(muted("The new account gets data of its own on this server: nobody else sees it.")))
                 .child(disclosure("More options", wiz.more, field("Email (optional, for your Gravatar)", wiz.acct_email, "you@example.com", false, false, move || wiz.primary())))
         }
     }
-}
-
-fn signin_format(code: String) -> String {
-    anser_core::signin::format_code(&code)
 }
 
 /// A quiet button with an icon (Paste).
