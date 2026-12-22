@@ -196,6 +196,18 @@ fn routes_and_push_contract() {
     std::fs::write(app.join("index.html"), "<!doctype html>").unwrap();
     std::fs::write(app.join("sw.js"), "// sw").unwrap();
     std::fs::write(app.join("manifest.webmanifest"), "{}").unwrap();
+    // a file named after its content is kept for good, sent as small as the
+    // client takes it
+    std::fs::write(app.join("nsh.acaa8e0d3b.wasm"), "plain").unwrap();
+    std::fs::write(app.join("nsh.acaa8e0d3b.wasm.gz"), "gz").unwrap();
+    std::fs::write(app.join("nsh.acaa8e0d3b.wasm.br"), "br").unwrap();
+    for (accept, coding) in [("gzip, deflate, br", "br"), ("identity", "")] {
+        let r = agent.get(&format!("{base}/app/nsh.acaa8e0d3b.wasm")).header("Accept-Encoding", accept).call().unwrap();
+        let h = |k: &str| r.headers().get(k).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();
+        assert_eq!((h("Content-Encoding").as_str(), h("Vary").as_str()), (coding, "Accept-Encoding"), "{accept}");
+        assert_eq!(h("Cache-Control"), "public, max-age=31536000, immutable");
+        assert_eq!(h("Content-Type"), "application/wasm");
+    }
     let typed = |p: &str| {
         let r = agent.get(&format!("{base}{p}")).call().unwrap();
         let h = |k: &str| r.headers().get(k).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default();

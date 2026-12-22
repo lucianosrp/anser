@@ -347,7 +347,15 @@ pub fn spawn_scheduler() {
     }
     let _ = std::thread::Builder::new().name("sync-scheduler".into()).spawn(|| {
         std::thread::sleep(Duration::from_secs(60));
+        let mut day = config::utc_today();
         loop {
+            // the views are dated: a new day has them computed (and the
+            // rates refreshed) before the first visit
+            let today = config::utc_today();
+            if today != day {
+                day = today;
+                crate::server::warm_all_async();
+            }
             let started = schedule_once();
             if !started.is_empty() {
                 log(&format!("[sync] scheduled: user(s) {}", started.iter().map(|u| u.to_string()).collect::<Vec<_>>().join(", ")));

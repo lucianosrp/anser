@@ -290,7 +290,8 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 * `src/web.rs`: `fetch()` hooks for `anser_core::client`, the resume key in localStorage, `?demo=1`.
   `store::load_web` fetches `/api/ledger.json` + `/api/export.json` into `anser_core::preload`.
 * `upload_web.rs`: the browser's file dialog, the server's dry run (`POST /api/preview`), then
-  `POST /upload`; a saved upload reloads the page. *Paste a message* as on the desktop. No column
+  `POST /upload`; a saved upload fetches the data again, as a sync does (no page reload, unless the
+  server has a newer version of the app). *Paste a message* as on the desktop. No column
   mapper (that writes a format file on the desktop).
 * the look: `theme.toml`'s text kept in localStorage (`anser-theme`), one per browser.
 * `ui::WEB`: wording that says "this machine" or "the local copy" on the desktop; Settings hides

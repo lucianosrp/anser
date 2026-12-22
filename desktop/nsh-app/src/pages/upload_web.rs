@@ -5,16 +5,13 @@
 //! does the checking the desktop page does locally.
 //!
 //! Same surface as `upload/mod.rs` (the app wires both the same way): a
-//! saved upload calls [`Hooks::saved`], which in a browser reloads the page
-//! so every page shows the new rows. *Paste a message* shows only to a user
+//! saved upload calls [`Hooks::saved`], which in a browser fetches the data
+//! again so every page shows the new rows. *Paste a message* shows only to a user
 //! with an HSBC source (`Capabilities::paste_sms`), as on the desktop.
 //!
 //! Drops carry no file contents into a canvas app: *Choose files…* only.
 //! In the demo the check is made up from the names ([`demo_check`]) and
 //! nothing is sent.
-
-/// How long "Saved: …" stays up before [`Hooks::saved`] reloads the page.
-const SAVED_SHOWN: Duration = Duration::from_millis(1500);
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -22,9 +19,8 @@ use std::rc::Rc;
 use anser_core::capabilities::Capabilities;
 use anser_core::client;
 use nsh_base::theme;
-use std::time::Duration;
 
-use nsh_core::element::{input, timer};
+use nsh_core::element::input;
 use nsh_core::prelude::*;
 use serde_json::Value;
 
@@ -184,8 +180,6 @@ impl Up {
             let saved = r.as_ref().is_ok_and(saved_any);
             self.outcome.set(Some(r.map(|v| summary(&v))));
             if saved {
-                // the reload wipes the page: let the line be read first
-                timer(SAVED_SHOWN).await;
                 (hooks.saved)();
             }
         });
@@ -226,7 +220,6 @@ impl Up {
             })));
             if saved {
                 self.paste.set(String::new());
-                timer(SAVED_SHOWN).await;
                 (hooks.saved)();
             }
         });

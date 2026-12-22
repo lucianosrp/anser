@@ -12,7 +12,7 @@
 //! PUT /api/formats/{id}; 404 otherwise. The browser UI is the web
 //! app: the server renders no dashboard pages of its own.
 //! Every response is Cache-Control: no-store, except the web app's files
-//! (no-cache + ETag). One timestamped log line per
+//! (webapp.rs). One timestamped log line per
 //! request with elapsed ms; a failed handler logs its error chain and a
 //! client that hung up logs 499. A panicking handler answers 500 instead of
 //! killing its worker.

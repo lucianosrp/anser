@@ -4,7 +4,7 @@
 
 use rusqlite::{params, Connection};
 
-use super::feed::Bar;
+use super::feed::{Bar, Want};
 use super::{get_f64, Ctx};
 
 pub const STABLE: [&str; 7] = ["USDT", "USDC", "USD", "BUSD", "FDUSD", "TUSD", "DAI"];
@@ -96,6 +96,13 @@ pub fn refresh_before(ctx: &Ctx) -> String {
     (ctx.today - chrono::Duration::days(3)).to_string()
 }
 
+/// Leave the refresh of `hist` to the feed (MarketFeed::behind)? Only when
+/// there are older closes to go on with.
+pub fn bars_behind(ctx: &Ctx, hist: &Hist, symbol: &str, range: &str, want_ccy: Option<&str>) -> bool {
+    !hist.is_empty()
+        && ctx.feed.behind(Want::Bars { symbol: symbol.into(), range: range.into(), want_ccy: want_ccy.map(Into::into) })
+}
+
 /// Cached daily closes
 /// of any Yahoo symbol, refreshed through the feed when older than 3 days
 /// and `live`. Returns (hist, stale). A symbol cached under a different
@@ -114,6 +121,9 @@ pub fn equity_price_hist(ctx: &Ctx, symbol: &str, live: bool, want_ccy: Option<&
     let cutoff = refresh_before(ctx);
     let old = |h: &Hist| h.last_date().is_none_or(|d| d < cutoff.as_str());
     if live && old(&hist) {
+        if bars_behind(ctx, &hist, symbol, range, want_ccy) {
+            return (hist, true);
+        }
         match ctx.feed.equity_ohlc(symbol, range, want_ccy) {
             Ok(bars) => {
                 upsert_equity_bars(conn, symbol, &bars, want_ccy);
