@@ -43,7 +43,7 @@ js-sys = "0.3"
 wasm-bindgen = "=0.2.129"
 wasm-bindgen-futures = "0.4"
 base64 = "0.22"
-web-sys = { version = "0.3", features = ["Window", "Location", "Response", "Storage", "Document", "Navigator", "console", "Request", "RequestInit", "RequestCredentials", "Headers", "Blob", "Url", "HtmlAnchorElement", "HtmlInputElement", "FileList", "File", "FormData", "Element", "Crypto"] }
+web-sys = { version = "0.3", features = ["Window", "Location", "History", "Response", "Storage", "Document", "Navigator", "console", "Request", "RequestInit", "RequestCredentials", "Headers", "Blob", "Url", "HtmlAnchorElement", "HtmlInputElement", "FileList", "File", "FormData", "Element", "Crypto"] }
 web-time = "1"
 
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -190,10 +190,12 @@ cargo test --locked
   dropped on Done or when the tab or Settings is left; `ANSER_DESKTOP_MCP=stub`
   fills it with made-up keys for looking at it in `--demo`); Account (the
   picture: a file, a Gravatar or initials on a colour; name, base currency
-  and home; this device's pairing with a one-time code, "Pair another
-  device" (the code goes once a device used it), Sign out with the code to
-  jump back in (in the browser too), your other devices with
-  Sign out each, Delete my account; confirmations are panels in the card,
+  and home; this device's pairing with a one-time code; one list of your
+  devices, this one first, each with Rename and Sign out; "Pair another
+  device": a code with its QR code (a phone's camera opens the web app with
+  the code filled in) and the time left, until a device used it; Sign out all
+  others; signing this one out gives a code to jump back in, or none; Delete
+  my account; confirmations are panels in the card,
   not dialogs; the demo has nobody to sign out; this tab is the only place
   that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
   Invite someone, Lock reads, Import keys from .env, the users and their

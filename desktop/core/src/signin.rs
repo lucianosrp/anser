@@ -178,6 +178,24 @@ pub fn format_code(code: &str) -> String {
     if n.len() > 4 { format!("{}-{}", &n[..4], &n[4..]) } else { n }
 }
 
+/// The link a phone opens (from a QR code) to sign in with a pairing code:
+/// the web app with the code after the `#`, which a browser keeps to itself.
+/// None when a phone can't reach `server` (this computer's own address).
+pub fn pairing_link(server: &str, code: &str) -> Option<String> {
+    let server = server.trim().trim_end_matches('/');
+    let host = server.split_once("://")?.1.split('/').next()?;
+    let name = if host.starts_with('[') { host.split(']').next()?.trim_start_matches('[') } else { host.split(':').next()? };
+    let own = name.eq_ignore_ascii_case("localhost") || name.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    (!name.is_empty() && !own).then(|| format!("{server}/app/#code={}", normalize_code(code)))
+}
+
+/// The code of a [`pairing_link`], from the page's `#...`. A whole code or
+/// nothing: anyone can write a link.
+pub fn code_in_fragment(fragment: &str) -> Option<String> {
+    let typed = fragment.trim_start_matches('#').split('&').find_map(|kv| kv.strip_prefix("code="))?;
+    pasted_code(typed).ok().filter(|c| code_problem(c).is_none())
+}
+
 /// Why a typed code can't be sent yet; None = it can. Checked before
 /// sending, so a typo doesn't spend one of the server's ten tries.
 pub fn code_problem(code: &str) -> Option<&'static str> {
@@ -274,6 +292,20 @@ pub fn refusal(status: u16, body: &serde_json::Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pairing_link_carries_the_code() {
+        let link = pairing_link("https://server.example.ts.net:8787/", "ABCD-EFGH").unwrap();
+        assert_eq!(link, "https://server.example.ts.net:8787/app/#code=ABCDEFGH");
+        assert_eq!(code_in_fragment(link.split_once('#').unwrap().1).as_deref(), Some("ABCDEFGH"));
+        for own in ["http://127.0.0.1:8787", "http://localhost:8787", "http://[::1]:8787", "", "server"] {
+            assert_eq!(pairing_link(own, "ABCDEFGH"), None, "{own}");
+        }
+        assert!(pairing_link("http://192.168.1.5:8787", "ABCDEFGH").is_some());
+        for bad in ["", "#", "#code=", "#code=ABCD", "#code=ABCDEFGHJK", "#page=2"] {
+            assert_eq!(code_in_fragment(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn code_boxes_keep_only_code_characters() {

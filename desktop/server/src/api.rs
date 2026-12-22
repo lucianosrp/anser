@@ -9,7 +9,8 @@
 //!   /api/admin/auth-mode` {mode}, `GET /api/admin/devices`, `DELETE
 //!   /api/admin/devices/{id}`, `POST /api/secrets/import-env`
 //! * the caller's own devices: `GET /api/me/devices` -> {devices,
-//!   signed_out}, `DELETE /api/me/devices/{id}`
+//!   signed_out}, `DELETE /api/me/devices/{id}`, `PATCH` it {name},
+//!   `DELETE /api/me/devices` (all but this one), `DELETE /api/me/pair-code`
 //! * sources: `GET /api/sources/catalog`, `PUT|DELETE
 //!   /api/sources/{key}/secret`, `POST /api/sources/{key}/test`
 //! * profile and settings: `GET|PUT /api/profile`, `PUT /api/settings/{key}`
@@ -89,9 +90,11 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
         ("POST", "/api/admin/pair-code") => admin_code(who),
         // a code for another device of the caller's own account
         ("POST", "/api/me/pair-code") => admin_code(who),
+        ("DELETE", "/api/me/pair-code") => cancel_code(who),
         // the danger zone: a member's own account; an admin's Delete all
         ("POST", "/api/me/delete") => delete_me(req, who),
         ("GET", "/api/me/devices") => Ok(my_devices(who)),
+        ("DELETE", "/api/me/devices") => sign_out_others(who),
         ("POST", "/api/admin/wipe") => wipe(req, who),
         ("GET", "/api/admin/users") => Ok(Reply::json(&json!({"users": users_json()}))),
         ("POST", "/api/admin/auth-mode") => auth_mode(req),
@@ -108,6 +111,9 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
             }
             if let Some(id) = path.strip_prefix("/api/me/devices/").filter(|_| method == "DELETE") {
                 return Some(revoke_mine(id, who));
+            }
+            if let Some(id) = path.strip_prefix("/api/me/devices/").filter(|_| method == "PATCH") {
+                return Some(rename_mine(req, id, who));
             }
             if let Some(id) = path.strip_prefix("/api/admin/users/") {
                 return match method {
@@ -264,6 +270,34 @@ fn revoke_mine(id: &str, who: &Who) -> Result<Reply> {
         return Ok(bad("not one of your devices"));
     }
     revoke(&id.to_string(), who)
+}
+
+/// PATCH /api/me/devices/{id} {name}: rename one of the caller's own
+/// devices, the one asking included.
+fn rename_mine(req: &mut Request, id: &str, who: &Who) -> Result<Reply> {
+    let Some(me) = who.device() else { return Ok(bad("sign in first")) };
+    let Ok(id) = id.parse::<i64>() else { return Ok(bad("not a device id")) };
+    let body = json_body(req, 4096)?;
+    match auth::rename_device(me.user_id, id, body.get("name").and_then(Value::as_str).unwrap_or("")) {
+        Ok(true) => Ok(Reply::json(&json!({"ok": true}))),
+        Ok(false) => Ok(bad("not one of your devices")),
+        Err(e) => Ok(bad(e.to_string())),
+    }
+}
+
+/// DELETE /api/me/devices: sign out every device of the caller's but this one.
+fn sign_out_others(who: &Who) -> Result<Reply> {
+    let Some(me) = who.device() else { return Ok(bad("sign in first")) };
+    let n = auth::sign_out_others(me)?;
+    log(&format!("[auth] user {}: {n} other device(s) signed out", me.user_id));
+    Ok(Reply::json(&json!({"ok": true, "signed_out": n})))
+}
+
+/// DELETE /api/me/pair-code: the caller's unused pairing codes stop working.
+fn cancel_code(who: &Who) -> Result<Reply> {
+    let Some(me) = who.device() else { return Ok(bad("sign in first")) };
+    auth::cancel_pair_codes(me.user_id)?;
+    Ok(Reply::json(&json!({"ok": true})))
 }
 
 /// The accounts for Settings, Admin, Users: names, roles, devices; never

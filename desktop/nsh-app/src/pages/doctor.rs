@@ -30,7 +30,7 @@ use anser_core::local_server::{self, Ensured};
 use anser_core::tools::{self, Env};
 use anser_core::{cache, qr::Qr, webapp};
 use nsh_base::theme;
-use nsh_core::element::{Painter, input};
+use nsh_core::element::input;
 use nsh_core::prelude::*;
 
 use crate::fmt;
@@ -380,30 +380,6 @@ fn status_color(s: Status) -> AdaptiveColor {
     }
 }
 
-/// The QR code, module by module: dark on white whatever the theme
-/// (scanners want that contrast), with the standard 4-module quiet zone.
-pub(crate) fn qr_view(qr: Rc<Qr>, side: f32) -> View {
-    let s = side * crate::zoom::get();
-    view().w(px(side)).h(px(side)).flex_shrink_0().child(canvas(move || {
-        let n = qr.size + 8;
-        let m = (s / n as f32).floor().max(1.);
-        let off = ((s - m * n as f32) / 2.).floor();
-        let white = nsh_core::color::Hsla { h: 0., s: 0., l: 1., a: 1. };
-        let black = nsh_core::color::Hsla { h: 0., s: 0., l: 0., a: 1. };
-        let mut p = Painter::new().begin_path().rect(Bounds::new(point(nsh_core::prelude::px(0.), nsh_core::prelude::px(0.)),
-            size(nsh_core::prelude::px(s), nsh_core::prelude::px(s)))).fill_color(white).fill().begin_path();
-        for y in 0..qr.size {
-            for x in 0..qr.size {
-                if qr.dark(x, y) {
-                    p = p.rect(Bounds::new(point(nsh_core::prelude::px(off + m * (x + 4) as f32), nsh_core::prelude::px(off + m * (y + 4) as f32)),
-                        size(nsh_core::prelude::px(m), nsh_core::prelude::px(m))));
-                }
-            }
-        }
-        p.fill_color(black).fill()
-    }).absolute().inset_0())
-}
-
 fn command_box(doc: Doc, cmd: &str) -> View {
     let c = cmd.to_string();
     let copied = doc.copied.get().as_deref() == Some(cmd);
@@ -536,7 +512,7 @@ fn row(doc: Doc, id: CheckId, links: &Rc<Links>) -> View {
     let qr = (id == CheckId::Phone)
         .then(|| check.facts.iter().find(|(k, _)| k == "open").and_then(|(_, url)| Qr::encode(url)))
         .flatten()
-        .map(|q| qr_view(Rc::new(q), 132.0));
+        .map(|q| ui::qr_view(Rc::new(q), 132.0));
     let body = view().flex_1().min_w(px(240.0)).gap(px(8.0))
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(ui::title(id.title()))

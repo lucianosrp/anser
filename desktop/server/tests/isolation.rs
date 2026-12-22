@@ -121,7 +121,10 @@ const ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/admin/backup-recipient"),
     ("POST", "/api/me/pair-code"),
     ("POST", "/api/me/delete"),
+    ("DELETE", "/api/me/pair-code"),
+    ("DELETE", "/api/me/devices"),
     ("DELETE", "/api/me/devices/*"),
+    ("PATCH", "/api/me/devices/*"),
     ("POST", "/api/logout"),
     // admin: accounts and the server, never another user's data
     ("POST", "/api/admin/pair-code"),
@@ -522,6 +525,8 @@ fn a_household_member_never_reaches_another_members_data() {
         ("POST", "/api/admin/invite".into(), None, vec![]),
         ("DELETE", "/api/admin/devices/1".into(), None, vec![]),
         ("DELETE", "/api/me/devices/1".into(), None, vec![]),
+        ("PATCH", "/api/me/devices/1".into(), Some(("application/json".into(), br#"{"name":"pwned"}"#.to_vec())), vec![]),
+        ("DELETE", "/api/me/pair-code".into(), None, vec![]),
         ("PATCH", "/api/admin/users/1".into(), Some(("application/json".into(), br#"{"name":"pwned"}"#.to_vec())), vec![]),
         ("DELETE", "/api/admin/users/1".into(), None, vec![]),
         ("POST", "/api/secrets/import-env".into(), None, vec![]),
@@ -547,6 +552,8 @@ fn a_household_member_never_reaches_another_members_data() {
     assert!(v["devices"].as_array().unwrap().iter().all(|d| d["user_id"].as_i64() == Some(sam_id)), "{v}");
     for id in &owner_devs {
         assert_eq!(c.call("DELETE", &format!("/api/me/devices/{id}"), s, None, &[]).0, 400, "the owner's device {id}");
+        let name = Some(("application/json", br#"{"name":"pwned"}"#.to_vec()));
+        assert_eq!(c.call("PATCH", &format!("/api/me/devices/{id}"), s, name, &[]).0, 400, "the owner's device {id}");
     }
     // his archive: his data only, and importing it back stays on his tree
     let (st, file) = c.call("POST", "/api/account/export", s, Some(("application/json", br#"{"passphrase":"sam passphrase!"}"#.to_vec())), &[]);

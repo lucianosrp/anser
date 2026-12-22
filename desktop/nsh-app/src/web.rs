@@ -214,6 +214,16 @@ pub fn query_value(name: &str) -> String {
     search.trim_start_matches('?').split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('=').map(str::to_string)).unwrap_or_default()
 }
 
+/// The pairing code a scanned link carries (`#code=...`), once: it leaves the
+/// address bar and the history with this.
+pub fn take_link_code() -> Option<String> {
+    let w = web_sys::window()?;
+    let code = anser_core::signin::code_in_fragment(&w.location().hash().ok()?)?;
+    let url = format!("{}{}", w.location().pathname().ok()?, w.location().search().ok()?);
+    let _ = w.history().ok()?.replace_state_with_url(&JsValue::NULL, "", Some(&url));
+    Some(code)
+}
+
 /// The demo in (`?demo=1`) or out: the page again, with or without it.
 fn navigate(demo: bool) {
     if let Some(w) = web_sys::window() {
