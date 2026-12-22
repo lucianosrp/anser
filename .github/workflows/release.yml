@@ -211,7 +211,11 @@ jobs:
           done
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
       - name: Build the web app
-        run: scripts/build-web.sh
+        run: |
+          # The restored cargo cache can hold a stripped target/webapp, which
+          # build-web.sh rightly refuses to replace.
+          rm -rf target/webapp
+          scripts/build-web.sh
       - name: Pack
         working-directory: .
         run: |
