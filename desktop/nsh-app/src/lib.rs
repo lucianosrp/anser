@@ -143,6 +143,16 @@ impl Ui {
         });
     }
 
+    /// The sync status was pressed (or Ctrl+R): a sync, or the sign-in when
+    /// that is what the last one was missing.
+    pub(crate) fn sync_pressed(self) {
+        if signed_out(self) {
+            self.wiz.open_sign_in_again();
+        } else {
+            self.sync_now();
+        }
+    }
+
     /// A pull failed. With no copy to show, the wizard: on its sign-in step when
     /// the server turned this device away, else from the welcome.
     fn sync_failed(self, e: String) {
@@ -427,7 +437,7 @@ fn keys(ui: Ui) {
         on_key(&format!("ctrl+{}", i + 1), move |_| ui.go(p));
     }
     on_key("ctrl+y", move |_| ui.go(Page::Review));
-    on_key("ctrl+r", move |_| ui.sync_now());
+    on_key("ctrl+r", move |_| ui.sync_pressed());
     on_key("ctrl+u", move |_| ui.go(Page::Upload));
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
     on_key("ctrl+k", move |_| if !ui.wiz.open.get_untracked() { ui.palette.toggle(ui) });
@@ -458,11 +468,19 @@ fn keys(ui: Ui) {
 // ---------------------------------------------------------------------------
 
 /// The sync pill's state: its dot's color, what it says, and its tooltip.
+/// The last sync was turned away: the server doesn't know this device (it
+/// was signed out from another one, say).
+fn signed_out(ui: Ui) -> bool {
+    matches!(ui.sync.get(), Sync::Failed(_)) && anser_core::signin::needed() && !store::demo()
+}
+
 pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
     match ui.sync.get() {
             _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
                 "Demo data: the demo household, made up. Leave the demo for your own copy (the account menu).".to_owned()),
             Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
+            Sync::Failed(_) if signed_out(ui) => (ui::tok("warning"), "Signed out: sign in".to_owned(),
+                "The server doesn't know this device any more, so the copy here no longer updates. Press to sign in again.".to_owned()),
             Sync::Failed(e) => (ui::money_out(), "Sync failed".to_owned(), format!("{e}. Press to try again, or open Doctor.")),
             Sync::Idle => ui.store.with_untracked(|s| match s {
                 Some(Ok(s)) => match s.bundle.generated_at() {
@@ -495,7 +513,7 @@ fn header(ui: Ui, p: Page) -> View {
             .rounded(crate::ui::r(8.0))
             .border_1()
             .border_color(current_theme().border)
-            .when(!store::demo(), |d| d.cursor(Cursor::Pointer).hover(|s| s.bg(current_theme().accent)).on_press(move |_: &PressEvent| ui.sync_now()))
+            .when(!store::demo(), |d| d.cursor(Cursor::Pointer).hover(|s| s.bg(current_theme().accent)).on_press(move |_: &PressEvent| ui.sync_pressed()))
             .child(ui::dot(status.0, 7.0))
             .child(ui::caption(status.1).text_color(current_theme().foreground))
             .tooltip(nsh_base::tooltip().max_w(px(280.0)).px(px(10.0)).py(px(8.0)).rounded(crate::ui::r(8.0)).bg(current_theme().popover)
@@ -560,6 +578,9 @@ fn main(ui: Ui) -> View {
             None => vec![ui::caption(if ui::WEB { "Loading…" } else { "Loading the local copy…" }).into_element()],
             // a passphrase copy: its unlock screen in place of every page
             Some(Err(Missing::Locked)) => vec![unlock::render(ui.lock, Rc::new(move || load(ui)), Rc::new(move || { load(ui); ui.sync_now() })).into_element()],
+            // what fixes a copy that can't be read must open without one
+            Some(Err(_)) if p == Page::Settings => settings_page(ui, None),
+            Some(Err(_)) if p == Page::Doctor => doctor_page(ui),
             Some(Err(m)) => vec![missing(m, ui).into_element()],
             Some(Ok(s)) => match p {
                 Page::Overview => pages::overview::render(s, &ui.bud.budgets.get_untracked(), &ui.cf.cal.get_untracked(), move |p| ui.go(p), std::rc::Rc::new(move || {
@@ -573,26 +594,8 @@ fn main(ui: Ui) -> View {
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
                 Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload))),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
-                Page::Settings => pages::settings::render(ui.set, pages::settings::Hooks {
-                    look: std::rc::Rc::new(move |k, v| ui.set_look(k, v)),
-                    zoom: std::rc::Rc::new(move |z| ui.set_zoom(z)),
-                    sync_now: std::rc::Rc::new(move || ui.sync_now()),
-                    paired: std::rc::Rc::new(move || ui.doc.stale()),
-                    doctor: std::rc::Rc::new(move || ui.go(Page::Doctor)),
-                    upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
-                    setup: std::rc::Rc::new(move || ui.wiz.open_fresh(true)),
-                    store: s.clone(),
-                    dl: ui.dl,
-                    sync: ui.sync,
-                }, ui.dark.get_untracked(), s.bundle.generated_at(), anser_core::capabilities::Capabilities::of(&s.bundle)),
-                Page::Doctor => pages::doctor::render(ui.doc, pages::doctor::Links {
-                    sync: std::rc::Rc::new(move || ui.sync_now()),
-                    upload: std::rc::Rc::new(move || ui.go(Page::Upload)),
-                    account: std::rc::Rc::new(move || {
-                        ui.set.tab.set(pages::settings::Tab::Account);
-                        ui.go(Page::Settings);
-                    }),
-                }),
+                Page::Settings => settings_page(ui, Some(s)),
+                Page::Doctor => doctor_page(ui),
                 Page::Upload => pages::upload::render(s, ui.up, ui.upload_hooks()),
                 Page::Categories => pages::categories::render(s, ui.cats, std::rc::Rc::new(move || ui.sync_now())),
                 Page::Coverage => pages::coverage::render(s, ui.cov, std::rc::Rc::new(move || ui.go(Page::Upload))),
@@ -624,6 +627,33 @@ fn main(ui: Ui) -> View {
     }))
 }
 
+fn settings_page(ui: Ui, s: Option<&Rc<store::Store>>) -> Vec<AnyElement> {
+    pages::settings::render(ui.set, pages::settings::Hooks {
+        look: Rc::new(move |k, v| ui.set_look(k, v)),
+        zoom: Rc::new(move |z| ui.set_zoom(z)),
+        sync_now: Rc::new(move || ui.sync_now()),
+        paired: Rc::new(move || ui.doc.stale()),
+        doctor: Rc::new(move || ui.go(Page::Doctor)),
+        upload: Rc::new(move || ui.go(Page::Upload)),
+        setup: Rc::new(move || ui.wiz.open_fresh(true)),
+        store: s.cloned(),
+        dl: ui.dl,
+        sync: ui.sync,
+    }, ui.dark.get_untracked(), s.and_then(|s| s.bundle.generated_at()),
+        s.map(|s| anser_core::capabilities::Capabilities::of(&s.bundle)).unwrap_or_default())
+}
+
+fn doctor_page(ui: Ui) -> Vec<AnyElement> {
+    pages::doctor::render(ui.doc, pages::doctor::Links {
+        sync: Rc::new(move || ui.sync_now()),
+        upload: Rc::new(move || ui.go(Page::Upload)),
+        account: Rc::new(move || {
+            ui.set.tab.set(pages::settings::Tab::Account);
+            ui.go(Page::Settings);
+        }),
+    })
+}
+
 fn missing(m: &Missing, ui: Ui) -> View {
     let (title, body) = match m {
         Missing::Locked => ("The local copy is locked".to_owned(), String::new()),
@@ -633,7 +663,11 @@ fn missing(m: &Missing, ui: Ui) -> View {
             format!("Sync again to replace it (Ctrl+R), or open Doctor. ({why})")),
     };
     let first = matches!(m, Missing::NoCopy(w) if w.is_empty()) && !store::demo();
+    let broken = matches!(m, Missing::NoCopy(w) if !w.is_empty());
     ui::card().p(px(28.0)).gap(px(8.0)).child(ui::title(title)).child(ui::caption_wrap(body))
+        .when(broken, |d| d.child(view().flex_row().flex_wrap().gap(px(8.0)).pt(px(4.0))
+            .child(ui::button("Sync now", Some("rotate-cw"), ui::Btn::Primary, move || ui.sync_pressed()))
+            .child(ui::button("Open Doctor", None, ui::Btn::Outline, move || ui.go(Page::Doctor)))))
         .when(first, |d| d.child(view().flex_row().flex_wrap().gap(px(8.0)).pt(px(4.0))
             .child(ui::button("Sync now", Some("rotate-cw"), ui::Btn::Primary, move || ui.sync_now()))
             .child(ui::button("Set up a server", None, ui::Btn::Outline, move || ui.wiz.open_fresh(true)))

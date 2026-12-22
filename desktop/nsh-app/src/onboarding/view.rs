@@ -87,7 +87,11 @@ fn screen(wiz: Wiz) -> View {
         .on_press(move |_: &PressEvent| if gate { wiz.cancel_sign_in() } else { wiz.close() })
         .child(icon::icon("x", 18.0).text_color(t.muted_foreground))
         .tooltip(nsh_base::tooltip().px(px(8.0)).py(px(5.0)).rounded(ui::r(6.0)).bg(t.popover).border_1().border_color(t.border)
-            .child(text(if gate { "Cancel adding this account" } else { "Leave setup" }).text_size(px(ts::CAPTION))));
+            .child(text(match (gate, wiz.closable.get_untracked()) {
+                (true, true) => "Not now: back to your data",
+                (true, false) => "Cancel adding this account",
+                _ => "Leave setup",
+            }).text_size(px(ts::CAPTION))));
 
     let progress = if compact {
         // a bar and "3 of 8": little height, always in view

@@ -182,7 +182,8 @@ pub struct Hooks {
     pub upload: Rc<dyn Fn()>,
     /// "Run setup again": the wizard
     pub setup: Rc<dyn Fn()>,
-    pub store: Rc<crate::store::Store>,
+    /// none when the local copy can't be read: Settings still opens
+    pub store: Option<Rc<crate::store::Store>>,
     pub dl: super::downloads::Dl,
     pub(crate) sync: Signal<Sync>,
 }
@@ -291,7 +292,10 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: ans
         }),
         t if !t.on_this_build() => general(set, &hooks, dark),
         Tab::Assistants => super::assistants::render(set.mcp),
-        Tab::Home => super::home_setup::render(set.home, &hooks.store, hooks.sync_now.clone()),
+        Tab::Home => match &hooks.store {
+            Some(s) => super::home_setup::render(set.home, s, hooks.sync_now.clone()),
+            None => ui::card().child(ui::caption_wrap("Your home's rows are read from your data: sync first.")),
+        },
         Tab::Sync => sync_tab(set, &hooks, synced, version.clone()),
         Tab::Admin if set.acct.admin() => super::admin::render(set.adm, set.acct, Rc::new(move || set.src.refresh())),
         Tab::Admin => general(set, &hooks, dark),

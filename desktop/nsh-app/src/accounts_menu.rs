@@ -177,8 +177,8 @@ pub(crate) fn add_sheet(ui: Ui) -> impl IntoElement {
                     .child(ui::title("Add an account"))
                     .child(ui::caption_wrap(
                         "Another person's account on this server, or an account on another server. It gets its own \
-                         local copy and its own sign-in: the app starts again on it, in Settings, Account, where a \
-                         pairing code goes.",
+                         local copy and its own sign-in: the app starts again on it and asks for a pairing code, \
+                         or makes a new account.",
                     ))
                     .child(
                         input()

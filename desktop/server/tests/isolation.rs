@@ -481,7 +481,7 @@ fn a_household_member_never_reaches_another_members_data() {
         ("POST", "/api/refresh".into(), None, vec![]),
         ("POST", "/api/overrides".into(), Some(("application/json".into(), br#"[{"source":"hsbc","raw_hash":"owner-h1","category":"Hacked","share":null,"note":null,"created_at":1}]"#.to_vec())), vec![]),
         ("POST", "/api/preview".into(), Some((pct.clone(), pbody.clone())), vec![]),
-        ("PUT", "/api/profile".into(), Some(("application/json".into(), br#"{"base_currency":"HKD","name":"Sam SAMMARK"}"#.to_vec())), vec![]),
+        ("PUT", "/api/profile".into(), Some(("application/json".into(), br#"{"base_currency":"HKD","name":"Sam Renamed","home_city":"SAMMARK city","aliases":["SAMMARK alias"]}"#.to_vec())), vec![]),
         ("PUT", "/api/settings/budgets".into(), Some(("application/json".into(), br#"{"SAMMARK":1}"#.to_vec())), vec![]),
         ("PUT", "/api/settings/home".into(), Some(("application/json".into(), br#"{"mode":"rent","rent":{"landlord_match":"SAMMARK landlord"}}"#.to_vec())), vec![]),
         ("PUT", "/api/profile/avatar".into(), Some(("image/png".into(), png())), vec![]),
@@ -603,6 +603,16 @@ fn a_household_member_never_reaches_another_members_data() {
     let (st, v) = c.json("GET", "/api/admin/users", a_, Value::Null);
     assert_eq!(st, 200);
     assert!(!v.to_string().contains("users/"), "no paths: {v}");
+    // another member's name isn't his to take, whatever its case
+    let (st, v2) = c.json("PUT", "/api/profile", s, json!({"name": "ADA"}));
+    assert_eq!((st, v2["name_taken"].clone()), (200, json!(true)), "{v2}");
+    assert_eq!(auth::users().unwrap().iter().filter(|u| u.name.eq_ignore_ascii_case("ada")).count(), 1);
+    assert_eq!(c.json("PUT", "/api/profile", s, json!({"name": "Sam Renamed"})).1.get("name_taken"), None);
+    // of the profile he saved, an admin's list has the name alone
+    let his = v["users"].as_array().unwrap().iter().find(|u| u["id"].as_i64() == Some(sam_id)).unwrap();
+    assert_eq!(his["name"], json!("Sam Renamed"));
+    let keys: Vec<&str> = his.as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["id", "name", "role", "email", "created", "devices", "data", "owner"]);
     // ---- no device on a household server: no data at all ----
     for p in &reads {
         let (st, b) = c.call("GET", p, None, None, &[]);
@@ -649,7 +659,8 @@ fn a_household_member_never_reaches_another_members_data() {
         let out = child.wait_with_output().unwrap();
         String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr)
     };
-    let sam_mcp = run(&["mcp", "--user", "Sam"]);
+    // by the name his account has now
+    let sam_mcp = run(&["mcp", "--user", "Sam Renamed"]);
     assert!(sam_mcp.contains("SAMMARK coffee") && !sam_mcp.contains("OWNERMARK"), "{sam_mcp}");
     let owner_mcp = run(&["mcp"]);
     assert!(owner_mcp.contains("OWNERMARK tea") && !owner_mcp.contains("SAMMARK"), "{owner_mcp}");

@@ -183,6 +183,23 @@ fn jump_back_in() {
     assert_eq!(c.call("GET", "/api/whoami", &[("Authorization", &newer)], None).2["paired"], json!(true), "only the tablet");
     assert_eq!(c.pair(&ct, Some(&kt)).0, 400, "cancelled by the admin");
     assert_eq!(c.call("GET", "/api/admin/devices", admin, None).2["signed_out"], json!([]));
+    let (s, _, v) = c.call("DELETE", &format!("/api/admin/devices/{tablet}"), admin, None);
+    assert_eq!((s, v["ok"].clone()), (404, json!(false)), "gone already is not a sign-out: {v}");
+
+    // ---- a purge that fails keeps the account, so it can be tried again ----
+    let kim = auth::add_user("Kim", None, false).unwrap();
+    let (kims, _) = c.device(kim, "kim's phone", None);
+    // a file where the tree belongs can't be removed as one
+    let tree = home.join(format!("users/{kim}"));
+    let _ = std::fs::remove_dir_all(&tree);
+    std::fs::create_dir_all(home.join("users")).unwrap();
+    std::fs::write(&tree, "").unwrap();
+    auth::open().unwrap().execute("UPDATE users SET home = ?1 WHERE id = ?2", rusqlite::params![format!("users/{kim}"), kim]).unwrap();
+    assert!(auth::remove_user(kim, true).is_err());
+    assert_eq!(c.call("GET", "/api/whoami", &[("Authorization", &kims)], None).2["paired"], json!(true));
+    std::fs::remove_file(&tree).unwrap();
+    auth::remove_user(kim, true).unwrap();
+    assert_eq!(c.call("GET", "/api/whoami", &[("Authorization", &kims)], None).2["paired"], json!(false));
 
     // ---- removing the user ends theirs ----
     let sam = auth::add_user("Sam", None, false).unwrap();

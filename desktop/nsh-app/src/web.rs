@@ -18,8 +18,12 @@ thread_local! {
     static PICKED: RefCell<Option<web_sys::FileList>> = const { RefCell::new(None) };
 }
 
+/// An exception in words: its message, never its stack.
 fn err(e: JsValue) -> String {
-    e.as_string().unwrap_or_else(|| format!("{e:?}"))
+    match e.dyn_ref::<js_sys::Error>() {
+        Some(x) => String::from(x.message()),
+        None => e.as_string().unwrap_or_else(|| format!("{e:?}")),
+    }
 }
 
 /// Why a data fetch has nothing.
@@ -56,7 +60,8 @@ async fn send(method: String, path: String, body: Option<JsValue>, content_type:
         init.set_body(b);
     }
     let req = web_sys::Request::new_with_str_and_init(&path, &init).map_err(err)?;
-    let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&req)).await.map_err(err)?;
+    let resp = wasm_bindgen_futures::JsFuture::from(window.fetch_with_request(&req)).await
+        .map_err(|e| format!("the server couldn't be reached ({})", err(e)))?;
     let resp: web_sys::Response = resp.dyn_into().map_err(|_| "not a Response".to_string())?;
     let buf = wasm_bindgen_futures::JsFuture::from(resp.array_buffer().map_err(err)?).await.map_err(err)?;
     Ok(Response { status: resp.status(), body: js_sys::Uint8Array::new(&buf).to_vec() })
@@ -188,7 +193,8 @@ fn resume_ensure() -> Option<String> {
     web_sys::window()?.crypto().ok()?.get_random_values_with_u8_array(&mut b).ok()?;
     let k: String = b.iter().map(|x| format!("{x:02x}")).collect();
     local_set(RESUME_KEY, &k);
-    Some(k)
+    // storage can be off or full: a key that wasn't kept is no key
+    resume_held()
 }
 
 /// `?name=value` from the page's URL ("" when absent).

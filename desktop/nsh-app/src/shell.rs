@@ -229,7 +229,7 @@ fn sidebar_now(ui: Ui, rail: bool) -> View {
                 .items_center()
                 .justify_center()
                 .when(!store::demo(), |d| d.cursor(Cursor::Pointer).hover(|s| s.bg(ui::tok("sidebar-accent").opacity(0.55)))
-                    .on_press(move |_: &PressEvent| ui.sync_now()))
+                    .on_press(move |_: &PressEvent| ui.sync_pressed()))
                 .child(ui::dot(color, 7.0))
                 .tooltip(tip(format!("{label} · {detail}")))
                 .into_element()]

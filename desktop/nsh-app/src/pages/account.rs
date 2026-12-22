@@ -33,7 +33,8 @@
 //!   pair or delete; the Device card says so and offers none of it.
 //! * One `Acct` of signals replaces the entities, the `fill_*` flags and the
 //!   `Option<(bool, String)>` notes: a reply fills the fields itself.
-//! * The browser (wasm) branches are dropped: this is the desktop app.
+//! * In the browser a sign-out is the server's to do (the session cookie is
+//!   HttpOnly): with no answer the page says it is still signed in.
 //!
 //! This tab is the only place that pairs: Doctor's "Pair this device…" button
 //! opens it (Doctor used to carry a second form of its own). A successful
@@ -45,7 +46,10 @@ use anser_core::avatar::{Color, Kind, PRESETS, Spec};
 use anser_core::client::{self, Request, WhoAmI};
 use anser_core::signin::CodeSubmit;
 use nsh_base::theme;
-use nsh_core::element::{input, pick_paths};
+#[cfg(not(target_family = "wasm"))]
+use nsh_core::element::pick_paths;
+use nsh_core::element::{input, timer};
+#[cfg(not(target_family = "wasm"))]
 use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
@@ -54,8 +58,11 @@ use super::settings::{field, row};
 use super::sources::{Json, json_of};
 use crate::ui::{self, Btn, sp, ts};
 use crate::zoom::px;
-#[cfg(target_family = "wasm")]
-use crate::ui::blocking;
+/// What the app calls the machine it runs on.
+const HERE: &str = if ui::WEB { "this browser" } else { "this computer" };
+
+/// How often the page looks for the device a pairing code was made for.
+const JOIN_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 
 pub(super) type Note = Option<(bool, String)>;
 
@@ -83,8 +90,9 @@ enum Exit {
     Working,
     /// the code to jump back in, until Done
     Code(String),
-    /// the server didn't answer: sign out on this computer only?
-    Unreached(String),
+    /// the server didn't answer (why, and which sign-out): try again, or
+    /// sign out on this computer only
+    Unreached(String, bool),
 }
 
 /// The tab's state, kept across page switches.
@@ -174,8 +182,6 @@ impl Acct {
         self.profile.with_untracked(|p| p.0.as_ref().and_then(|p| p.as_object().cloned())).unwrap_or_default()
     }
 
-    /// Ask the server again: whoami always; the profile and this account's
-    /// devices once signed in (a turned-away device would only hear 401).
     /// Signed in as an admin of the server (the Admin tab shows then).
     pub(super) fn admin(self) -> bool {
         self.who().is_some_and(|w| w.admin())
@@ -186,27 +192,34 @@ impl Acct {
         self.loaded.get_untracked()
     }
 
+    /// Whoami; false when the server didn't answer.
+    async fn ask_who(self) -> bool {
+        match json_of(client::send(Request::new("GET", "/api/whoami")).await) {
+            Ok(v) => {
+                let w: WhoAmI = serde_json::from_value(v).unwrap_or_default();
+                // the sidebar and the accounts on this computer name the account
+                #[cfg(not(target_family = "wasm"))]
+                if !crate::store::demo() {
+                    if let Some(u) = &w.user {
+                        let _ = anser_core::profiles::set_identity(&u.name, Some(u.id));
+                    }
+                }
+                self.who.set(Who::Known(w));
+                true
+            }
+            Err(e) => {
+                self.who.set(Who::Failed(e));
+                false
+            }
+        }
+    }
+
+    /// Ask the server again: whoami always; the profile and this account's
+    /// devices once signed in (a turned-away device would only hear 401).
     pub fn refresh(self) {
         self.loaded.set(true);
         ui::task(async move {
-            match json_of(client::send(Request::new("GET", "/api/whoami")).await) {
-                Ok(v) => {
-                    let w: WhoAmI = serde_json::from_value(v).unwrap_or_default();
-                    // the sidebar and the accounts on this computer name the account
-                    #[cfg(not(target_family = "wasm"))]
-                    if !crate::store::demo() {
-                        if let Some(u) = &w.user {
-                            let _ = anser_core::profiles::set_identity(&u.name, Some(u.id));
-                        }
-                    }
-                    self.who.set(Who::Known(w));
-                }
-                Err(e) => {
-                    self.who.set(Who::Failed(e));
-                    return;
-                }
-            }
-            if anser_core::signin::needed() {
+            if !self.ask_who().await || anser_core::signin::needed() {
                 return;
             }
             self.refresh_mine().await;
@@ -336,10 +349,11 @@ impl Acct {
             // the browser: a session cookie from the server it came from
             #[cfg(target_family = "wasm")]
             let r: Result<Result<WebDev, String>, String> = {
-                let _ = (&server, &name);
-                let body = json!({"code": code, "resume_key": anser_core::signin::resume_key()});
+                let _ = &server;
+                // no name typed: the server calls it after the browser
+                let body = json!({"code": code, "device_name": name, "resume_key": anser_core::signin::resume_key()});
                 Ok(match client::send(Request::new("POST", "/api/login").json(&body)).await {
-                    Ok(resp) if resp.ok() => Ok(WebDev { name: "this browser".into() }),
+                    Ok(resp) if resp.ok() => Ok(WebDev { name: resp.json()["device"]["name"].as_str().unwrap_or(HERE).to_string() }),
                     Ok(resp) => Err(anser_core::signin::refusal(resp.status, &resp.json())),
                     Err(e) => Err(e),
                 })
@@ -366,17 +380,51 @@ impl Acct {
 
     // ---- this account's devices ----
 
-    /// A pairing code for another of this account's own devices.
+    /// A pairing code for another of this account's own devices, on screen
+    /// until that device joins or the code expires.
     fn my_code(self) {
         ui::task(async move {
+            self.pair_note.set(None);
+            // the devices there are now: one more is the one that joined
+            self.refresh_mine().await;
+            let before = self.mine.with_untracked(|m| device_ids(m.0.as_ref()));
             match json_of(client::send(Request::new("POST", "/api/me/pair-code")).await) {
                 Ok(v) => {
                     self.copied.set(false);
-                    self.new_code.set(Some((v["code"].as_str().unwrap_or("").to_string(), v["expires"].as_i64().unwrap_or(0))));
+                    let code = (v["code"].as_str().unwrap_or("").to_string(), v["expires"].as_i64().unwrap_or(0));
+                    self.new_code.set(Some(code.clone()));
+                    self.wait_for_join(code, before).await;
                 }
                 Err(e) => self.pair_note.set(Some((false, e))),
             }
         });
+    }
+
+    /// Look for the device `code` was made for, while that code is the one
+    /// on screen.
+    async fn wait_for_join(self, code: (String, i64), mut before: Vec<i64>) {
+        loop {
+            timer(JOIN_POLL).await;
+            if self.new_code.with_untracked(|c| c.as_ref() != Some(&code)) {
+                return;
+            }
+            self.refresh_mine().await;
+            // this device is always one of them: none means the first ask failed
+            if before.is_empty() {
+                before = self.mine.with_untracked(|m| device_ids(m.0.as_ref()));
+            }
+            let joined = self.mine.with_untracked(|m| joined(m.0.as_ref(), &before));
+            if let Some(name) = joined {
+                self.new_code.set(None);
+                self.pair_note.set(Some((true, format!("{name} is signed in."))));
+                return;
+            }
+            if chrono::Utc::now().timestamp_millis() >= code.1 {
+                self.new_code.set(None);
+                self.pair_note.set(Some((false, "The code expired before a device used it. Make a new one.".into())));
+                return;
+            }
+        }
     }
 
     fn revoke_mine(self, id: i64) {
@@ -395,19 +443,26 @@ impl Acct {
     /// then the code to jump back in, then this computer lets go.
     fn sign_out_now(self, good: bool) {
         self.ask.set(None);
+        self.new_code.set(None);
+        self.pair_note.set(None);
         self.exit.set(Exit::Working);
         let server = anser_core::cache::server_url();
         ui::task(async move {
-            // the browser: the server ends the session, the page reloads on the sign-in screen
+            // the browser: only the server can end its session
             #[cfg(target_family = "wasm")]
-            {
-                let _ = (&server, good);
-                let _ = client::send(Request::new("POST", "/api/logout")).await;
-                return leave();
-            }
+            let r: Result<Result<Option<String>, String>, String> = {
+                let _ = &server;
+                let key = if good { None } else { anser_core::signin::ensure_resume_key() };
+                if !good && key.is_none() {
+                    self.exit.set(Exit::Idle);
+                    return self.pair_note.set(Some((false, "This browser can't store what a code to jump back in needs (private browsing?). \
+                        Still signed in: pair another device first, or use Sign out for good.".into())));
+                }
+                Ok(json_of(client::send(Request::new("POST", "/api/logout").json(&json!({"resume_key": key}))).await)
+                    .map(|v| v["reconnect_code"].as_str().filter(|c| !c.is_empty()).map(String::from)))
+            };
             #[cfg(not(target_family = "wasm"))]
             let r = blocking(move || anser_core::auth::logout(&server, !good).map_err(|e| format!("{e:#}"))).await;
-            #[cfg(not(target_family = "wasm"))]
             match r {
                 Ok(Ok(Some(code))) => {
                     self.copied.set(false);
@@ -415,8 +470,8 @@ impl Acct {
                 }
                 // signed out, no code (for good, or a server older than codes)
                 Ok(Ok(None)) => leave(),
-                Ok(Err(e)) => self.exit.set(Exit::Unreached(e)),
-                Err(e) => self.exit.set(Exit::Unreached(format!("{e:?}"))),
+                Ok(Err(e)) => self.exit.set(Exit::Unreached(e, good)),
+                Err(e) => self.exit.set(Exit::Unreached(format!("{e:?}"), good)),
             }
         });
     }
@@ -455,7 +510,13 @@ impl Acct {
             match json_of(client::send(Request::new("PUT", "/api/profile").json(&Value::Object(p))).await) {
                 Ok(v) => {
                     self.take_profile(v["profile"].clone(), false);
-                    self.profile_note.set(Some((true, "Saved.".into())));
+                    self.profile_note.set(Some((true, if v["name_taken"] == json!(true) {
+                        "Saved. Another account on this server has that name, so its admins still see yours under the old one.".into()
+                    } else {
+                        "Saved.".to_string()
+                    })));
+                    // the account took the name too: the sidebar, Admin
+                    self.ask_who().await;
                 }
                 Err(e) => self.profile_note.set(Some((false, e))),
             }
@@ -468,6 +529,28 @@ impl Acct {
         self.take_profile(v["profile"].clone(), false);
     }
 
+    /// The browser's picker, then the picked file as it is.
+    #[cfg(target_family = "wasm")]
+    fn upload(self) {
+        self.av_note.set(None);
+        // asked for in the press itself: a browser opens it for nothing less
+        let pick = client::pick_image();
+        ui::task(async move {
+            match pick.await {
+                Ok(names) if !names.is_empty() => {}
+                Ok(_) => return,
+                Err(e) => return self.av_note.set(Some((false, format!("The file picker didn't open ({e}).")))),
+            }
+            self.av_busy.set(true);
+            match json_of(client::send_picked("/api/profile/avatar").await) {
+                Ok(v) => self.avatar_saved(&v, "Saved: the server keeps a 256×256 copy."),
+                Err(e) => self.av_note.set(Some((false, e))),
+            }
+            self.av_busy.set(false);
+        });
+    }
+
+    #[cfg(not(target_family = "wasm"))]
     fn upload(self) {
         self.av_note.set(None);
         ui::task(async move {
@@ -691,6 +774,16 @@ struct Dev {
     out: bool,
 }
 
+fn device_ids(mine: Option<&Value>) -> Vec<i64> {
+    mine.and_then(|m| m["devices"].as_array()).map(|a| a.iter().filter_map(|d| d["id"].as_i64()).collect()).unwrap_or_default()
+}
+
+/// The name of a device that wasn't there `before`.
+fn joined(mine: Option<&Value>, before: &[i64]) -> Option<String> {
+    let d = mine?["devices"].as_array()?.iter().find(|d| d["id"].as_i64().is_some_and(|id| !before.contains(&id)))?;
+    Some(d["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("The new device").to_string())
+}
+
 /// The account's devices but this one: signed in first, then signed out.
 fn other_devices(mine: &Value, this: i64) -> Vec<Dev> {
     let list = |k: &str| mine[k].as_array().cloned().unwrap_or_default();
@@ -751,6 +844,8 @@ pub(super) fn confirm_panel(typed: Signal<String>, body: String, action: &str, p
                 .cursor(if ready { Cursor::Pointer } else { Cursor::Default })
                 .on_press(move |_: &PressEvent| {
                     if phrase.is_none_or(|p| typed.get_untracked().trim() == p) {
+                        // the next confirmation starts unarmed
+                        typed.set(String::new());
                         go()
                     }
                 })
@@ -872,7 +967,8 @@ fn you(a: Acct, setup: Rc<dyn Fn()>) -> View {
             } else {
                 ui::button("Run setup again", None, Btn::Ghost, move || setup())
             }))
-        .child(ui::caption_wrap("The name helps recognise transfers between your own accounts. Amounts are shown in the base currency."))
+        .child(ui::caption_wrap("The name helps recognise transfers between your own accounts, and is what this server's admins see your account as. \
+            Amounts are shown in the base currency."))
         .when_some(note(a.profile_note.get()), |d, n| d.child(n))
 }
 
@@ -895,32 +991,46 @@ fn status_line(who: &Who) -> AnyElement {
 fn sign_out_flow(a: Acct, card: View) -> View {
     match (a.ask.get(), a.exit.get()) {
         (Some(Ask::SignOut { good }), _) => {
-            let gone = "This computer forgets its device token for the account and its local copy of the data. The server keeps everything.";
-            let (body, action) = if good {
-                (format!("{gone} No code is given: signing in again on this computer takes a new pairing code. For a shared or lost device."), "Sign out for good")
+            let gone = if ui::WEB {
+                "This browser is signed out of the account. The server keeps everything."
             } else {
-                (format!("{gone} You get a code to jump back in on this computer: it works only here, once, and doesn't expire."), "Sign out")
+                "This computer forgets its device token for the account and its local copy of the data. The server keeps everything."
+            };
+            let (body, action) = if good {
+                (format!("{gone} No code is given: signing in again on {HERE} takes a new pairing code. For a shared or lost device."), "Sign out for good")
+            } else {
+                (format!("{gone} You get a code to jump back in on {HERE}: it works only here, once, and doesn't expire."), "Sign out")
             };
             card.child(confirm_panel(a.typed, body, action, None, Rc::new(move || a.sign_out_now(good)), cancel_ask(a)))
         }
         (_, Exit::Working) => card.child(ui::caption("Signing out…")),
         (_, Exit::Code(code)) => card.child(view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(theme().border)
             .child(ui::title("Here's the code to jump back in"))
-            .child(ui::caption_wrap("To sign in again on this computer, enter it where a pairing code goes. It works only here, once, and doesn't expire. \
-                Keep it somewhere safe (a password manager); anywhere else it is useless."))
+            .child(ui::caption_wrap(format!("You are signed out. To sign in again on {HERE}, enter it where a pairing code goes. It works only here, once, \
+                and doesn't expire. Keep it somewhere safe (a password manager); anywhere else it is useless.")))
             .child(code_row(a.copied, &code, String::new()))
             .child(view().flex_row().child(ui::button("Done", None, Btn::Primary, || leave())))),
-        (_, Exit::Unreached(e)) => card.child(view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(ui::money_out().opacity(0.5))
-            .child(ui::title("The server didn't answer"))
-            .child(ui::caption_wrap(format!("{e}. Sign out on this computer only? The server keeps this device's token valid until an admin signs it out (Settings, Admin, Users).")))
-            .child(view().flex_row().gap(px(8.0))
-                .child(ui::button("Sign out here", None, Btn::Outline, || leave()))
+        (_, Exit::Unreached(e, good)) => card.child(view().gap(px(8.0)).p(px(12.0)).rounded(ui::r(8.0)).border_1().border_color(ui::money_out().opacity(0.5))
+            .child(ui::title("Still signed in"))
+            .child(ui::caption_wrap(if ui::WEB {
+                format!("The server didn't sign this browser out: {e}")
+            } else {
+                format!("The server didn't sign this device out: {e}. You can sign out on this computer only: the server then keeps this device's \
+                    token valid until you sign it out from another device.")
+            }))
+            .child(view().flex_row().flex_wrap().gap(px(8.0))
+                .child(ui::button("Try again", None, Btn::Outline, move || a.sign_out_now(good)))
+                .when(!ui::WEB, |d| d.child(ui::button("Sign out here", None, Btn::Ghost, || leave())))
                 .child(ui::button("Cancel", None, Btn::Ghost, move || a.exit.set(Exit::Idle))))),
         _ => card,
     }
 }
 
 fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
+    // signed out already: the code, and nothing that needs the sign-in
+    if matches!(a.exit.get(), Exit::Code(_)) {
+        return sign_out_flow(a, ui::card().gap(px(8.0)));
+    }
     let who = a.who.get();
     let mut card = ui::card().gap(px(8.0)).child(row("This device", status_line(&who)));
     if a.who().is_some_and(|w| w.no_data_yet()) {
@@ -935,7 +1045,7 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
             let (s1, s2) = (signed.clone(), signed.clone());
             card.child(ui::caption_wrap("Pair once with a one-time code: run anser-server pair on the server, or Pair another device on one that is signed in. \
                     The code you got when this device signed out works here too."))
-                .child(row("Device name", field(a.device_name, "This device's name", move || {}).w(px(220.0))))
+                .child(row("Device name", field(a.device_name, if ui::WEB { "Kitchen tablet (optional)" } else { "This device's name" }, move || {}).w(px(220.0))))
                 .child(view().flex_row().flex_wrap().items_center().gap(px(8.0))
                     .child(code_field(a, signed))
                     .child(ui::button("Paste", Some("copy"), Btn::Ghost, move || a.paste(s1.clone()))))
@@ -966,7 +1076,15 @@ fn device(a: Acct, signed: Rc<dyn Fn()>) -> View {
             }
             c
         }
-        _ => card,
+        Who::Asking => card,
+        // no answer: ask again; this computer can still let go of the account
+        Who::Failed(_) => card.child(view().flex_row().flex_wrap().gap(px(8.0))
+            .child(ui::button("Try again", Some("rotate-cw"), Btn::Outline, move || {
+                a.who.set(Who::Asking);
+                a.refresh();
+            }))
+            .when(!ui::WEB, |d| d
+                .child(ui::button("Sign out…", None, Btn::Ghost, move || a.ask.set(Some(Ask::SignOut { good: false })))))),
     };
     sign_out_flow(a, card)
         .child(row("Token kept in", ui::caption_wrap(token_label())))
@@ -1033,6 +1151,16 @@ mod tests {
     }
 
     #[test]
+    fn a_new_device_is_the_one_that_joined() {
+        let mine = json!({"devices": [{"id": 1, "name": "laptop"}, {"id": 4, "name": "phone"}]});
+        assert_eq!(device_ids(Some(&mine)), [1, 4]);
+        assert_eq!(joined(Some(&mine), &[1]).as_deref(), Some("phone"));
+        assert_eq!(joined(Some(&mine), &[1, 4]), None);
+        assert_eq!(joined(None, &[]), None);
+        assert!(device_ids(None).is_empty());
+    }
+
+    #[test]
     fn dates_read_in_words() {
         assert_eq!(when_of(None, "%H:%M"), None);
         assert!(when_of(Some(1_700_000_000_000), "last seen %d %b %H:%M").unwrap().starts_with("last seen "));
@@ -1042,7 +1170,7 @@ mod tests {
 /// What this device is called to the server.
 fn default_device_name() -> String {
     #[cfg(target_family = "wasm")]
-    return "this browser".into();
+    return String::new();
     #[cfg(not(target_family = "wasm"))]
     anser_core::auth::default_device_name()
 }

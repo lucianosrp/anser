@@ -191,12 +191,13 @@ cargo test --locked
   fills it with made-up keys for looking at it in `--demo`); Account (the
   picture: a file, a Gravatar or initials on a colour; name, base currency
   and home; this device's pairing with a one-time code, "Pair another
-  device", Sign out with the code to jump back in, your other devices with
+  device" (the code goes once a device used it), Sign out with the code to
+  jump back in (in the browser too), your other devices with
   Sign out each, Delete my account; confirmations are panels in the card,
   not dialogs; the demo has nobody to sign out; this tab is the only place
   that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
   Invite someone, Lock reads, Import keys from .env, the users and their
-  devices with Remove and Sign out, Delete all the server and/or this
+  devices with Remove and Sign out, assistants' keys with Revoke, Delete all the server and/or this
   computer, behind a typed phrase).
 
 

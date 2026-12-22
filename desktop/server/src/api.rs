@@ -100,7 +100,7 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
         ("POST", "/api/secrets/import-env") => import_env(),
         ("GET", "/api/sources/catalog") => Ok(Reply::json(&serde_json::to_value(catalog::catalog()).unwrap_or_default())),
         ("GET", "/api/profile") => db::open().map(|c| Reply::json(&profile::bundle_profile(&c))),
-        ("PUT", "/api/profile") => put_profile(req),
+        ("PUT", "/api/profile") => put_profile(req, who),
         ("POST", "/api/preview") => preview_upload(req),
         _ => {
             if let Some(id) = path.strip_prefix("/api/admin/devices/").filter(|_| method == "DELETE") {
@@ -234,7 +234,10 @@ fn revoke(id: &str, who: &Who) -> Result<Reply> {
     if who.device().is_some_and(|d| d.id == id) {
         return Ok(bad("this is the device you are using"));
     }
-    Ok(Reply::json(&json!({"ok": auth::revoke(id)?})))
+    if !auth::revoke(id)? {
+        return Ok(Reply::json_status(404, &json!({"ok": false, "error": "that device is already signed out"})));
+    }
+    Ok(Reply::json(&json!({"ok": true})))
 }
 
 /// The caller's own devices (Settings, Account): the ones signed in, then
@@ -435,8 +438,11 @@ fn test_source(req: &mut Request, key: &str) -> Result<Reply> {
     Ok(Reply::json(&json!({"ok": v.ok, "test": v})))
 }
 
-fn put_profile(req: &mut Request) -> Result<Reply> {
+/// The name in a saved profile is the account's name too (Admin, whoami,
+/// the accounts menu): one person, one name.
+fn put_profile(req: &mut Request, who: &Who) -> Result<Reply> {
     let body = json_body(req, 16 * 1024)?;
+    let named = body.get("name").and_then(Value::as_str).map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let conn = db::open()?;
     let Some(body) = profile_over(profile::bundle_profile(&conn), body) else {
         return Ok(bad("not a profile: send a JSON object"));
@@ -446,7 +452,19 @@ fn put_profile(req: &mut Request) -> Result<Reply> {
         Err(e) => return Ok(bad(format!("not a profile: {e}"))),
     };
     match profile::put(&conn, &p) {
-        Ok(()) => Ok(Reply::json(&json!({"ok": true, "profile": profile::bundle_profile(&conn)}))),
+        Ok(()) => {
+            let mut out = json!({"ok": true, "profile": profile::bundle_profile(&conn)});
+            if let (Some(name), Some(d)) = (named, who.device()) {
+                if name != d.user_name {
+                    match auth::take_profile_name(d.user_id, &name) {
+                        Ok(true) => {}
+                        Ok(false) => out["name_taken"] = json!(true),
+                        Err(e) => log(&format!("[users] user {} keeps the account name: {e}", d.user_id)),
+                    }
+                }
+            }
+            Ok(Reply::json(&out))
+        }
         Err(e) => Ok(bad(e.to_string())),
     }
 }
@@ -530,7 +548,7 @@ input{font:inherit;font-size:1.4em;letter-spacing:.15em;text-transform:uppercase
 button{font:inherit;padding:.5em 1.2em;margin-left:.5em;border-radius:6px;border:0;background:#3b6fd8;color:#fff;cursor:pointer}
 #msg{min-height:1.5em;margin-top:1em}</style>
 <h1>Pair this browser</h1>
-<p>Enter a pairing code. Make one on the server with <code>anser-server pair</code>, or from a paired device: Settings, then Device, then <b>Pair another device</b>. If this browser signed out with a code to jump back in, that code works here too, once.</p>
+<p>Enter a pairing code. Make one on the server with <code>anser-server pair</code>, or from a paired device: Settings, then Account, then <b>Pair another device</b>. If this browser signed out with a code to jump back in, that code works here too, once.</p>
 <form id=f><input id=c autocomplete=one-time-code maxlength=9 autofocus required><button>Pair</button></form>
 <div id=msg></div>
 <script>
