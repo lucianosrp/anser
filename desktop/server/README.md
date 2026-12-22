@@ -395,7 +395,11 @@ avatar_color, avatar_updated) and `user_settings` (`budgets`, `calendar`,
 `filters`, `accounts`, `home` as JSON). Both ride in the bundle (`profile`,
 `user_settings`, written per request, uncached). `GET|PUT /api/profile`,
 `PUT /api/settings/{key}` (a device). A profile PUT changes the fields it
-sends; one it leaves out keeps its value (send `""` to clear one).
+sends; one it leaves out keeps its value (send `""` to clear one). A name
+in it becomes the account's name too: it is what Admin's user list shows,
+the one profile field an admin sees (unless another account here has that
+name: then the account keeps its own, and the reply says `name_taken`).
+In scripts name a user by id (`--user 2`): the id never changes.
 
 - `profile.base_currency` is what every amount is in (see Base currency).
   `profile.benchmark` is the Yahoo symbol the Investments page compares the

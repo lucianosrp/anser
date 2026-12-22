@@ -226,6 +226,15 @@ impl Wiz {
         self.begin(Wizard::signing_in(web()), true, false);
     }
 
+    /// The same, asked for with a copy on screen: it closes back to that.
+    pub fn open_sign_in_again(self) {
+        if !self.open.get_untracked() {
+            self.begin(Wizard::signing_in(web()), true, true);
+            // the sign-in card's X
+            self.cancel.set(true);
+        }
+    }
+
     /// Open by itself, once per session: the empty-server case.
     pub fn open_once(self) {
         if !self.open.get_untracked() && !self.auto_done.get_untracked() {

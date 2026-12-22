@@ -142,6 +142,11 @@ fn pairing_login_sources_settings() {
     let bundle = js(&b);
     assert_eq!(bundle["user_settings"]["budgets"]["monthly"]["Dining"], json!(2200.0));
     assert_eq!(bundle["profile"]["base_currency"], json!("EUR"));
+    // one person, one name: the account took the profile's
+    let (_, _, b) = call("GET", "/api/whoami", auth_h, None);
+    assert_eq!(js(&b)["user"]["name"], json!("Test"));
+    assert_eq!(call("PUT", "/api/profile", auth_h, Some(json!({"home_country": "de"}))).0, 200);
+    assert_eq!(auth::users().unwrap()[0].name, "Test", "a save without a name leaves it");
     // a save changes only the fields it sends: the rest keep their values
     let (s, _, b) = call("PUT", "/api/profile", auth_h, Some(json!({"onboarding_step": "you"})));
     assert_eq!(s, 200, "{}", String::from_utf8_lossy(&b));

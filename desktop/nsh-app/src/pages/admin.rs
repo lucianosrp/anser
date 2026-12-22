@@ -56,7 +56,8 @@ struct DeleteAll {
 
 impl Default for DeleteAll {
     fn default() -> Self {
-        DeleteAll { here: true, server: false, keep_backups: true, keep_keys: false, keep_backup_key: true }
+        // the browser has nothing of its own to delete
+        DeleteAll { here: !ui::WEB, server: false, keep_backups: true, keep_keys: false, keep_backup_key: true }
     }
 }
 
@@ -90,6 +91,8 @@ pub struct Adm {
     users_note: Signal<Note>,
     /// the user waiting for "Remove"'s confirmation
     remove: Signal<Option<i64>>,
+    /// the assistant key waiting for "Revoke"'s confirmation
+    revoke_key: Signal<Option<i64>>,
     dz: Signal<DeleteAll>,
     dz_ask: Signal<bool>,
     typed: Signal<String>,
@@ -107,6 +110,7 @@ impl Adm {
             note: signal(None),
             users_note: signal(None),
             remove: signal(None),
+            revoke_key: signal(None),
             dz: signal(DeleteAll::default()),
             dz_ask: signal(false),
             typed: signal(String::new()),
@@ -144,10 +148,11 @@ impl Adm {
         });
     }
 
-    fn revoke_device(self, id: i64) {
+    fn revoke_device(self, id: i64, done: &'static str) {
+        self.revoke_key.set(None);
         ui::task(async move {
             match json_of(client::send(Request::new("DELETE", &format!("/api/admin/devices/{id}"))).await) {
-                Ok(_) => self.users_note.set(Some((true, "Device signed out.".into()))),
+                Ok(_) => self.users_note.set(Some((true, done.into()))),
                 Err(e) => self.users_note.set(Some((false, e))),
             }
             self.refresh();
@@ -254,7 +259,28 @@ fn device_row(a: Adm, id: i64, name: String, when: String, tag: Option<&'static 
         .child(ui::caption(when))
         .when_some(tag, |d, t| d.child(ui::tag(t)))
         .child(view().flex_1())
-        .when(tag != Some("this device"), |d| d.child(ui::button("Sign out", None, Btn::Ghost, move || a.revoke_device(id))))
+        .when(tag != Some("this device"), |d| d.child(ui::button("Sign out", None, Btn::Ghost, move || a.revoke_device(id, "Device signed out."))))
+}
+
+/// An assistant's (MCP) key under its user: not a device anyone holds.
+/// Revoking it stops whatever uses it, so it asks first.
+fn key_row(a: Adm, id: i64, name: String, when: String) -> View {
+    let asking = a.revoke_key.get() == Some(id);
+    view().gap(px(4.0))
+        .child(view().flex_row().flex_wrap().items_center().gap(px(8.0)).pl(px(12.0))
+            .child(text(name.clone()).text_size(px(ts::CAPTION)).text_color(theme().muted_foreground))
+            .child(ui::caption(when))
+            .child(ui::tag("assistant key"))
+            .child(view().flex_1())
+            .when(!asking, |d| d.child(ui::button("Revoke…", None, Btn::Ghost, move || a.revoke_key.set(Some(id))))))
+        .when(asking, |d| d.child(confirm_panel(a.typed,
+            format!("Revoke the key {name}? The assistant that uses it can't read this account's data any more, until it gets a new key (Settings, Assistants)."),
+            "Revoke", None, Rc::new(move || a.revoke_device(id, "Assistant key revoked.")), Rc::new(move || a.revoke_key.set(None)))))
+}
+
+/// `scopes` is a comma-separated list; an assistant's key has `mcp` alone.
+fn assistant_key(d: &Value) -> bool {
+    d["scopes"].as_str() == Some("mcp")
 }
 
 fn users_card(a: Adm, acct: Acct) -> View {
@@ -279,7 +305,7 @@ fn users_card(a: Adm, acct: Acct) -> View {
                 .when_some(u["email"].as_str().filter(|e| !e.is_empty()).map(String::from), |d, e| d.child(ui::caption(e)))
                 .child(view().flex_1())
                 .when(!owner && id != me && !asking, |d| d.child(ui::button("Remove…", None, Btn::Ghost, move || a.remove.set(Some(id))))));
-        for d in devices.iter().filter(|d| d["user_id"].as_i64() == Some(id)) {
+        for d in devices.iter().filter(|d| d["user_id"].as_i64() == Some(id) && !assistant_key(d)) {
             let did = d["id"].as_i64().unwrap_or(0);
             let seen = when_of(d["last_seen"].as_i64(), "last seen %d %b %H:%M").unwrap_or_else(|| "never seen".into());
             block = block.child(device_row(a, did, d["name"].as_str().unwrap_or("").to_string(), seen, (did == this_device).then_some("this device")));
@@ -288,6 +314,10 @@ fn users_card(a: Adm, acct: Acct) -> View {
             let did = d["id"].as_i64().unwrap_or(0);
             let when = when_of(d["signed_out"].as_i64(), "signed out %d %b %H:%M").unwrap_or_default();
             block = block.child(device_row(a, did, d["name"].as_str().unwrap_or("").to_string(), when, Some("can jump back in")));
+        }
+        for d in devices.iter().filter(|d| d["user_id"].as_i64() == Some(id) && assistant_key(d)) {
+            let used = when_of(d["last_seen"].as_i64(), "last used %d %b %H:%M").unwrap_or_else(|| "never used".into());
+            block = block.child(key_row(a, d["id"].as_i64().unwrap_or(0), d["name"].as_str().unwrap_or("").to_string(), used));
         }
         if asking {
             block = block.child(confirm_panel(a.typed,
@@ -308,7 +338,7 @@ fn danger_card(a: Adm) -> View {
     let flag = |label: &str, on: bool, f: fn(&mut DeleteAll, bool)| view().flex_row().child(choice(label, on, set(f, !on)));
     let mut card = ui::card().gap(px(8.0)).border_color(ui::money_out().opacity(0.5))
         .child(ui::title("Delete all"))
-        .child(flag("This computer: every account, local copy, token and setting", dz.here, |d, v| d.here = v))
+        .when(!ui::WEB, |d| d.child(flag("This computer: every account, local copy, token and setting", dz.here, |d, v| d.here = v)))
         .when(dz.here, |d| d.child(view().pl(px(20.0)).child(flag("Keep this computer's backup key (it alone opens the server's backups)", dz.keep_backup_key, |d, v| d.keep_backup_key = v))))
         .child(flag("The server: every account, device, upload, database and key", dz.server, |d, v| d.server = v))
         .when(dz.server, |d| d.child(view().pl(px(20.0)).gap(px(6.0))

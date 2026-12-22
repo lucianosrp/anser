@@ -186,7 +186,7 @@ impl Pal {
         self.open.set(false);
         match e {
             Entry::Page(p) => ui.go(p),
-            Entry::Action(Action::SyncNow) => ui.sync_now(),
+            Entry::Action(Action::SyncNow) => ui.sync_pressed(),
             Entry::Action(Action::ToggleMode) => ui.toggle_dark(),
             Entry::Action(Action::TogglePrivacy) => ui.toggle_private(),
             Entry::Theme(Choice::Palette(id), ..) => ui.set_look("palette", id.into()),

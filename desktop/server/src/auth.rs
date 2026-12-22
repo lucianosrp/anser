@@ -433,11 +433,30 @@ pub fn tenant_of(key: &str) -> Result<Tenant> {
     Tenant::for_user(u.id, &u.home).with_context(|| format!("user {} has no data tree", u.id))
 }
 
-/// Rename a user (their profile name is theirs to change; this is the
-/// account's name in server.db).
+/// Rename a user: the account's name in server.db, which a saved profile
+/// name also sets ([`take_profile_name`]).
 pub fn rename_user(id: i64, name: &str) -> Result<bool> {
     let (name, _) = check_identity(name, None)?;
     Ok(open()?.execute("UPDATE users SET name = ?1 WHERE id = ?2", params![name, id])? > 0)
+}
+
+/// The name a user gave their profile, as their account's too. False when
+/// another account has it (compared as [`find_user`] does): a member must
+/// not pass for someone else in Admin or to `--user NAME`.
+pub fn take_profile_name(id: i64, name: &str) -> Result<bool> {
+    let (name, _) = check_identity(name, None)?;
+    let mut conn = open()?;
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let taken = {
+        let mut st = tx.prepare("SELECT name FROM users WHERE id <> ?1")?;
+        let others = st.query_map([id], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        others.iter().any(|n| n.to_lowercase() == name.to_lowercase())
+    };
+    if !taken {
+        tx.execute("UPDATE users SET name = ?1 WHERE id = ?2", params![name, id])?;
+        tx.commit()?;
+    }
+    Ok(!taken)
 }
 
 /// What removing a user did.
@@ -450,8 +469,8 @@ pub struct Removed {
 }
 
 /// Remove user `id`: their devices, codes and account. Their tree and
-/// secrets stay on disk unless `purge`. The owner (user 1) can't be
-/// removed.
+/// secrets stay on disk unless `purge`. A purge that fails removes no
+/// account, so it can be tried again. The owner (user 1) can't be removed.
 pub fn remove_user(id: i64, purge: bool) -> Result<Removed> {
     if id == tenant::OWNER_UID {
         anyhow::bail!("user 1 owns this server and its tree: it can't be removed");
@@ -465,12 +484,12 @@ pub fn remove_user(id: i64, purge: bool) -> Result<Removed> {
     tx.execute("DELETE FROM reconnects WHERE user_id = ?", [id])?;
     tx.execute("DELETE FROM users WHERE id = ?", [id])?;
     tx.execute("DELETE FROM meta WHERE key = ?", [format!("backup_recipient:{id}")])?;
-    tx.commit()?;
     let mut purged = false;
     if purge {
         purged = crate::homes::purge(id, &home)?;
         secrets::purge(id)?;
     }
+    tx.commit()?;
     Ok(Removed { devices, home, purged })
 }
 
