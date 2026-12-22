@@ -305,6 +305,19 @@ pub struct RefreshSource {
     pub error: Option<String>,
 }
 
+impl RefreshSource {
+    /// Its name as people write it.
+    pub fn name(&self) -> &str {
+        match self.source.as_str() {
+            "binance" => "Binance",
+            "okx" => "OKX",
+            "ibkr" => "IBKR",
+            "prices" => "Prices",
+            other => other,
+        }
+    }
+}
+
 /// POST /api/refresh's answer: the server fetched this user's live sources.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -317,24 +330,17 @@ pub struct RefreshReport {
 impl RefreshReport {
     /// "Live: Binance 1.2s, OKX 0.8s, IBKR failed": what the sync line shows.
     pub fn summary(&self) -> String {
-        let name = |s: &str| match s {
-            "binance" => "Binance".to_string(),
-            "okx" => "OKX".to_string(),
-            "ibkr" => "IBKR".to_string(),
-            "prices" => "Prices".to_string(),
-            other => other.to_string(),
-        };
         let parts: Vec<String> = self
             .sources
             .iter()
-            .map(|s| if s.ok { format!("{} {:.1}s", name(&s.source), s.ms as f64 / 1000.0) } else { format!("{} failed", name(&s.source)) })
+            .map(|s| if s.ok { format!("{} {:.1}s", s.name(), s.ms as f64 / 1000.0) } else { format!("{} failed", s.name()) })
             .collect();
         format!("Live: {}", parts.join(", "))
     }
 
     /// Why the failed ones failed, for the tooltip.
     pub fn problems(&self) -> String {
-        let v: Vec<String> = self.sources.iter().filter(|s| !s.ok).map(|s| format!("{}: {}", s.source, s.error.as_deref().unwrap_or("failed"))).collect();
+        let v: Vec<String> = self.sources.iter().filter(|s| !s.ok).map(|s| format!("{}: {}", s.name(), s.error.as_deref().unwrap_or("failed").trim_end_matches('.'))).collect();
         v.join("; ")
     }
 }
