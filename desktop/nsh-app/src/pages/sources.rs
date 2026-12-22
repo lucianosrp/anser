@@ -259,7 +259,7 @@ fn status_line(st: &Value) -> Option<View> {
     Some(view().gap(px(2.0))
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(ui::dot(if configured { ui::money_in() } else { theme().muted_foreground }, 7.0))
-            .child(ui::caption_wrap(line)))
+            .child(ui::caption_wrap(line).flex_1().min_w(px(0.0))))
         .when_some(st["last_error"].as_str().map(String::from), |d, e| d.child(ui::caption_wrap(format!("Last fetch failed: {e}")).text_color(ui::money_out()))))
 }
 
@@ -409,7 +409,7 @@ pub fn render(src: Src, changed: Rc<dyn Fn()>, fetch: Rc<dyn Fn()>, fetching: bo
         .child(ui::section("API sources", "keys the server fetches with"))
         .when(any, |d| d.child(view().flex_row().flex_wrap().items_center().gap(px(10.0))
             .child(ui::button(if fetching { "Fetching…" } else { "Fetch now" }, Some("rotate-cw"), Btn::Outline, move || fetch()))
-            .child(ui::caption_wrap("Asks every source for new data. The server also does it by itself once a day."))))
+            .child(ui::caption_wrap("Asks every source for new data. The server also does it by itself once a day.").flex_1().min_w(px(220.0)))))
         .child(list)
         .when_some(accounts(src, changed), |d, a| d.child(ui::section("Account countries", "where each account is, for trips")).child(a))
 }
