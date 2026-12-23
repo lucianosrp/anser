@@ -273,7 +273,7 @@ pub fn connect(path: &Path) -> Result<Connection> {
     let conn = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     // WAL + busy_timeout: the dashboard's background ledger sync writes while
     // page requests read -- without these, readers raise "database is locked"
-    // the moment replace_events() commits.
+    // the moment merge_events() commits.
     conn.busy_timeout(Duration::from_secs(10))?;
     let _: String = conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get(0))?;
     conn.execute_batch("PRAGMA busy_timeout=10000")?;
@@ -532,47 +532,35 @@ pub fn insert_crypto_events(conn: &Connection, exchange: &str, events: &[Event])
 
 /// INSERT OR IGNORE events for one exchange WITHOUT wiping its history.
 ///
-/// For sources whose API can only look back a bounded window (OKX bills:
-/// ~7d live + ~3mo archive), replace_events() would silently drop every
-/// event older than that window on each sync. Instead: optionally wipe only
-/// rows newer than replace_since_ms (the span this fetch fully covers, so
-/// corrections there win) plus any drop_kinds (point-in-time rows like
-/// 'cash-adjust' reconciliations that must never accumulate), then merge --
-/// the natural-key UNIQUE collapses re-fetched duplicates, and anything
-/// older than the API window survives. preserve_kinds exempts kinds from the
-/// replace-window wipe (reconcile anchors re-derive themselves).
+/// The APIs only look back so far (OKX bills: ~7d live + ~3mo archive;
+/// Binance P2P: six months), so what they no longer show has to survive a
+/// sync. The rows from replace_since_ms on (the span this fetch fully covers)
+/// are wiped and rebuilt, so corrections there win; the natural-key UNIQUE
+/// collapses re-fetched duplicates. `later` names the kinds whose endpoint
+/// starts after replace_since_ms, and from when: their older rows stay.
+/// preserve_kinds are never wiped (reconcile anchors re-derive themselves).
 pub fn merge_events(
     conn: &Connection,
     exchange: &str,
     events: &[Event],
     replace_since_ms: Option<i64>,
-    drop_kinds: &[&str],
+    later: &[(&str, i64)],
     preserve_kinds: &[&str],
 ) -> Result<()> {
     let tx = conn.unchecked_transaction()?;
     if let Some(since) = replace_since_ms {
+        let kept: Vec<&str> = preserve_kinds.iter().copied().chain(later.iter().map(|(k, _)| *k)).collect();
         let mut q = String::from("DELETE FROM crypto_events WHERE exchange=? AND ts>=?");
         let mut args: Vec<rusqlite::types::Value> = vec![exchange.to_string().into(), since.into()];
-        if !preserve_kinds.is_empty() {
-            q += &format!(" AND kind NOT IN ({})", vec!["?"; preserve_kinds.len()].join(","));
-            args.extend(preserve_kinds.iter().map(|k| k.to_string().into()));
+        if !kept.is_empty() {
+            q += &format!(" AND kind NOT IN ({})", vec!["?"; kept.len()].join(","));
+            args.extend(kept.iter().map(|k| k.to_string().into()));
         }
         tx.execute(&q, rusqlite::params_from_iter(args))?;
+        for (kind, from) in later {
+            tx.execute("DELETE FROM crypto_events WHERE exchange=? AND kind=? AND ts>=?", params![exchange, kind, since.max(*from)])?;
+        }
     }
-    for kind in drop_kinds {
-        tx.execute("DELETE FROM crypto_events WHERE exchange=? AND kind=?", params![exchange, kind])?;
-    }
-    insert_events(&tx, exchange, events)?;
-    tx.commit()?;
-    Ok(())
-}
-
-/// Delete-then-insert all events for one exchange. ONLY correct when the
-/// fetcher truly owns full history (Binance: every endpoint windowed back to
-/// 2020) -- bounded-lookback sources must use merge_events instead.
-pub fn replace_events(conn: &Connection, exchange: &str, events: &[Event]) -> Result<()> {
-    let tx = conn.unchecked_transaction()?;
-    tx.execute("DELETE FROM crypto_events WHERE exchange=?", params![exchange])?;
     insert_events(&tx, exchange, events)?;
     tx.commit()?;
     Ok(())
