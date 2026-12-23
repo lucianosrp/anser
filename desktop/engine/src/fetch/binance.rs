@@ -47,6 +47,10 @@ const DAY_MS: i64 = 86_400_000;
 /// Generous on purpose: everything Binance settles late resolves well inside
 /// 90 days, and the natural-key UNIQUE makes the overlap free of duplicates.
 const OVERLAP_MS: i64 = 90 * DAY_MS;
+/// What a sync rebuilds comes from rows fetched this much further back: a
+/// withdrawal is listed by applyTime but booked at completeTime, so one
+/// applied just before the rebuild window must still be in hand.
+const SLACK_MS: i64 = 7 * DAY_MS;
 
 fn is_asset(a: &str) -> bool {
     ASSETS.contains(&a)
@@ -140,29 +144,46 @@ impl Api for Client {
     }
 }
 
-/// Backwards walk in `window_days` spans down to the floor. `start_ms`
-/// floors it for endpoints that reject old windows outright.
-fn windowed(api: &dyn Api, path: &str, base: &[(&str, String)], window_days: i64, key: Option<&str>, start_ms: i64) -> Result<Vec<Value>> {
+/// One endpoint read in time spans: the longest it accepts, the key its rows
+/// are wrapped in, and the most rows it returns at once.
+struct Windowed {
+    path: &'static str,
+    days: i64,
+    key: Option<&'static str>,
+    cap: usize,
+}
+
+/// Backwards walk in spans of `w.days` down to the floor. `start_ms` floors
+/// it for endpoints that reject old windows outright.
+fn windowed(api: &dyn Api, w: &Windowed, start_ms: i64) -> Result<Vec<Value>> {
     let floor = start_ms.max(HISTORY_START_MS);
-    let (mut out, mut end, w) = (Vec::new(), now_ms(), window_days * DAY_MS);
+    let (mut out, mut end) = (Vec::new(), now_ms());
     while end > floor {
-        let start = (end - w).max(floor);
-        let mut p = base.to_vec();
-        p.push(("startTime", start.to_string()));
-        p.push(("endTime", end.to_string()));
-        let data = api.get(path, &p)?;
-        let rows = match key {
-            Some(k) if data.is_object() => data.get(k).cloned().unwrap_or(json!([])),
-            _ => data,
-        };
-        if let Value::Array(rows) = rows {
-            out.extend(rows);
-        }
+        let start = (end - w.days * DAY_MS).max(floor);
+        out.extend(span(api, w, start, end)?);
         end = start - 1;
         if end > floor {
             api.pause(Duration::from_millis(400));
         }
     }
+    Ok(out)
+}
+
+/// The rows from `start` to `end`. An answer with as many rows as the
+/// endpoint gives may have left some out: the span is read again in halves.
+fn span(api: &dyn Api, w: &Windowed, start: i64, end: i64) -> Result<Vec<Value>> {
+    let data = api.get(w.path, &[("limit", w.cap.to_string()), ("startTime", start.to_string()), ("endTime", end.to_string())])?;
+    let rows = match w.key {
+        Some(k) if data.is_object() => list_of(&data, k),
+        _ => data.as_array().cloned().unwrap_or_default(),
+    };
+    if rows.len() < w.cap || end - start < 1000 {
+        return Ok(rows);
+    }
+    api.pause(Duration::from_millis(400));
+    let mid = start + (end - start) / 2;
+    let mut out = span(api, w, mid + 1, end)?;
+    out.extend(span(api, w, start, mid)?);
     Ok(out)
 }
 
@@ -193,6 +214,32 @@ pub struct Pull {
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+/// Stored trades of pairs this pull has none for at all. An answer always holds
+/// a pair's newest trades, so these are pairs Binance no longer lists (the
+/// BUSD ones): it answers as if they never were, and the rows would go.
+fn delisted_trades(conn: &Connection, p: &Pull) -> Result<Vec<Event>> {
+    let shown: BTreeSet<(&str, &str)> =
+        p.trades.iter().chain(&p.cash_trades).map(|t| (s(t, "_base"), s(t, "_quote"))).flat_map(|(b, q)| [(b, q), (q, b)]).collect();
+    let stored: Vec<Event> = conn
+        .prepare(
+            "SELECT ts, asset, delta, usd, kind, detail FROM crypto_events WHERE exchange='binance'
+             AND kind IN ('spot-buy','spot-sell','spot-quote','cash-spot','cash-spot-quote','spot-fee')",
+        )?
+        .query_map([], |r| {
+            Ok(Event::new(r.get(0)?, &r.get::<_, String>(1)?, r.get(2)?, r.get(3)?, &r.get::<_, String>(4)?, &r.get::<_, String>(5)?))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let gone = |e: &Event| e.kind != "spot-fee" && !shown.contains(&(e.asset.as_str(), e.detail.as_str()));
+    // a fee names only the coin traded: it goes with the trade of its time
+    let times: HashSet<(i64, String)> = stored.iter().filter(|e| gone(e) && matches!(e.kind.as_str(), "spot-buy" | "spot-sell")).map(|e| (e.ts, e.asset.clone())).collect();
+    Ok(stored.into_iter().filter(|e| gone(e) || e.kind == "spot-fee" && times.contains(&(e.ts, e.detail.clone()))).collect())
+}
+
+/// A deposit's or withdrawal's status number; 0 (pending) without one.
+fn status(v: &Value) -> i64 {
+    v.get("status").map(num_i64).unwrap_or(0)
 }
 
 /// Withdrawal time: completeTime, else applyTime; epoch ms or a
@@ -293,11 +340,13 @@ pub fn build_events(p: &Pull) -> Vec<Event> {
         let det = x.get("orderType").map(|v| stored_str(Some(v))).unwrap_or_default();
         e(&mut ev, num_i64(&x["transactionTime"]), s(x, "currency"), amt, None, if amt > 0.0 { "pay-recv" } else { "pay-send" }, &det);
     }
-    for d in p.deposits.iter().filter(|d| ours(s(d, "coin"))) {
+    // 2 rejected, 7 wrong deposit
+    for d in p.deposits.iter().filter(|d| ours(s(d, "coin")) && !matches!(status(d), 2 | 7)) {
         // cost basis for pre-owned coins is filled later by backfill_deposit_cost
         e(&mut ev, num_i64(&d["insertTime"]), s(d, "coin"), f(d.get("amount")), None, "deposit", &istr(d.get("network"), ""));
     }
-    for w in p.withdrawals.iter().filter(|w| ours(s(w, "coin"))) {
+    // 1 cancelled, 3 rejected, 5 failed
+    for w in p.withdrawals.iter().filter(|w| ours(s(w, "coin")) && !matches!(status(w), 1 | 3 | 5)) {
         e(&mut ev, withdraw_ts(w), s(w, "coin"), -f(w.get("amount")), Some(0.0), "withdraw", &trunc(s(w, "address"), 12));
     }
 
@@ -409,16 +458,38 @@ fn invalid_symbol(e: &anyhow::Error) -> bool {
     m.contains("-1121") || m.contains("Invalid symbol")
 }
 
-/// One pair's latest trades (myTrades has no cursor worth using: a span is
-/// capped at 24 h, so it is the newest 1000), tagged with the pair. A pair
-/// Binance doesn't list is simply empty.
-fn pair_trades(api: &dyn Api, sym: &str, base: &str, quote: &str) -> Result<Vec<Value>> {
-    let trades = match api.get("/api/v3/myTrades", &[("symbol", sym.into()), ("limit", "1000".into())]) {
-        Ok(t) => t,
-        Err(e) if invalid_symbol(&e) => return Ok(vec![]),
-        Err(e) => return Err(e),
+/// Trades one myTrades call returns at most.
+const TRADES_CAP: usize = 1000;
+
+/// One pair's trades down to `floor_ms`, tagged with the pair. The newest
+/// 1000 nearly always reach that far; when they don't, the pair is walked
+/// from its first trade up (`fromId` only goes that way, and a time span is
+/// capped at 24 h). A pair Binance doesn't list is simply empty.
+fn pair_trades(api: &dyn Api, sym: &str, base: &str, quote: &str, floor_ms: i64) -> Result<Vec<Value>> {
+    let page = |from: Option<i64>| -> Result<Vec<Value>> {
+        let mut p = vec![("symbol", sym.to_string()), ("limit", TRADES_CAP.to_string())];
+        p.extend(from.map(|id| ("fromId", id.to_string())));
+        match api.get("/api/v3/myTrades", &p) {
+            Ok(t) => Ok(t.as_array().cloned().unwrap_or_default()),
+            Err(e) if invalid_symbol(&e) => Ok(vec![]),
+            Err(e) => Err(e),
+        }
     };
-    let mut rows = trades.as_array().cloned().unwrap_or_default();
+    let mut rows = page(None)?;
+    if rows.len() >= TRADES_CAP && rows.iter().map(|t| num_i64(&t["time"])).min().is_some_and(|t| t > floor_ms) {
+        rows.clear();
+        let mut from = 0;
+        loop {
+            api.pause(Duration::from_millis(300));
+            let batch = page(Some(from))?;
+            let (n, last) = (batch.len(), batch.iter().map(|t| num_i64(&t["id"])).max().unwrap_or(from));
+            rows.extend(batch);
+            if n < TRADES_CAP || last < from {
+                break;
+            }
+            from = last + 1;
+        }
+    }
     for t in rows.iter_mut() {
         if let Some(o) = t.as_object_mut() {
             o.insert("_symbol".into(), json!(sym));
@@ -429,10 +500,10 @@ fn pair_trades(api: &dyn Api, sym: &str, base: &str, quote: &str) -> Result<Vec<
     Ok(rows)
 }
 
-fn my_trades(api: &dyn Api, pairs: &[(String, &str, &str)]) -> Result<Vec<Value>> {
+fn my_trades(api: &dyn Api, pairs: &[(String, &str, &str)], floor_ms: i64) -> Result<Vec<Value>> {
     let mut rows = Vec::new();
     for (sym, base, quote) in pairs {
-        rows.extend(pair_trades(api, sym, base, quote)?);
+        rows.extend(pair_trades(api, sym, base, quote, floor_ms)?);
         api.pause(Duration::from_millis(300));
     }
     Ok(rows)
@@ -488,20 +559,72 @@ fn auto_history(api: &dyn Api, floor_ms: i64) -> Result<Vec<Value>> {
 }
 
 fn deposits(api: &dyn Api, floor_ms: i64) -> Result<Vec<Value>> {
-    windowed(api, "/sapi/v1/capital/deposit/hisrec", &[], 90, None, floor_ms)
+    windowed(api, &Windowed { path: "/sapi/v1/capital/deposit/hisrec", days: 90, key: None, cap: 1000 }, floor_ms)
 }
 
 fn withdrawals(api: &dyn Api, floor_ms: i64) -> Result<Vec<Value>> {
-    windowed(api, "/sapi/v1/capital/withdraw/history", &[], 90, None, floor_ms)
+    windowed(api, &Windowed { path: "/sapi/v1/capital/withdraw/history", days: 90, key: None, cap: 1000 }, floor_ms)
 }
 
 /// staking, Simple Earn interest, airdrops, Launchpool
 fn rewards(api: &dyn Api, floor_ms: i64) -> Result<Vec<Value>> {
-    windowed(api, "/sapi/v1/asset/assetDividend", &[("limit", "500".into())], 90, Some("rows"), floor_ms)
+    windowed(api, &Windowed { path: "/sapi/v1/asset/assetDividend", days: 90, key: Some("rows"), cap: 500 }, floor_ms)
 }
 
 fn converts(api: &dyn Api, floor_ms: i64) -> Result<Vec<Value>> {
-    windowed(api, "/sapi/v1/convert/tradeFlow", &[("limit", "1000".into())], 30, Some("list"), floor_ms)
+    windowed(api, &Windowed { path: "/sapi/v1/convert/tradeFlow", days: 30, key: Some("list"), cap: 1000 }, floor_ms)
+}
+
+/// P2P orders are only served for six months.
+fn p2p_floor(floor_ms: i64) -> i64 {
+    (now_ms() - 175 * DAY_MS).max(floor_ms)
+}
+
+/// Binance Pay only serves ~18 months; older windows fail with 403004 and used
+/// to void the whole Pay fetch. Floor at 17 months.
+fn pay_floor(floor_ms: i64) -> i64 {
+    (now_ms() - 510 * DAY_MS).max(floor_ms)
+}
+
+/// P2P orders down to `floor_ms`, at most 30 days a call (which is also all
+/// it returns when no times are given).
+fn p2p_orders(api: &dyn Api, floor_ms: i64) -> Result<Vec<Value>> {
+    let (mut rows, mut end) = (Vec::new(), now_ms());
+    while end > floor_ms {
+        let start = (end - 30 * DAY_MS).max(floor_ms);
+        for tt in ["BUY", "SELL"] {
+            let mut page = 1;
+            loop {
+                let data = api.get(
+                    "/sapi/v1/c2c/orderMatch/listUserOrderHistory",
+                    &[
+                        ("tradeType", tt.into()),
+                        ("startTimestamp", start.to_string()),
+                        ("endTimestamp", end.to_string()),
+                        ("page", page.to_string()),
+                        ("rows", "100".into()),
+                    ],
+                )?;
+                let mut batch = list_of(&data, "data");
+                for b in batch.iter_mut() {
+                    if let Some(o) = b.as_object_mut() {
+                        o.insert("_tradeType".into(), json!(tt));
+                    }
+                }
+                let n = batch.len();
+                rows.extend(batch);
+                if n < 100 {
+                    break;
+                }
+                page += 1;
+            }
+        }
+        end = start - 1;
+        if end > floor_ms {
+            api.pause(Duration::from_millis(400));
+        }
+    }
+    Ok(rows)
 }
 
 /// Every endpoint, walked down to `floor_ms`.
@@ -518,8 +641,8 @@ fn pull(api: &dyn Api, floor_ms: i64, log: Log, failed: &mut Vec<String>) -> Pul
         }
         Ok(out)
     });
-    p.trades = attempt("Spot market trades", log, failed, || my_trades(api, &spot_pairs()));
-    p.cash_trades = attempt("EUR/stable spot trades", log, failed, || my_trades(api, &cash_pairs()));
+    p.trades = attempt("Spot market trades", log, failed, || my_trades(api, &spot_pairs(), floor_ms));
+    p.cash_trades = attempt("EUR/stable spot trades", log, failed, || my_trades(api, &cash_pairs(), floor_ms));
     // fiat endpoints: without beginTime/endTime they return only recent
     // activity and their weight is huge if windowed -- but they accept the
     // whole history as ONE span, so pass it and paginate within it
@@ -545,39 +668,9 @@ fn pull(api: &dyn Api, floor_ms: i64, log: Log, failed: &mut Vec<String>) -> Pul
     p.deposits = attempt("Crypto deposits", log, failed, || deposits(api, floor_ms));
     p.withdrawals = attempt("Withdrawals", log, failed, || withdrawals(api, floor_ms));
     p.rewards = attempt("Rewards / distributions (assetDividend)", log, failed, || rewards(api, floor_ms));
-    p.c2c = attempt("P2P (C2C) orders", log, failed, || {
-        let mut rows = Vec::new();
-        for tt in ["BUY", "SELL"] {
-            let mut page = 1;
-            loop {
-                let data = api.get(
-                    "/sapi/v1/c2c/orderMatch/listUserOrderHistory",
-                    &[("tradeType", tt.into()), ("page", page.to_string()), ("rows", "100".into())],
-                )?;
-                let mut batch = list_of(&data, "data");
-                for b in batch.iter_mut() {
-                    if let Some(o) = b.as_object_mut() {
-                        o.insert("_tradeType".into(), json!(tt));
-                    }
-                }
-                let n = batch.len();
-                // newest-first pages: once a page dips below the floor,
-                // everything further back is already in the ledger
-                let oldest = batch.iter().map(|b| b.get("createTime").filter(|v| truthy(v)).map(num_i64).unwrap_or(0)).min();
-                rows.extend(batch);
-                if n < 100 || oldest.is_some_and(|m| m < floor_ms) {
-                    break;
-                }
-                page += 1;
-            }
-        }
-        Ok(rows)
-    });
-    // Binance Pay only serves ~18 months; older windows fail with 403004
-    // and used to void the whole Pay fetch. Floor at 17 months.
-    let pay_floor = (now_ms() - 510 * DAY_MS).max(floor_ms);
+    p.c2c = attempt("P2P (C2C) orders", log, failed, || p2p_orders(api, p2p_floor(floor_ms)));
     p.pay = attempt("Binance Pay transactions", log, failed, || {
-        windowed(api, "/sapi/v1/pay/transactions", &[("limit", "100".into())], 30, Some("data"), pay_floor)
+        windowed(api, &Windowed { path: "/sapi/v1/pay/transactions", days: 30, key: Some("data"), cap: 100 }, pay_floor(floor_ms))
     });
     p.fiat_dep = attempt("Fiat deposit orders", log, failed, || fiat_paged("/sapi/v1/fiat/orders", "0"));
     p.fiat_wd = attempt("Fiat withdrawal orders", log, failed, || fiat_paged("/sapi/v1/fiat/orders", "1"));
@@ -587,11 +680,18 @@ fn pull(api: &dyn Api, floor_ms: i64, log: Log, failed: &mut Vec<String>) -> Pul
         let (mut rows, mut end) = (Vec::new(), now_ms());
         while end > floor_ms {
             let start = (end - 360 * DAY_MS).max(floor_ms);
-            let data = api.get(
-                "/sapi/v1/asset/convert-transfer/queryByPage",
-                &[("size", "100".into()), ("current", "1".into()), ("startTime", start.to_string()), ("endTime", end.to_string())],
-            )?;
-            rows.extend(list_of(&data, "rows"));
+            for page in 1.. {
+                let data = api.get(
+                    "/sapi/v1/asset/convert-transfer/queryByPage",
+                    &[("size", "100".into()), ("current", page.to_string()), ("startTime", start.to_string()), ("endTime", end.to_string())],
+                )?;
+                let batch = list_of(&data, "rows");
+                let n = batch.len();
+                rows.extend(batch);
+                if n < 100 {
+                    break;
+                }
+            }
             end = start - 1;
             api.pause(Duration::from_millis(400));
         }
@@ -625,12 +725,8 @@ pub const QUICK_KINDS: [&str; 15] = [
 /// Calls in flight at once. myTrades weighs 20 and the rest at most 10, so
 /// four never come near the 6000/min IP budget; 429s still back off in req().
 const QUICK_PARALLEL: usize = 4;
-/// The quick merge rebuilds its kinds from the cursor minus this...
+/// The quick merge rebuilds its kinds from the cursor minus this.
 const QUICK_OVERLAP_MS: i64 = DAY_MS;
-/// ...from rows fetched this much further back: a withdrawal is listed by
-/// applyTime but booked at completeTime, so one applied just before the
-/// rebuild window must still be in hand.
-const QUICK_SLACK_MS: i64 = 7 * DAY_MS;
 
 /// `jobs` on at most [`QUICK_PARALLEL`] threads; results in job order.
 fn par<'a, T: Send>(jobs: Vec<Box<dyn FnOnce() -> T + Send + 'a>>) -> Vec<T> {
@@ -666,7 +762,7 @@ fn pull_quick(api: &dyn Api, floor_ms: i64, failed: &mut Vec<String>) -> Pull {
     for (name, pairs) in [("Spot market trades", spot_pairs()), ("EUR/stable spot trades", cash_pairs())] {
         for (sym, base, quote) in pairs {
             names.push(name);
-            jobs.push(Box::new(move || pair_trades(api, &sym, base, quote)));
+            jobs.push(Box::new(move || pair_trades(api, &sym, base, quote, floor_ms)));
         }
     }
     let mut p = Pull::default();
@@ -751,11 +847,13 @@ fn sync_quick(conn: &Connection, api: &dyn Api, log: Log) -> Result<usize> {
     let day = chrono::DateTime::from_timestamp_millis(since).map(|d| d.date_naive().to_string()).unwrap_or_default();
     log(&format!("  Binance: quick refresh since {day} (convert, Auto-Invest, spot trades, deposits, withdrawals, rewards)"));
     let mut failed = Vec::new();
-    let p = pull_quick(api, since - QUICK_SLACK_MS, &mut failed);
+    let p = pull_quick(api, since - SLACK_MS, &mut failed);
     if !failed.is_empty() {
         bail!("quick refresh incomplete, ledger left untouched -- failed: {}", failed.join(", "));
     }
-    let events = build_events(&p);
+    let mut events = build_events(&p);
+    events.extend(delisted_trades(conn, &p)?);
+    events.retain(|e| e.ts >= since);
     // rebuild only the quick kinds from `since`: every other kind stored
     // (the skipped endpoints', the reconcile anchors) is preserved as is
     let others: Vec<String> = conn
@@ -789,16 +887,21 @@ fn sync(conn: &Connection, api: &dyn Api, full: bool, log: Log) -> Result<Vec<Ev
     }
 
     let mut failed = Vec::new();
-    let p = pull(api, floor_ms, say, &mut failed);
+    let p = pull(api, (floor_ms - SLACK_MS).max(HISTORY_START_MS), say, &mut failed);
     // all-or-nothing: see attempt()
     if !failed.is_empty() {
         bail!("fetch incomplete, ledger left untouched -- failed endpoints: {}", failed.join(", "));
     }
     let mut events = build_events(&p);
+    events.extend(delisted_trades(conn, &p)?);
+    events.retain(|e| full_walk || e.ts >= floor_ms);
 
-    // MERGE, don't wipe: only the span this fetch covers is rebuilt; prior
-    // adjust rows survive until the reconcile below has live truth in hand
-    db::merge_events(conn, "binance", &events, Some(if full_walk { 0 } else { floor_ms }), &[], &["cash-adjust", "asset-adjust"])?;
+    // MERGE, don't wipe: only the span this fetch covers is rebuilt, which for
+    // P2P and Pay starts later; prior adjust rows survive until the reconcile
+    // below has live truth in hand
+    let (p2p, pay) = (p2p_floor(floor_ms), pay_floor(floor_ms));
+    let later = [("p2p-buy", p2p), ("p2p-sell", p2p), ("pay-recv", pay), ("pay-send", pay)];
+    db::merge_events(conn, "binance", &events, Some(if full_walk { 0 } else { floor_ms }), &later, &["cash-adjust", "asset-adjust"])?;
     for (name, payload) in raw_payloads(&p) {
         db::upsert_raw(conn, "binance", name, &Value::Array(payload).to_string())?;
     }
@@ -977,7 +1080,7 @@ mod tests {
         ("/sapi/v1/capital/deposit/hisrec", "insertTime", None),
         ("/sapi/v1/capital/withdraw/history", "applyTime", None),
         ("/sapi/v1/asset/assetDividend", "divTime", Some("rows")),
-        ("/sapi/v1/c2c/orderMatch/listUserOrderHistory", "", Some("data")),
+        ("/sapi/v1/c2c/orderMatch/listUserOrderHistory", "createTime", Some("data")),
         ("/sapi/v1/pay/transactions", "transactionTime", Some("data")),
         ("/sapi/v1/asset/convert-transfer/queryByPage", "time", Some("rows")),
         ("/sapi/v1/simple-earn/flexible/position", "", Some("rows")),
@@ -995,7 +1098,8 @@ mod tests {
 
     /// A Binance that serves `rows` per path (a row's "_q" must match the
     /// symbol / transactionType / tradeType asked for), honours the time
-    /// windows, and records every call. Never sleeps.
+    /// windows, pages and row limits (newest first, but trades from an id up),
+    /// and records every call. Never sleeps.
     #[derive(Default)]
     struct Fake {
         rows: Mutex<Vec<(&'static str, Value)>>,
@@ -1025,18 +1129,32 @@ mod tests {
             if path == "/api/v3/myTrades" && !LISTED.contains(&q.as_deref().unwrap_or("")) {
                 bail!("400: {{\"code\":-1121,\"msg\":\"Invalid symbol.\"}}");
             }
-            let first_page = p("current").or(p("page")).is_none_or(|n| n == "1");
-            let span = p("startTime").or(p("beginTime")).zip(p("endTime")).map(|(a, b)| (a.parse::<i64>().unwrap(), b.parse::<i64>().unwrap()));
-            let rows: Vec<Value> = self
+            let int = |v: String| v.parse::<i64>().unwrap();
+            let mut span = p("startTime").or(p("beginTime")).or(p("startTimestamp")).zip(p("endTime").or(p("endTimestamp"))).map(|(a, b)| (int(a), int(b)));
+            if path.contains("/c2c/") {
+                let (a, b) = *span.get_or_insert((now_ms() - 30 * DAY_MS, now_ms()));
+                if b - a > 30 * DAY_MS || a < now_ms() - 180 * DAY_MS {
+                    bail!("400: {{\"code\":-9000,\"msg\":\"time range\"}}");
+                }
+            }
+            let mut rows: Vec<Value> = self
                 .rows
                 .lock()
                 .unwrap()
                 .iter()
-                .filter(|(at, _)| *at == path && first_page)
+                .filter(|(at, _)| *at == path)
                 .filter(|(_, r)| q.is_none() || r.get("_q").and_then(Value::as_str) == q.as_deref())
                 .filter(|(_, r)| field.is_empty() || span.is_none_or(|(a, b)| (a..=b).contains(&num_i64(&r[*field]))))
                 .map(|(_, r)| r.clone())
                 .collect();
+            rows.sort_by_key(|r| std::cmp::Reverse(num_i64(&r[if field.is_empty() { "id" } else { *field }])));
+            if let Some(from) = p("fromId").map(int) {
+                rows.retain(|r| num_i64(&r["id"]) >= from);
+                rows.reverse();
+            }
+            let size = p("limit").or(p("size")).or(p("rows")).map_or(100, int) as usize;
+            let page = p("current").or(p("page")).map_or(1, int) as usize;
+            let rows: Vec<Value> = rows.into_iter().skip((page - 1) * size).take(size).collect();
             Ok(match wrap {
                 Some(k) => json!({ *k: rows }),
                 None => Value::Array(rows),
@@ -1205,5 +1323,122 @@ mod tests {
         let e = sync_quick(&conn, &x, &quiet).unwrap_err().to_string();
         assert!(e.contains("Crypto deposits"), "{e}");
         assert_eq!(ledger(&conn), before);
+    }
+
+    fn count(conn: &Connection, kind: &str) -> i64 {
+        conn.query_row("SELECT COUNT(*) FROM crypto_events WHERE exchange='binance' AND kind=?", [kind], |r| r.get(0)).unwrap()
+    }
+
+    /// Every endpoint stops at some number of rows without saying so: a full
+    /// answer is asked for in smaller parts, until nothing is missing.
+    #[test]
+    fn nothing_is_lost_to_a_row_limit() {
+        let (x, now) = (Fake::default(), now_ms());
+        for i in 0..1200 {
+            let ts = now - 40 * DAY_MS - i * 60_000;
+            x.add("/sapi/v1/asset/assetDividend", json!({"divTime": ts, "asset": "BNB", "amount": "0.001", "enInfo": "Simple Earn"}));
+            if i < 250 {
+                x.add("/sapi/v1/pay/transactions", json!({"transactionTime": ts, "currency": "USDT", "amount": "-5", "orderType": "C2C"}));
+                x.add("/sapi/v1/c2c/orderMatch/listUserOrderHistory", json!({"_q": "BUY", "createTime": ts, "asset": "USDT", "amount": "20", "orderStatus": "COMPLETED"}));
+                x.add("/sapi/v1/asset/convert-transfer/queryByPage", json!({"time": ts, "deductedAsset": "BUSD", "targetAsset": "USDC", "deductedAmount": "3", "targetAmount": "3"}));
+            }
+        }
+        let conn = db::memory().unwrap();
+        sync(&conn, &x, false, &quiet).unwrap();
+        assert_eq!(["reward", "pay-send", "p2p-buy", "cash-forced-in"].map(|k| count(&conn, k)), [1200, 250, 250, 250]);
+    }
+
+    /// Only the newest 1000 trades of a pair come without an id to start
+    /// from; the rest is walked, but only when they don't reach far enough.
+    #[test]
+    fn a_pair_with_thousands_of_trades_comes_whole() {
+        let (x, now) = (Fake::default(), now_ms());
+        for i in 0..2500i64 {
+            x.add("/api/v3/myTrades", json!({"_q": "BTCUSDT", "id": 10 + i, "time": now - (2500 - i) * H, "qty": "0.001", "quoteQty": "60", "isBuyer": true}));
+        }
+        let trades = |days: i64| {
+            x.calls.lock().unwrap().clear();
+            let ids: BTreeSet<i64> = pair_trades(&x, "BTCUSDT", "BTC", "USDT", now - days * DAY_MS).unwrap().iter().map(|t| num_i64(&t["id"])).collect();
+            (ids.len(), x.calls.lock().unwrap().len())
+        };
+        assert_eq!(trades(400), (2500, 4), "the newest, then three pages from the first trade");
+        assert_eq!(trades(30), (1000, 1), "the newest 1000 reach back 41 days");
+    }
+
+    /// Without times Binance shows a month of P2P orders, while a sync
+    /// rebuilds three; and it never shows more than six, which a full sync
+    /// must not take for "there were none".
+    #[test]
+    fn p2p_and_pay_rows_survive_what_the_api_no_longer_shows() {
+        let (x, conn, now) = (Fake::default(), db::memory().unwrap(), now_ms());
+        for days in [5, 45, 80, 150] {
+            x.add("/sapi/v1/c2c/orderMatch/listUserOrderHistory", json!({"_q": "BUY", "createTime": now - days * DAY_MS, "asset": "USDT", "amount": "20", "orderStatus": "COMPLETED"}));
+        }
+        let old = |days: i64, kind: &str| Event::new(now - days * DAY_MS, "USDT", 7.0, None, kind, "");
+        db::insert_crypto_events(&conn, "binance", &[old(300, "p2p-buy"), old(600, "pay-recv"), old(400, "pay-recv"), old(300, "reward")]).unwrap();
+        sync(&conn, &x, false, &quiet).unwrap();
+        let counts = || ["p2p-buy", "pay-recv", "reward"].map(|k| count(&conn, k));
+        // the walk covers these spans of rewards and Pay, and finds nothing there
+        assert_eq!(counts(), [5, 1, 0]);
+        sync(&conn, &x, false, &quiet).unwrap();
+        assert_eq!(counts(), [5, 1, 0]);
+        sync(&conn, &x, true, &quiet).unwrap();
+        assert_eq!(counts(), [5, 1, 0]);
+    }
+
+    /// Asked for before the rebuilt span, done inside it.
+    #[test]
+    fn a_withdrawal_done_after_the_floor_is_kept() {
+        let (x, conn, now) = (Fake::default(), db::memory().unwrap(), now_ms());
+        x.add("/sapi/v1/capital/withdraw/history", json!({"applyTime": now - 90 * DAY_MS - H, "completeTime": now - 90 * DAY_MS + H, "status": 6, "coin": "BTC", "amount": "0.002", "address": "bc1q"}));
+        for _ in 0..2 {
+            sync(&conn, &x, false, &quiet).unwrap();
+            assert_eq!(count(&conn, "withdraw"), 1);
+        }
+    }
+
+    #[test]
+    fn transfers_that_never_happened_are_left_out() {
+        let wd = |st: Option<i64>| {
+            let mut w = json!({"applyTime": 1000 + st.unwrap_or(99), "coin": "BTC", "amount": "0.1", "address": "bc1q"});
+            if let Some(st) = st {
+                w["status"] = json!(st);
+            }
+            w
+        };
+        let dep = |st: i64| json!({"insertTime": 1000 + st, "coin": "BTC", "amount": "0.1", "network": "BTC", "status": st});
+        let p = Pull {
+            withdrawals: [None, Some(0), Some(1), Some(2), Some(3), Some(4), Some(5), Some(6)].map(wd).to_vec(),
+            deposits: [0, 1, 2, 6, 7, 8].map(dep).to_vec(),
+            ..Default::default()
+        };
+        let ev = build_events(&p);
+        let ts = |k: &str| ev.iter().filter(|e| e.kind == k).map(|e| e.ts - 1000).collect::<Vec<_>>();
+        assert_eq!(ts("withdraw"), [0, 2, 4, 6, 99]);
+        assert_eq!(ts("deposit"), [0, 1, 6, 8]);
+    }
+
+    /// A pair Binance stopped listing answers like one it never had: its
+    /// trades stay, while a listed pair's are still rebuilt.
+    #[test]
+    fn trades_of_a_delisted_pair_stay() {
+        let (x, conn, now) = (Fake::default(), db::memory().unwrap(), now_ms());
+        x.add("/api/v3/myTrades", json!({"_q": "BTCUSDT", "id": 1, "time": now - 2 * H, "qty": "0.01", "quoteQty": "600", "isBuyer": true}));
+        let row = |hours: i64, asset: &str, kind: &str, detail: &str| Event::new(now - hours * H, asset, 1.0, Some(5.0), kind, detail);
+        let kept = [row(3, "BTC", "spot-buy", "BUSD"), row(3, "BUSD", "spot-quote", "BTC"), row(3, "BNB", "spot-fee", "BTC"), row(9000, "EUR", "cash-spot", "BUSD")];
+        let wrong = [row(4, "BTC", "spot-buy", "USDT"), row(4, "BNB", "spot-fee", "BTC"), row(5, "BTC", "reward", "x")];
+        let has = |e: &Event| conn.query_row("SELECT COUNT(*) FROM crypto_events WHERE ts=? AND asset=? AND kind=? AND detail=? AND usd=5", rusqlite::params![e.ts, e.asset, e.kind, e.detail], |r| r.get::<_, i64>(0)).unwrap();
+        sync(&conn, &x, false, &quiet).unwrap();
+        for run in ["quick", "incremental", "full"] {
+            db::insert_crypto_events(&conn, "binance", &kept).unwrap();
+            db::insert_crypto_events(&conn, "binance", &wrong).unwrap();
+            match run {
+                "quick" => drop(sync_quick(&conn, &x, &quiet).unwrap()),
+                _ => drop(sync(&conn, &x, run == "full", &quiet).unwrap()),
+            }
+            assert_eq!(kept.iter().map(&has).sum::<i64>(), 4, "{run}");
+            assert_eq!(wrong.iter().map(&has).sum::<i64>(), 0, "{run}");
+            assert_eq!(count(&conn, "spot-buy"), 2, "{run}");
+        }
     }
 }

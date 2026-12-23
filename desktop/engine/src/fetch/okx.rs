@@ -105,27 +105,35 @@ impl Client {
         bail!("{path}: rate-limited")
     }
 
-    /// Up to ten pages of 100 (small accounts), cursoring on `id_field`.
-    pub fn paged(&self, path: &str, id_field: &str) -> Result<Vec<Value>> {
-        let (mut out, mut after) = (Vec::new(), String::new());
-        for _ in 0..10 {
-            let data = self.get(path, &[("after", after.clone()), ("limit", "100".into())])?;
-            let n = data.len();
-            if let Some(last) = data.last() {
-                after = [last.get(id_field), last.get("ts")]
-                    .into_iter()
-                    .flatten()
-                    .find(|v| super::truthy(v))
-                    .map(|v| super::stored_str(Some(v)))
-                    .unwrap_or_default();
-            }
-            out.extend(data);
-            if n < 100 {
-                break;
-            }
-        }
-        Ok(out)
+    /// All of an endpoint's rows (see [`paged`]).
+    fn paged(&self, path: &str, cursor: &str) -> Result<Vec<Value>> {
+        paged(&|after| self.get(path, &[("after", after), ("limit", PAGE.to_string())]), cursor).map_err(|e| anyhow!("{path}: {e}"))
     }
+}
+
+/// Rows per page, the most OKX gives.
+const PAGE: usize = 100;
+
+/// Every page, newest first. `after` asks for what is older than a bill's
+/// `billId`, or on the other endpoints than a time, `ts`: rows of that same
+/// millisecond are asked for again, or a page could end between them.
+/// Too many pages is an error: a cut list would delete what it left out.
+fn paged(get: &dyn Fn(String) -> Result<Vec<Value>>, cursor: &str) -> Result<Vec<Value>> {
+    let (mut out, mut seen, mut after) = (Vec::new(), HashSet::new(), String::new());
+    for _ in 0..1000 {
+        let data = get(after)?;
+        let full = data.len() >= PAGE;
+        after = match data.last().and_then(|r| r.get(cursor)) {
+            Some(v) if cursor == "ts" => (num_i64(v) + 1).to_string(),
+            v => super::stored_str(v),
+        };
+        let before = out.len();
+        out.extend(data.into_iter().filter(|r| seen.insert(r.to_string())));
+        if !full || out.len() == before {
+            return Ok(out);
+        }
+    }
+    bail!("more than 1000 pages")
 }
 
 /// OK-ACCESS-SIGN: base64(HMAC-SHA256(secret, ts + "GET" + path?query)).
@@ -187,7 +195,9 @@ pub fn build_events(p: &Pull) -> Vec<Event> {
         }
     }
     for x in &p.withdrawals {
-        if is_asset(s(x, "ccy")) || is_cash(s(x, "ccy")) {
+        // being cancelled, cancelled, failed: the coins are still here
+        let gone = !matches!(super::stored_str(x.get("state")).as_str(), "-3" | "-2" | "-1");
+        if gone && (is_asset(s(x, "ccy")) || is_cash(s(x, "ccy"))) {
             let to = if !s(x, "to").is_empty() { s(x, "to") } else { s(x, "chain") };
             ev.push(Event::new(num_i64(&x["ts"]), s(x, "ccy"), -f(x.get("amt")), Some(0.0), "withdraw", &trunc(to, 16)));
         }
@@ -196,8 +206,10 @@ pub fn build_events(p: &Pull) -> Vec<Event> {
 }
 
 /// Relabel OKX deposits matching a Binance withdrawal (same asset, amount
-/// within 2%, landing 0-4 days later) as 'transfer-in'. `bwd` = (ts, asset,
-/// amount). Returns how many matched.
+/// within 2%, landing up to 4 days later) as 'transfer-in'. OKX books it when
+/// it sees the coins, some minutes before Binance calls the withdrawal
+/// complete, so two hours earlier still count. `bwd` = (ts, asset, amount).
+/// Returns how many matched.
 pub fn net_transfers(events: &mut [Event], bwd: &[(i64, String, f64)]) -> usize {
     let mut matched = 0;
     for e in events.iter_mut() {
@@ -205,7 +217,7 @@ pub fn net_transfers(events: &mut [Event], bwd: &[(i64, String, f64)]) -> usize 
             continue;
         }
         for (wts, asset, amt) in bwd {
-            if *asset == e.asset && (amt - e.delta).abs() <= (e.delta * 0.02).max(1e-6) && (0..=4 * DAY_MS).contains(&(e.ts - wts)) {
+            if *asset == e.asset && (amt - e.delta).abs() <= (e.delta * 0.02).max(1e-6) && (-DAY_MS / 12..=4 * DAY_MS).contains(&(e.ts - wts)) {
                 e.kind = "transfer-in".into();
                 e.detail = "from Binance".into();
                 matched += 1;
@@ -214,6 +226,20 @@ pub fn net_transfers(events: &mut [Event], bwd: &[(i64, String, f64)]) -> usize 
         }
     }
     matched
+}
+
+/// OKX lists every deposit there was, but only the last 80 days are rebuilt.
+/// An older one that is known as a transfer since Binance was connected (or no
+/// longer is) still has its row under the other name: that one goes, or the
+/// coins count twice.
+fn drop_relabelled(conn: &Connection, events: &[Event]) -> Result<()> {
+    let mut st = conn.prepare(
+        "DELETE FROM crypto_events WHERE exchange='okx' AND ts=? AND asset=? AND delta=? AND kind IN ('deposit','transfer-in') AND kind<>?",
+    )?;
+    for e in events.iter().filter(|e| matches!(e.kind.as_str(), "deposit" | "transfer-in")) {
+        st.execute(rusqlite::params![e.ts, e.asset, e.delta, e.kind])?;
+    }
+    Ok(())
 }
 
 /// Reconcile anchors against live truth, every asset in CASH | ASSETS
@@ -246,8 +272,8 @@ pub fn fetch(conn: &Connection, log: Log) -> Result<()> {
         }
     }
     p.convert = api.paged("/api/v5/asset/convert/history", "ts")?;
-    p.deposits = api.paged("/api/v5/asset/deposit-history", "depId")?;
-    p.withdrawals = api.paged("/api/v5/asset/withdrawal-history", "wdId")?;
+    p.deposits = api.paged("/api/v5/asset/deposit-history", "ts")?;
+    p.withdrawals = api.paged("/api/v5/asset/withdrawal-history", "ts")?;
     let mut events = build_events(&p);
 
     let bwd: Vec<(i64, String, f64)> = conn
@@ -259,6 +285,7 @@ pub fn fetch(conn: &Connection, log: Log) -> Result<()> {
         log(&format!("  OKX: netted {matched} Binance->OKX transfer(s)"));
     }
 
+    drop_relabelled(conn, &events)?;
     let cutoff = now_ms() - 80 * DAY_MS;
     db::merge_events(conn, "okx", &events, Some(cutoff), &[], &["cash-adjust", "asset-adjust"])?;
     for (name, payload) in [("trade_bills", &p.bills), ("convert", &p.convert), ("deposits", &p.deposits), ("withdrawals", &p.withdrawals)] {
@@ -360,6 +387,58 @@ mod tests {
         let n = net_transfers(&mut ev, &[(100000000 - DAY_MS, "ETH".into(), 1.0)]);
         assert_eq!(n, 1);
         assert_eq!((ev[3].kind.as_str(), ev[3].detail.as_str()), ("transfer-in", "from Binance"));
+        // seen by OKX before Binance is done, but not a day before
+        for (minutes, matched) in [(8, 1), (24 * 60, 0)] {
+            assert_eq!(net_transfers(&mut build_events(&p), &[(100000000 + minutes * 60_000, "ETH".into(), 1.0)]), matched);
+        }
+    }
+
+    /// An OKX endpoint: newest first, what is older than `after`, 100 at most.
+    fn page(rows: &[Value], cursor: &str, after: &str) -> Result<Vec<Value>> {
+        if after.len() > 13 {
+            bail!("code=51000 Parameter after error");
+        }
+        Ok(rows.iter().filter(|r| after.is_empty() || num_i64(&r[cursor]) < num_i64(&json!(after))).take(PAGE).cloned().collect())
+    }
+
+    #[test]
+    fn every_page_is_read() {
+        // two rows a millisecond, one off so that a page ends between two
+        let rows: Vec<Value> = (0..2501).map(|i| json!({"depId": format!("9{:019}", i), "billId": (90_000 - i).to_string(), "ts": (1_790_000_000_000i64 - (i + 1) / 2).to_string()})).collect();
+        for cursor in ["ts", "billId"] {
+            assert_eq!(paged(&|after| page(&rows, cursor, &after), cursor).unwrap(), rows, "{cursor}");
+        }
+        assert_eq!(paged(&|after| page(&rows[..100], "ts", &after), "ts").unwrap().len(), 100);
+        assert!(paged(&|_| Ok(vec![]), "ts").unwrap().is_empty());
+        // an endless list is refused, not cut
+        let n = std::cell::Cell::new(0);
+        let endless = |_| Ok((0..PAGE).map(|_| { n.set(n.get() + 1); json!({"billId": n.get().to_string()}) }).collect());
+        assert!(paged(&endless, "billId").is_err());
+    }
+
+    #[test]
+    fn a_withdrawal_that_never_left_is_left_out() {
+        let wd = |st: i64| json!({"ccy": "BTC", "amt": "0.1", "ts": (1000 + st).to_string(), "to": "bc1q", "state": st.to_string()});
+        let ev = build_events(&Pull { withdrawals: (-3..=2).map(wd).collect(), ..Default::default() });
+        assert_eq!(ev.iter().map(|e| e.ts - 1000).collect::<Vec<_>>(), [0, 1, 2]);
+    }
+
+    /// A deposit from before Binance was connected, older than the rebuilt
+    /// span, turns out to be a transfer: one row, not two.
+    #[test]
+    fn an_old_deposit_known_as_a_transfer_counts_once() {
+        let conn = db::memory().unwrap();
+        let p = Pull { deposits: vec![json!({"ccy": "ETH", "amt": "0.99", "state": "2", "ts": "1700000000000", "chain": "ETH-Arbitrum One"})], ..Default::default() };
+        let merge = |events: &[Event]| {
+            drop_relabelled(&conn, events).unwrap();
+            db::merge_events(&conn, "okx", events, Some(now_ms() - 80 * DAY_MS), &[], &[]).unwrap();
+            conn.prepare("SELECT kind FROM crypto_events").unwrap().query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<Vec<String>>>().unwrap()
+        };
+        let mut ev = build_events(&p);
+        assert_eq!(merge(&ev), ["deposit"]);
+        assert_eq!(net_transfers(&mut ev, &[(1_700_000_000_000 - DAY_MS, "ETH".into(), 1.0)]), 1);
+        assert_eq!(merge(&ev), ["transfer-in"]);
+        assert_eq!(merge(&build_events(&p)), ["deposit"]);
     }
 
     #[test]

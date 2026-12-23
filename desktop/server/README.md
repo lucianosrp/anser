@@ -28,7 +28,7 @@ is the library's `anser_server::cli`; usage lines name `anser server` there).
 | `mcp` | the read-only MCP server on stdio (see MCP): no key, no switch |
 | `mcp-key create NAME \| list \| revoke ID`, `mcp-enable`, `mcp-disable` | a user's MCP keys (the token is printed once) and the switch for `/mcp` over HTTP, off by default (see MCP) |
 | `ingest`, `categorize [--reset --yes-replace-rules]`, `txns`, `override`, `stats`, `report [--from --to]`, `backup [--keep N]` | load new `transactions/` files; (re)apply the category rules (`--reset` wipes all rules for the generic defaults and needs `--yes-replace-rules`); list and override transactions; row counts; a monthly report; an online db copy into `data/backups/` (newest N kept) |
-| `fetch-crypto [--exchange binance\|okx\|ibkr\|all] [--full]`, `fetch-fx`, `refresh-prices [--range 5y]` | the exchange and broker fetchers (`all`: every connected one), monthly FX, daily closes |
+| `fetch-crypto [--exchange binance\|okx\|ibkr\|all] [--full]`, `fetch-fx`, `refresh-prices [--range 5y]` | the exchange and broker fetchers (`all`: every connected one; `--full` reads Binance from 2020 again instead of the last 90 days, and keeps what it no longer shows: P2P orders over six months old, Pay over 17 months, trades of delisted pairs), monthly FX, daily closes |
 | `sync` | every fetcher in the foreground, under the server's sync lock |
 | `push [--remote URL]` | send the remote the local files and overrides it lacks |
 | `install-webapp --dir DIR --server URL` | send a built web app bundle (`build-web.sh` output) to a server's `POST /api/webapp`; a `.ts.net` name resolves through MagicDNS like `push` |

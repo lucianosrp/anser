@@ -397,9 +397,11 @@ pub fn parse_statement(root: &Elem, rate: &RateResolver) -> Result<Parsed> {
         });
     }
 
-    // positions from the newest statement that carries any (the section may
-    // be absent from the query; then valuation falls back to cash + cost)
-    let pos_stmt = stmts.iter().rev().find(|s| s.find("OpenPosition").is_some()).copied().unwrap_or(last);
+    // positions from the newest statement that has the section: an empty one
+    // means everything was sold, and an older day's positions would count next
+    // to the cash they became (without the section in the query, valuation
+    // falls back to cash + cost)
+    let pos_stmt = stmts.iter().rev().find(|s| s.find("OpenPositions").is_some()).copied().unwrap_or(last);
     let mut positions = Vec::new();
     for p in pos_stmt.iter("OpenPosition") {
         if p.get("levelOfDetail") == Some("LOT") {
@@ -710,6 +712,23 @@ mod tests {
         assert_eq!(n, 1);
         let raw: String = c.query_row("SELECT payload FROM crypto_raw_sources WHERE exchange='ibkr'", [], |r| r.get(0)).unwrap();
         assert!(raw.contains("\"base_ccy\":\"HKD\""));
+    }
+
+    /// Everything sold: the newest statement has the section, with nothing in it.
+    #[test]
+    fn sold_positions_are_gone() {
+        let day = |to: &str, positions: &str| format!(r#"<FlexStatement toDate="{to}">{positions}<CashReport><CashReportCurrency currency="USD" endingCash="10" /></CashReport></FlexStatement>"#);
+        let held = r#"<OpenPositions><OpenPosition symbol="NVDA" currency="USD" position="1" positionValue="105" fxRateToBase="7.8" /></OpenPositions>"#;
+        let (_c, rate) = rates();
+        let positions = |last: &str| {
+            let xml = format!("<FlexQueryResponse><FlexStatements>{}{}</FlexStatements></FlexQueryResponse>", day("20260930", held), day("20261001", last));
+            parse_statement(&parse_xml(xml.as_bytes()).unwrap(), &rate).unwrap().positions.len()
+        };
+        assert_eq!(positions("<OpenPositions />"), 0);
+        assert_eq!(positions("<OpenPositions></OpenPositions>"), 0);
+        assert_eq!(positions(held), 1);
+        // a day that came without the section says nothing about it
+        assert_eq!(positions(""), 1);
     }
 
     #[test]
