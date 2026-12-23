@@ -186,7 +186,10 @@ fn day(s: &str) -> Option<NaiveDate> {
 /// Guard 2 keys on the running balance, which pins a row's position in the
 /// chain and so survives a rename or a date shift; it is fenced to
 /// +/-NEAR_DUP_DAYS so an unrelated old transaction that happens to share an
-/// amount and balance can never suppress a genuinely new one.
+/// amount and balance can never suppress a genuinely new one. Money passed
+/// straight on brings the balance back to where it was, so the same amount
+/// soon after repeats both: a stored row can only be the twin of one in this
+/// file when the file covers its day, or the next one over (a date shift).
 ///
 /// Balance-less sources (N26, the card) are left entirely to raw_hash and
 /// their dedup discriminator: without a balance neither guard has the
@@ -219,6 +222,14 @@ pub fn reject_known_duplicates(
             by_k2.entry((account, currency, amt, round2(b))).or_default().push(i);
         }
         stored_date.push(date);
+    }
+    // the days this file covers, per ledger
+    let mut covers: HashMap<(String, String), (NaiveDate, NaiveDate)> = HashMap::new();
+    for r in &rows {
+        if let Some(d) = day(&r.txn_date) {
+            let c = covers.entry((r.account.clone(), r.currency.clone())).or_insert((d, d));
+            *c = (c.0.min(d), c.1.max(d));
+        }
     }
     let mut used = vec![false; stored_date.len()];
 
@@ -256,13 +267,12 @@ pub fn reject_known_duplicates(
         }
         let k2: K2 = (row.account.clone(), row.currency.clone(), amt, round2(bal));
         let mine = day(&row.txn_date);
+        let cover = covers.get(&(row.account.clone(), row.currency.clone()));
         let hit = by_k2.get(&k2).and_then(|v| {
             v.iter().copied().find(|&i| {
-                !used[i]
-                    && match (mine, day(&stored_date[i])) {
-                        (Some(a), Some(b)) => (b - a).num_days().abs() <= NEAR_DUP_DAYS,
-                        _ => false,
-                    }
+                let (Some(a), Some(b), Some((from, to))) = (mine, day(&stored_date[i]), cover) else { return false };
+                let outside = (*from - b).num_days().max((b - *to).num_days());
+                !used[i] && (b - a).num_days().abs() <= NEAR_DUP_DAYS && outside <= 1
             })
         });
         if let Some(i) = hit {
@@ -273,6 +283,18 @@ pub fn reject_known_duplicates(
         kept.push(row);
     }
     Ok((kept, skipped))
+}
+
+/// The Trezor parser once took every amount for BTC, whatever its unit. Such a
+/// row goes when its file is read again.
+fn drop_booked_as_btc(conn: &Connection, events: &[db::Event]) -> Result<()> {
+    let mut st = conn.prepare(
+        "DELETE FROM crypto_events WHERE exchange='trezor' AND ts=?1 AND asset='BTC' AND kind=?2 AND detail=?3 AND NOT (?4='BTC' AND delta=?5)",
+    )?;
+    for e in events {
+        st.execute(rusqlite::params![e.ts, e.kind, e.detail, e.asset, e.delta])?;
+    }
+    Ok(())
 }
 
 /// What loading one file's rows did.
@@ -340,6 +362,9 @@ pub fn load_parsed(conn: &Connection, spec: &SourceSpec, parsed: Parsed, file_na
                 .into_iter()
                 .map(|r| db::Event { ts: r.ts, asset: r.asset, delta: r.delta, usd: r.usd, kind: r.kind, detail: r.detail })
                 .collect();
+            if key == "trezor" {
+                drop_booked_as_btc(conn, &events)?;
+            }
             db::insert_crypto_events(conn, key, &events)?
         }
         (kind, _) => anyhow::bail!("{key}: parser output does not match kind {kind:?}"),

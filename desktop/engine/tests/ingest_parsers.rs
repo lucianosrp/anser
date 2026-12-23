@@ -597,6 +597,25 @@ fn trezor() {
 }
 
 #[test]
+fn trezor_books_each_coin_as_itself() {
+    let d = tmp_dir("p-trezor-coins");
+    let h = "Timestamp,Date,Time,Type,Transaction ID,Fee,Fee unit,Address,Label,Amount,Amount unit,Fiat (USD),Other\n";
+    let f = write(
+        &d,
+        "export-eth.csv",
+        &format!(
+            "{h}1770000000,x,x,RECV,aaaaaaaaaaaaaaaaaaaa,,,addr,,0.5,ETH,900,\n\
+             1770100000,x,x,SENT,bbbbbbbbbbbbbbbbbbbb,,,addr,,0.001,ETH,2,\n\
+             1770100000,x,x,SENT,bbbbbbbbbbbbbbbbbbbb,,,addr,,50,USDC,50,\n"
+        ),
+    );
+    let g = write(&d, "Bitcoin_sats.csv", &format!("{h}1770200000,x,x,RECV,cccccccccccccccccccc,,,addr,,150000,sat,70,\n"));
+    let Parsed::Crypto(ev) = sources::trezor::TrezorSource.parse(&[f, g]).unwrap() else { panic!() };
+    let got: Vec<(&str, f64)> = ev.iter().map(|e| (e.asset.as_str(), (e.delta * 1e8).round() / 1e8)).collect();
+    assert_eq!(got, [("ETH", 0.5), ("ETH", -0.001), ("USDC", -50.0), ("BTC", 0.0015)]);
+}
+
+#[test]
 fn hsbc_sms() {
     let d = tmp_dir("p-sms");
     let f = write(
@@ -627,10 +646,34 @@ fn hsbc_sms() {
             fr("P333333", "2026-05-28", "U60001", -2.0, 10.0),
         ]
     );
-    // malformed XML: the whole file is skipped, like ElementTree's ParseError
-    let bad = write(&d, "sms-bad.xml", "<smses><sms body=\"1 UNITS U1 SUBSCRIBED AT HKD 1 PER UNIT P1\"></smsx>");
-    let Parsed::FundUnits(rows) = src.parse(&[bad]).unwrap() else { panic!() };
-    assert!(rows.is_empty());
+}
+
+#[test]
+fn hsbc_sms_reads_around_what_it_cant() {
+    let d = tmp_dir("p-sms-odd");
+    let src = sources::hsbc_sms::HsbcSmsSource;
+    let refs = |f: std::path::PathBuf| -> Vec<String> {
+        let Parsed::FundUnits(rows) = src.parse(&[f]).unwrap() else { panic!() };
+        rows.into_iter().map(|r| r.reference).collect()
+    };
+    let msg = |r: &str, extra: &str| format!("<sms date=\"1780000000000\" body=\"{extra}1 UNITS U50004 SUBSCRIBED AT HKD 10 PER UNIT. {r}\" />\n");
+    // an emoji as backup apps write it (two halves), in another message and
+    // in the confirmation itself; a bare ampersand
+    let xml = format!(
+        "<smses><sms body=\"dinner? &#55357;&#56832;\" />{}{}{}</smses>",
+        msg("P1", ""),
+        msg("P2", "&#xD83D;&#xDE00; &amp; "),
+        msg("P3", "A & B ")
+    );
+    assert_eq!(refs(write(&d, "sms-emoji.xml", &xml)), ["P1", "P2", "P3"]);
+    // a byte that isn't UTF-8
+    let f = d.join("sms-latin.xml");
+    std::fs::write(&f, [b"<smses><sms body=\"caf\xe9\" />", msg("P1", "").as_bytes(), b"</smses>"].concat()).unwrap();
+    assert_eq!(refs(f), ["P1"]);
+    // a backup cut short keeps what it has
+    assert_eq!(refs(write(&d, "sms-cut.xml", &format!("<smses>{}{}", msg("P1", ""), "<sms date=\"17800000"))), ["P1"]);
+    // one with nothing to read is an error, not a file without confirmations
+    assert!(src.parse(&[write(&d, "sms-bad.xml", "<smses <<<")]).is_err());
 }
 
 #[test]
