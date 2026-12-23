@@ -246,6 +246,10 @@ fn migrate(conn: &Connection) -> Result<()> {
     if !has(&fcols, "rows_added") {
         conn.execute_batch("ALTER TABLE ingested_files ADD COLUMN rows_added INTEGER")?;
     }
+    if !has(&fcols, "reading") {
+        // sources::reading when the file was read
+        conn.execute_batch("ALTER TABLE ingested_files ADD COLUMN reading INTEGER NOT NULL DEFAULT 0")?;
+    }
     let ecols = columns(conn, "equity_prices")?;
     if !has(&ecols, "currency") {
         conn.execute_batch("ALTER TABLE equity_prices ADD COLUMN currency TEXT")?;
@@ -410,24 +414,30 @@ pub fn insert_bank_transactions(conn: &Connection, rows: &[NewBankTxn]) -> Resul
     Ok(added)
 }
 
+/// Was this content read at this path, by the parser as it is now
+/// ([`crate::sources::reading`])?
 pub fn file_already_ingested(conn: &Connection, path: &str, file_hash: &str) -> Result<bool> {
-    Ok(conn
-        .query_row("SELECT 1 FROM ingested_files WHERE path=? AND file_hash=?", params![path, file_hash], |_| Ok(()))
-        .optional()?
-        .is_some())
+    let mut st = conn.prepare_cached("SELECT source, reading FROM ingested_files WHERE path=? AND file_hash=?")?;
+    let rows = st.query(params![path, file_hash])?;
+    any_current(rows)
 }
 
 /// True when this exact (path, size, mtime) was already ingested -- the
 /// cheap pre-check that lets auto-ingest skip a file without reading it.
 pub fn file_stat_known(conn: &Connection, path: &str, size: i64, mtime_ns: i64) -> Result<bool> {
-    Ok(conn
-        .query_row(
-            "SELECT 1 FROM ingested_files WHERE path=? AND size=? AND mtime_ns=?",
-            params![path, size, mtime_ns],
-            |_| Ok(()),
-        )
-        .optional()?
-        .is_some())
+    let mut st = conn.prepare_cached("SELECT source, reading FROM ingested_files WHERE path=? AND size=? AND mtime_ns=?")?;
+    let rows = st.query(params![path, size, mtime_ns])?;
+    any_current(rows)
+}
+
+/// Any (source, reading) row the source's parser wouldn't read differently.
+fn any_current(mut rows: rusqlite::Rows) -> Result<bool> {
+    while let Some(r) = rows.next()? {
+        if r.get::<_, i64>(1)? >= crate::sources::reading(&r.get::<_, String>(0)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Backfill/refresh the stat fingerprint on an already-ingested file (same
@@ -440,6 +450,8 @@ pub fn update_ingested_stat(conn: &Connection, path: &str, file_hash: &str, size
     Ok(())
 }
 
+/// A file read again (see [`crate::sources::reading`]) keeps the day it came
+/// in, and what the new reading found adds to its rows.
 #[allow(clippy::too_many_arguments)]
 pub fn record_ingested_file(
     conn: &Connection,
@@ -452,9 +464,11 @@ pub fn record_ingested_file(
     rows_added: Option<i64>,
 ) -> Result<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO ingested_files(path,source,file_hash,row_count,ingested_at,size,mtime_ns,rows_added)\
-         VALUES(?,?,?,?,?,?,?,?)",
-        params![path, source, file_hash, row_count, now_ms(), size, mtime_ns, rows_added],
+        "INSERT INTO ingested_files(path,source,file_hash,row_count,ingested_at,size,mtime_ns,rows_added,reading)
+         VALUES(?,?,?,?,?,?,?,?,?)
+         ON CONFLICT(path,file_hash) DO UPDATE SET source=excluded.source, row_count=excluded.row_count, size=excluded.size,
+           mtime_ns=excluded.mtime_ns, rows_added=rows_added+excluded.rows_added, reading=excluded.reading",
+        params![path, source, file_hash, row_count, now_ms(), size, mtime_ns, rows_added, crate::sources::reading(source)],
     )?;
     Ok(())
 }

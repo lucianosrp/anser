@@ -64,6 +64,17 @@ pub struct SourceSpec {
     pub label: &'static str,
 }
 
+/// How many times `source`'s parser changed what it reads from the same file.
+/// A file an older one read is read again, once: raise it with a fix that
+/// finds rows the parser used to miss. The rows already stored must keep their
+/// natural key, or they come in twice.
+pub fn reading(source: &str) -> i64 {
+    match source {
+        "n26" => 1, // identical payments on one day
+        _ => 0,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct BankRow {
     pub account: String,

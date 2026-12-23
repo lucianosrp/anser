@@ -196,6 +196,36 @@ fn rerun_and_touch_add_nothing() {
     assert_eq!(rows(&dbp, BANK), before);
 }
 
+/// Two identical N26 tickets without a reference, in two overlapping exports:
+/// the first was taken between the two rides.
+#[test]
+fn n26_identical_payments_are_all_kept() {
+    let tx = tmp_dir("dd-n26").join("tx");
+    let ride = "2026-05-02,2026-05-02,Tram,,Presentment,,\"Main Account\",-1.9,,,\n";
+    let shop = "2026-05-03,2026-05-03,Shop,,Presentment,,\"Main Account\",-7,,,\n";
+    write(&tx, "n26-a.csv", &format!("{N26H}{ride}"));
+    write(&tx, "n26-b.csv", &format!("{N26H}{ride}{ride}{shop}"));
+    let dbp = tx.with_file_name("anser.db");
+    assert_eq!(ingest(&dbp, &tx), 3);
+    let conn = db::connect(&dbp).unwrap();
+    let n = |sql: &str| count(&dbp, sql);
+    assert_eq!(n("SELECT COUNT(*) FROM bank_transactions WHERE description='Tram'"), 2);
+
+    // a tree from before they were: one ride, the files read days ago
+    conn.execute_batch(
+        "DELETE FROM bank_transactions WHERE id = (SELECT MAX(id) FROM bank_transactions WHERE description='Tram');
+         UPDATE ingested_files SET ingested_at=7, reading=0;
+         UPDATE ingested_files SET rows_added=1 WHERE rows_added=2;",
+    )
+    .unwrap();
+    let s = ingest::run_ingest_dir(&conn, &tx).unwrap();
+    assert_eq!((s[0].1.files_new, s[0].1.rows_added), (2, 1), "both read again, for the one row");
+    assert_eq!(n("SELECT COUNT(*) FROM bank_transactions"), 3);
+    assert_eq!(n("SELECT SUM(rows_added) FROM ingested_files"), 3);
+    assert_eq!(n("SELECT COUNT(*) FROM ingested_files WHERE ingested_at<>7"), 0, "still the day they came in");
+    assert!(ingest::run_ingest_dir(&conn, &tx).unwrap().is_empty(), "once");
+}
+
 #[test]
 fn copies_under_new_names_add_nothing() {
     let (_root, tx, dbp) = setup("dd-copy");

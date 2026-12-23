@@ -140,6 +140,8 @@ Keys are entered in the app (Settings, Data sources), tested by the server
 encrypted secrets store; `.env` (see `.env.example`) still works as a
 fallback. Ingest is idempotent: files are recognized by their content, rows
 deduped by a natural key, so re-exports and overlapping files add nothing.
+Two identical payments in one file are two rows. When a fix makes a parser
+find more in a file, the files it had read are read again, once.
 
 ## Valuation
 
