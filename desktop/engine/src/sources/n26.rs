@@ -1,7 +1,7 @@
 //! N26 parser. EUR, no balance column --
 //! balance is derived via cumsum in assembly.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, Result};
@@ -34,12 +34,14 @@ impl FileSource for N26Source {
 
     fn parse(&self, paths: &[PathBuf]) -> Result<Parsed> {
         // N26 has no balance column, so date+partner+amount alone can't tell
-        // two genuinely identical same-day purchases apart (the classic
-        // false-dedup: a double-charged subscription would collapse to one
-        // row). Value Date + Payment Reference join both the unique() subset
-        // and the dedup column that ingest folds into the row's natural key.
+        // two genuinely identical same-day purchases apart (a double-charged
+        // subscription would collapse to one row). Value Date + Payment
+        // Reference go into the dedup column that ingest folds into the row's
+        // natural key, and so does a number from the second identical line of
+        // one file on: the first keeps the key it always had. Overlapping
+        // files repeat each other's lines, so each file counts from 1.
         type Key = (Option<String>, Cell, Option<u64>, Cell, Cell, Cell);
-        let mut seen: HashSet<Key> = HashSet::new();
+        let mut seen: HashSet<(Key, u32)> = HashSet::new();
         let mut out = Vec::new();
         for f in paths {
             let mut t = read_table(&std::fs::read(f)?)?;
@@ -61,6 +63,7 @@ impl FileSource for N26Source {
                     r[c] = v;
                 }
             }
+            let mut in_file: HashMap<Key, u32> = HashMap::new();
             for r in &t.rows {
                 let txn_date = match &r[bd] {
                     None => None,
@@ -74,8 +77,16 @@ impl FileSource for N26Source {
                 let amount = cast_f64(&r[amt])?;
                 let key: Key =
                     (txn_date.clone(), r[pn].clone(), fkey(amount), r[an].clone(), r[vd].clone(), r[pr].clone());
-                if !seen.insert(key) {
+                let n = in_file.entry(key.clone()).or_insert(0);
+                *n += 1;
+                let n = *n;
+                if !seen.insert((key, n)) {
                     continue;
+                }
+                let mut dedup =
+                    format!("{}|{}", r[vd].as_deref().unwrap_or_default(), r[pr].as_deref().unwrap_or_default());
+                if n > 1 {
+                    dedup += &format!("|{n}");
                 }
                 out.push(BankRow {
                     account: r[an].clone().unwrap_or_default(),
@@ -84,11 +95,7 @@ impl FileSource for N26Source {
                     amount,
                     balance: None,
                     description: r[pn].clone().unwrap_or_default(),
-                    dedup: format!(
-                        "{}|{}",
-                        r[vd].as_deref().unwrap_or_default(),
-                        r[pr].as_deref().unwrap_or_default()
-                    ),
+                    dedup,
                 });
             }
         }

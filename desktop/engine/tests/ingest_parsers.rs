@@ -315,17 +315,20 @@ fn n26() {
     );
     let src = sources::n26::N26Source;
     assert!(src.matches(&f));
+    let copy = write(&d, "n26-copy.csv", &std::fs::read_to_string(&f).unwrap());
+    assert_eq!(bank(src.parse(&[f.clone(), copy]).unwrap()).len(), 4, "a second file repeats the first one's lines");
     let rows = bank(src.parse(&[f]).unwrap());
-    assert_eq!(rows.len(), 3, "the exact duplicate line collapses, distinct refs stay");
+    assert_eq!(rows.len(), 4, "distinct refs stay, and so does a second identical line");
     assert_eq!(rows[0].dedup, "2026-05-01|");
     assert_eq!(rows[1].dedup, "2026-05-01|ref 2");
-    assert_eq!(rows[2].amount, Some(100.0));
-    assert_eq!(rows[2].description, "");
+    assert_eq!(rows[2].dedup, "2026-05-01|ref 2|2");
+    assert_eq!(rows[3].amount, Some(100.0));
+    assert_eq!(rows[3].description, "");
     // a dedup of just "|" is not appended (the historical key format);
     // "date|" is
     assert_eq!(natural_key("n26", &rows[0]), "n26|Main Account|EUR|2026-05-01|-9.5||Some Shop|2026-05-01|");
     assert_eq!(natural_key("n26", &rows[1]), "n26|Main Account|EUR|2026-05-01|-9.5||Some Shop|2026-05-01|ref 2");
-    assert_eq!(natural_key("n26", &rows[2]), "n26|Instant Savings|EUR|2026-05-02|100.0|||2026-05-01|");
+    assert_eq!(natural_key("n26", &rows[3]), "n26|Instant Savings|EUR|2026-05-02|100.0|||2026-05-01|");
 
     // an all-numeric Payment Reference column is inferred as an integer
     let g = write(&d, "n26-numeric.csv", &format!("{h}2026-05-03,2026-05-03,X,,T,007,A,-1,,,\n"));
