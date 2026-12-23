@@ -29,6 +29,23 @@ pub struct CapSource {
     pub last: Option<String>,
     /// unix ms
     pub last_sync: Option<i64>,
+    /// an API source that stopped working: why, in words
+    #[serde(default)]
+    pub problem: Option<String>,
+    /// and when it last worked (unix ms; None: never)
+    #[serde(default)]
+    pub problem_since: Option<i64>,
+}
+
+impl CapSource {
+    /// "No new data from Binance since 19 Dec. ..." while it is failing.
+    pub fn trouble(&self) -> Option<String> {
+        let why = self.problem.as_deref()?;
+        let since = self.problem_since.and_then(chrono::DateTime::from_timestamp_millis)
+            .map(|d| format!("No new data from {} since {}.", self.label, d.format("%-d %b")))
+            .unwrap_or_else(|| format!("{} hasn't sent any data yet.", self.label));
+        Some(format!("{since} {why}"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,6 +99,11 @@ impl Capabilities {
     /// doesn't list: yes.
     pub fn source(&self, key: &str) -> bool {
         !self.known || self.sources.iter().find(|s| s.key == key).is_none_or(|s| s.has_data)
+    }
+
+    /// The API sources that stopped working.
+    pub fn failing(&self) -> Vec<&CapSource> {
+        self.sources.iter().filter(|s| s.problem.is_some()).collect()
     }
 
     /// Any investment at all: a broker, a fund, crypto.
@@ -206,6 +228,19 @@ impl Capabilities {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_source_that_stopped_says_since_when_and_why() {
+        let c = Capabilities::from_value(&serde_json::json!({"features": {}, "sources": [
+            {"key": "okx", "kind": "exchange", "group": "crypto", "label": "OKX"},
+            {"key": "ibkr", "kind": "broker", "group": "broker", "label": "Interactive Brokers",
+             "problem": "The Flex token has expired.", "problem_since": 1_790_000_000_000i64}]}));
+        assert_eq!(c.failing().iter().map(|s| s.trouble().unwrap()).collect::<Vec<_>>(),
+                   ["No new data from Interactive Brokers since 21 Sep. The Flex token has expired."]);
+        let never = CapSource { problem_since: None, ..c.failing()[0].clone() };
+        assert_eq!(never.trouble().unwrap(), "Interactive Brokers hasn't sent any data yet. The Flex token has expired.");
+        assert_eq!(c.sources[0].trouble(), None);
+    }
     use serde_json::json;
 
     #[test]

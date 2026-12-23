@@ -648,6 +648,28 @@ fn a_household_member_never_reaches_another_members_data() {
     assert_eq!(ts[1].enter(anser_engine::fetch::status::path), home.join(format!("users/{sam_id}/data/fetch_status.json")));
     assert_eq!(ts[0].enter(anser_engine::fetch::status::path), home.join("data/fetch_status.json"), "the owner's, unchanged");
 
+    // each source on its own clock, and one that stays stuck says so
+    let now = chrono::Utc::now().timestamp_millis();
+    const HOUR: i64 = 3_600_000;
+    let due = |at: i64| sam_t.enter(|| anser_server::syncer::due(at));
+    assert_eq!(due(now), ["okx"], "connected, never fetched");
+    assert!(ada_t.enter(|| anser_server::syncer::due(now)).is_empty());
+    let log = |ok_ms: i64| json!({
+        "okx": {"last_attempt_ms": now - HOUR / 2, "last_ok_ms": ok_ms, "last_error": "okx: HTTP 401", "runs": [{"started_ms": 0, "ms": 1, "ok": false}]},
+        "binance": {"last_attempt_ms": now, "last_ok_ms": now, "last_error": null, "runs": []},
+    });
+    let okx = || {
+        let (_, v) = c.json("GET", "/api/capabilities", s, Value::Null);
+        v["sources"].as_array().unwrap().iter().find(|x| x["key"] == "okx").unwrap().clone()
+    };
+    let status = home.join(format!("users/{sam_id}/data/fetch_status.json"));
+    std::fs::write(&status, log(now - 25 * HOUR).to_string()).unwrap();
+    assert!(due(now).is_empty(), "failed half an hour ago");
+    assert_eq!(due(now + HOUR / 2), ["okx"], "tried again an hour after, whatever Binance did");
+    assert!(okx().get("problem").is_none(), "the retry may fix it");
+    std::fs::write(&status, log(now - 30 * HOUR).to_string()).unwrap();
+    assert_eq!((okx()["problem"].as_str(), okx()["problem_since"].as_i64()), (Some("okx: HTTP 401"), Some(now - 30 * HOUR)));
+
     // ---- MCP --user: one tree ----
     let bin = env!("CARGO_BIN_EXE_anser-server");
     let session = [

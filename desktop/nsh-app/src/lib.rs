@@ -577,6 +577,13 @@ pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
             },
             Sync::Idle => ui.store.with_untracked(|s| match s {
                 Some(Ok(s)) => match s.bundle.generated_at() {
+                    // a fresh copy of old figures: one of the accounts stopped
+                    Some(ms) if !failing(s).is_empty() => {
+                        let f = failing(s);
+                        let label = if let [one] = &f[..] { format!("{} not updating", one.label) } else { format!("{} sources not updating", f.len()) };
+                        let why: Vec<String> = f.iter().filter_map(|s| s.trouble()).collect();
+                        (ui::tok("warning"), label, format!("{} {} from {}. Press to sync (Ctrl+R).", why.join(" "), if ui::WEB { "Data" } else { "Copy" }, ago(ms)))
+                    }
                     Some(ms) => {
                         let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
                         let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
@@ -588,6 +595,35 @@ pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
                 _ => (current_theme().muted_foreground, if ui::WEB { "No data yet" } else { "No local copy" }.into(), "Press to sync (Ctrl+R).".into()),
             }),
     }
+}
+
+/// The sources that stopped sending data, as the server sees them.
+fn failing(s: &store::Store) -> Vec<anser_core::capabilities::CapSource> {
+    anser_core::capabilities::Capabilities::of(&s.bundle).failing().into_iter().cloned().collect()
+}
+
+/// On the pages whose figures come from the accounts: which one stopped, since
+/// when, why, and the way to its keys.
+fn trouble_card(ui: Ui, s: &store::Store, p: Page) -> Option<AnyElement> {
+    let on_page = |group: &str| match p {
+        Page::Overview | Page::Investments => true,
+        Page::Broker => group == "broker",
+        Page::Crypto => group == "crypto",
+        _ => false,
+    };
+    let lines: Vec<String> = failing(s).iter().filter(|f| on_page(&f.group)).filter_map(|f| f.trouble()).collect();
+    if lines.is_empty() {
+        return None;
+    }
+    let open = move || {
+        ui.set.tab.set(pages::settings::Tab::Data);
+        ui.go(Page::Settings);
+    };
+    Some(ui::card().border_color(ui::tok("warning").opacity(0.6)).child(view().flex_row().flex_wrap().items_center().gap(px(12.0))
+        .child(ui::chip("Not updating", ui::tok("warning")))
+        .child(view().flex_1().min_w(px(200.0)).gap(px(2.0)).children(lines.into_iter().map(|l| ui::caption_wrap(l).text_color(current_theme().foreground))))
+        .child(ui::button("Data sources", None, ui::Btn::Outline, open)))
+        .into_element())
 }
 
 fn header(ui: Ui, p: Page) -> View {
@@ -709,7 +745,8 @@ fn main(ui: Ui) -> View {
                 }
             },
         });
-        let page = view().p(px(if compact { shell::GUTTER.0 } else { sp::XL })).pt(px(if compact { 12.0 } else { 20.0 })).gap(px(sp::SECTION)).child(header(ui, p)).children(body);
+        let trouble = ui.store.with(|s| s.as_ref()?.as_ref().ok().and_then(|s| trouble_card(ui, s, p)));
+        let page = view().p(px(if compact { shell::GUTTER.0 } else { sp::XL })).pt(px(if compact { 12.0 } else { 20.0 })).gap(px(sp::SECTION)).child(header(ui, p)).children(trouble).children(body);
         if fills {
             vec![page.flex_1().min_h(px(0.0)).into_element()]
         } else {

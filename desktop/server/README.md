@@ -208,8 +208,12 @@ $ANSER_HOME/                  user 1, the owner: the tree as it always was, in p
   (`/api/admin/investments/*`: a write), a pairing code for another of
   their devices (`POST /api/me/pair-code`).
 - **Sync**: `POST /sync` syncs the caller's tree; a scheduler thread walks
-  every user with an API source configured every 15 minutes and syncs a
-  ledger older than a day; at most 2 syncs run at once across users (a
+  every user every 15 minutes and syncs the sources that are due. Each has
+  its own clock: a day after it last worked, at once when its keys were just
+  saved, and after a failure an hour later, then 2, 4 ... up to 24 hours. A
+  source without new data for 26 hours reports a `problem` in
+  `/api/capabilities` and the bundle, and the app shows it in the header and
+  on the pages it feeds. At most 2 syncs run at once across users (a
   semaphore), one per user (a flag and that user's `sync.lock`). The log
   says `[sync]` for the owner, `[sync user N]` for others.
 - **MCP**: `anser-server mcp --user NAME|ID` serves that user's tree (default
@@ -697,8 +701,7 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   compressed ledger together. At most four databases stay cached.
 - The data requests (`/api/export.json`, `/api/ledger.json`) run auto-ingest
   first, so a file dropped in `transactions/` shows up on the next one. When
-  the last ledger fetch is older than a day, they also start a background
-  sync.
+  a source is due (see Sync above), they also start a background sync of it.
 - `POST /upload` answers `303` with the outcome in its `Location`
   (`/upload?saved=..&skipped=..&err=..`). The desktop app's Upload page and
   `push` read it without following it.
