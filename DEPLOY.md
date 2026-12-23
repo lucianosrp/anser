@@ -144,6 +144,10 @@ journalctl --user -u anser-server --since today | grep -i error
 systemctl --user list-timers anser-backup.timer
 ```
 
+If `systemctl --user` answers "Failed to connect to bus", the ssh login got no
+`XDG_RUNTIME_DIR`. Run `export XDG_RUNTIME_DIR=/run/user/$(id -u)` first
+(`deploy.sh` does this itself).
+
 A failing handler answers a plain-text 500 and logs why; a page in the app
 never depends on it (cached data and a stale badge).
 

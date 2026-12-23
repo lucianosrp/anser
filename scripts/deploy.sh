@@ -91,6 +91,11 @@ EOF
 HOST=$(pick_host)
 echo "==> server reachable as '$HOST'"
 
+# Put before every remote `systemctl --user`. When logind cannot register the
+# ssh login, XDG_RUNTIME_DIR stays unset and systemctl says "Failed to connect
+# to bus", although the user manager is up. Expanded on the server, not here.
+USER_BUS='export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}";'
+
 # One-time move from before the rename: a server whose checkout is still at
 # ~/finance gets this deploy there as before, then, with the new binary in
 # place, the folder becomes ~/anser and the units are reinstalled for it.
@@ -289,8 +294,8 @@ fi
 if [[ $move_home -eq 1 ]]; then
   echo "==> moving ~/finance to ~/anser on the server (its name before Anser)"
   timer_on=0
-  if ssh "$HOST" "systemctl --user is-active -q anser-backup.timer"; then timer_on=1; fi
-  ssh "$HOST" "systemctl --user stop anser-server anser-backup.timer 2>/dev/null || true; mv ~/finance ~/anser"
+  if ssh "$HOST" "$USER_BUS systemctl --user is-active -q anser-backup.timer"; then timer_on=1; fi
+  ssh "$HOST" "$USER_BUS systemctl --user stop anser-server anser-backup.timer 2>/dev/null || true; mv ~/finance ~/anser"
   REMOTE_DIR='~/anser'
 fi
 
@@ -300,7 +305,7 @@ if [[ $install_units -eq 1 ]]; then
   scp -q deploy/anser-server.service deploy/anser-backup.service deploy/anser-backup.timer "$HOST:~/.config/systemd/user/"
   if [[ $old_units -eq 1 ]]; then
     echo "==> retiring the old finance-rs units"
-    ssh "$HOST" "timer=0; systemctl --user is-enabled -q finance-backup.timer 2>/dev/null && timer=1; \
+    ssh "$HOST" "$USER_BUS timer=0; systemctl --user is-enabled -q finance-backup.timer 2>/dev/null && timer=1; \
       systemctl --user disable --now -q finance-rs.service finance-backup.timer 2>/dev/null || true; \
       rm -f ~/.config/systemd/user/finance-rs.service ~/.config/systemd/user/finance-backup.service \
         ~/.config/systemd/user/finance-backup.timer ~/.local/bin/finance-rs; \
@@ -311,11 +316,11 @@ if [[ $install_units -eq 1 ]]; then
   # Pattern 'bin/[a]nser-server serve': the bracket still matches the
   # server but not this ssh command line itself -- a plain 'anser-server serve'
   # appears verbatim in it, and pkill would kill its own shell (DEPLOY.md).
-  ssh "$HOST" "systemctl --user daemon-reload \
+  ssh "$HOST" "$USER_BUS systemctl --user daemon-reload \
     && if ! systemctl --user is-active -q anser-server; then pkill -f 'bin/[a]nser-server serve' || true; fi \
     && systemctl --user enable -q anser-server.service"
   if [[ $move_home -eq 1 && $timer_on -eq 1 ]]; then
-    ssh "$HOST" "systemctl --user start anser-backup.timer"
+    ssh "$HOST" "$USER_BUS systemctl --user start anser-backup.timer"
   fi
 fi
 
@@ -323,7 +328,7 @@ echo "==> backing up the db before restart"
 ssh "$HOST" "cd $REMOTE_DIR && ANSER_HOME=\$PWD ~/.local/bin/anser-server backup"
 
 echo "==> restarting anser-server"
-ssh "$HOST" "systemctl --user restart anser-server"
+ssh "$HOST" "$USER_BUS systemctl --user restart anser-server"
 
 echo -n "==> waiting for /healthz on :$PORT "
 for _ in $(seq 1 30); do
