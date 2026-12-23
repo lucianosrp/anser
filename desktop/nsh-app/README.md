@@ -2,7 +2,9 @@
 
 The native and web clients share Rust pages and `anser-core`. The desktop
 app reads the local replica and syncs on startup when it is over an hour
-old. Ctrl+R or the status pill requests a fresh copy. The web client
+old. Ctrl+R or the status pill requests a fresh copy. Ctrl+Shift+K (also in
+the search palette, and Settings › Data sources › Fetch now) first has the
+server fetch from the exchanges, the broker and the price feeds. The web client
 fetches the ledger and export from the server serving the page.
 
 ```sh
@@ -24,7 +26,7 @@ cargo test --locked
   Mono, square corners, the `> page` prompt, ruled headings, bracketed
   chips).
 - **The search palette (Ctrl+K):** one box over the window: arrows, Enter,
-  Esc, a click outside closes. It finds pages, actions (sync, dark / light,
+  Esc, a click outside closes. It finds pages, actions (sync, fetch, dark / light,
   hide amounts), themes (apply a palette or mode), trips (opens Travel on
   that trip) and transactions (the same searcher as the table; opens
   Transactions on the row's description with its detail sheet). No live

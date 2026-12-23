@@ -66,6 +66,21 @@ pub(crate) enum Sync {
     Failed(String),
 }
 
+/// Asking the sources themselves for new data (Ctrl+Shift+K): the server
+/// fetches from the exchanges and the broker, then the app syncs.
+#[derive(Clone, PartialEq)]
+pub(crate) enum Live {
+    Idle,
+    Running,
+    /// it went through: said for a moment
+    Done(String),
+    /// (what the pill says, why): stays until it is pressed
+    Failed(String, String),
+}
+
+/// How long "All sources updated" stays.
+const LIVE_NOTE: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// The app's state: what a key, a click or a load changes.
 #[derive(Clone, Copy)]
 struct Ui {
@@ -88,6 +103,7 @@ struct Ui {
     up: pages::upload::Up,
     cats: pages::categories::Cats,
     sync: Signal<Sync>,
+    live: Signal<Live>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
     /// the first-run setup wizard, over the whole window while it is open
@@ -158,11 +174,43 @@ impl Ui {
         });
     }
 
+    /// Have the server fetch from the exchanges, the broker and the price
+    /// feeds now, then pull the result (Ctrl+Shift+K). A plain sync only
+    /// brings what the server already has.
+    fn refresh_live(self) {
+        if signed_out(self) {
+            return self.wiz.open_sign_in_again();
+        }
+        if store::demo() || self.sync.get_untracked() == Sync::Running || anser_core::replica::locked() {
+            return;
+        }
+        anser_core::signin::user_action();
+        self.sync.set(Sync::Running);
+        self.live.set(Live::Running);
+        ui::task(async move {
+            let done = live_result(anser_core::client::refresh_live().await);
+            if matches!(done, Live::Done(_)) {
+                let shown = done.clone();
+                set_timeout(LIVE_NOTE, move || if self.live.get_untracked() == shown { self.live.set(Live::Idle) });
+            }
+            self.live.set(done);
+            // each source's last error, on Settings › Data sources
+            self.set.src.refresh();
+            self.sync.set(Sync::Idle);
+            self.sync_now();
+        });
+    }
+
     /// The sync status was pressed (or Ctrl+R): a sync, or the sign-in when
-    /// that is what the last one was missing.
+    /// that is what the last one was missing, or the sources when one of
+    /// them couldn't be fetched.
     pub(crate) fn sync_pressed(self) {
         if signed_out(self) {
             self.wiz.open_sign_in_again();
+        } else if matches!(self.live.get_untracked(), Live::Failed(..)) && self.sync.get_untracked() == Sync::Idle {
+            self.live.set(Live::Idle);
+            self.set.tab.set(pages::settings::Tab::Data);
+            self.go(Page::Settings);
         } else {
             self.sync_now();
         }
@@ -293,6 +341,7 @@ pub fn App() -> impl IntoElement {
         up: pages::upload::Up::new(),
         cats: pages::categories::Cats::new(),
         sync: signal(Sync::Idle),
+        live: signal(Live::Idle),
         doc: pages::doctor::Doc::new(),
         set,
         wiz: onboarding::Wiz::new(set.acct),
@@ -460,6 +509,7 @@ fn keys(ui: Ui) {
     }
     on_key("ctrl+y", move |_| ui.go(Page::Review));
     on_key("ctrl+r", move |_| ui.sync_pressed());
+    on_key("ctrl+shift+k", move |_| ui.refresh_live());
     on_key("ctrl+u", move |_| ui.go(Page::Upload));
     on_key("ctrl+,", move |_| ui.go(Page::Settings));
     on_key("ctrl+k", move |_| if !ui.wiz.open.get_untracked() { ui.palette.toggle(ui) });
@@ -489,6 +539,19 @@ fn keys(ui: Ui) {
 // the header and the page
 // ---------------------------------------------------------------------------
 
+/// What the server's answer to a live refresh says on the pill.
+fn live_result(r: Result<anser_core::client::RefreshReport, String>) -> Live {
+    match r {
+        Err(e) => Live::Failed("Refresh failed".into(), e),
+        Ok(r) if r.sources.iter().all(|s| s.ok) => Live::Done(r.summary()),
+        Ok(r) => {
+            let failed: Vec<&str> = r.sources.iter().filter(|s| !s.ok).map(|s| s.name()).collect();
+            let label = if let [one] = failed[..] { format!("{one} not updated") } else { format!("{} sources not updated", failed.len()) };
+            Live::Failed(label, r.problems())
+        }
+    }
+}
+
 /// The sync pill's state: its dot's color, what it says, and its tooltip.
 /// The last sync was turned away: the server doesn't know this device (it
 /// was signed out from another one, say).
@@ -497,19 +560,27 @@ fn signed_out(ui: Ui) -> bool {
 }
 
 pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
+    let live = ui.live.get();
     match ui.sync.get() {
             _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
                 "Demo data: the demo household, made up. Leave the demo for your own copy (the account menu).".to_owned()),
+            Sync::Running if live == Live::Running => (current_theme().muted_foreground, "Asking your accounts…".to_owned(),
+                "The server is fetching from the exchanges, the broker and the price feeds. This can take a minute.".to_owned()),
             Sync::Running => (current_theme().muted_foreground, "Syncing…".to_owned(), "Pulling a fresh copy from the server.".to_owned()),
             Sync::Failed(_) if signed_out(ui) => (ui::tok("warning"), "Signed out: sign in".to_owned(),
                 "The server doesn't know this device any more, so the copy here no longer updates. Press to sign in again.".to_owned()),
             Sync::Failed(e) => (ui::money_out(), "Sync failed".to_owned(), format!("{e}. Press to try again, or open Doctor.")),
+            Sync::Idle if matches!(live, Live::Done(_) | Live::Failed(..)) => match live {
+                Live::Failed(label, why) => (ui::tok("warning"), label, format!("{why}. Press to open Data sources.")),
+                Live::Done(took) => (ui::money_in(), "All sources updated".to_owned(), took),
+                Live::Idle | Live::Running => unreachable!("matched above"),
+            },
             Sync::Idle => ui.store.with_untracked(|s| match s {
                 Some(Ok(s)) => match s.bundle.generated_at() {
                     Some(ms) => {
                         let hours = (chrono::Utc::now().timestamp_millis() - ms).max(0) / 3_600_000;
                         let c = if hours <= 24 { ui::money_in() } else { ui::tok("warning") };
-                        (c, format!("{} from {}", if ui::WEB { "Data" } else { "Copy" }, ago(ms)), "Press to sync (Ctrl+R).".to_owned())
+                        (c, format!("{} from {}", if ui::WEB { "Data" } else { "Copy" }, ago(ms)), "Press to sync (Ctrl+R). Ctrl+Shift+K asks your accounts for new data first.".to_owned())
                     }
                     None => (current_theme().muted_foreground, "Never synced".into(), "Press to sync (Ctrl+R).".into()),
                 },
@@ -653,6 +724,7 @@ fn settings_page(ui: Ui, s: Option<&Rc<store::Store>>) -> Vec<AnyElement> {
         look: Rc::new(move |k, v| ui.set_look(k, v)),
         zoom: Rc::new(move |z| ui.set_zoom(z)),
         sync_now: Rc::new(move || ui.sync_now()),
+        refresh_live: Rc::new(move || ui.refresh_live()),
         paired: Rc::new(move || ui.doc.stale()),
         doctor: Rc::new(move || ui.go(Page::Doctor)),
         upload: Rc::new(move || ui.go(Page::Upload)),
@@ -691,4 +763,25 @@ fn missing(m: &Missing, ui: Ui) -> View {
             .child(ui::button("Set up a server", None, ui::Btn::Outline, move || ui.wiz.open_fresh(true)))
             // look around first: made-up data, nothing sent anywhere
             .child(ui::button("Just try it", None, ui::Btn::Ghost, move || ui.wiz.try_demo()))))
+}
+
+#[cfg(test)]
+mod tests {
+    use anser_core::client::{RefreshReport, RefreshSource};
+
+    use super::{Live, live_result};
+
+    fn source(name: &str, error: Option<&str>) -> RefreshSource {
+        RefreshSource { source: name.into(), ok: error.is_none(), ms: 1200, error: error.map(String::from) }
+    }
+
+    #[test]
+    fn a_live_refresh_names_the_source_that_failed() {
+        let of = |sources: Vec<RefreshSource>| live_result(Ok(RefreshReport { ok: false, ms: 0, sources }));
+        assert!(of(vec![source("okx", None), source("ibkr", None)]) == Live::Done("Live: OKX 1.2s, IBKR 1.2s".into()));
+        assert!(of(vec![source("okx", None), source("ibkr", Some("Token has expired."))])
+            == Live::Failed("IBKR not updated".into(), "IBKR: Token has expired".into()));
+        assert!(matches!(of(vec![source("okx", Some("a")), source("ibkr", Some("b"))]), Live::Failed(l, _) if l == "2 sources not updated"));
+        assert!(live_result(Err("offline".into())) == Live::Failed("Refresh failed".into(), "offline".into()));
+    }
 }

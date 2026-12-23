@@ -259,7 +259,7 @@ fn status_line(st: &Value) -> Option<View> {
     Some(view().gap(px(2.0))
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(ui::dot(if configured { ui::money_in() } else { theme().muted_foreground }, 7.0))
-            .child(ui::caption_wrap(line)))
+            .child(ui::caption_wrap(line).flex_1().min_w(px(0.0))))
         .when_some(st["last_error"].as_str().map(String::from), |d, e| d.child(ui::caption_wrap(format!("Last fetch failed: {e}")).text_color(ui::money_out()))))
 }
 
@@ -368,8 +368,10 @@ fn accounts(src: Src, changed: Rc<dyn Fn()>) -> Option<View> {
     Some(card.child(ui::caption_wrap("Where each account is: its rows place you there, so trips are told from home. By currency: a JPY account was spent in Japan.").pt(px(4.0))))
 }
 
-/// The tab: `changed` runs after a save, a remove or a country (the app syncs).
-pub fn render(src: Src, changed: Rc<dyn Fn()>) -> View {
+/// The tab: `changed` runs after a remove, a country or a new source's save
+/// (the app syncs); `fetch` has the server ask the sources again, also after
+/// a key was replaced. `fetching`: a sync or a fetch is under way.
+pub fn render(src: Src, changed: Rc<dyn Fn()>, fetch: Rc<dyn Fn()>, fetching: bool) -> View {
     if !src.loaded.get_untracked() {
         src.refresh();
     }
@@ -397,13 +399,17 @@ pub fn render(src: Src, changed: Rc<dyn Fn()>) -> View {
                     move || src.edit(&e2))))
                 .when(in_store && !open, |d| d.child(ui::button("Remove", None, Btn::Ghost, move || src.remove(k2.clone(), ch.clone())))))
             .when_some(status_line(&st), |d, l| d.child(l))
-            .when(open, |d| d.child(form(src, &entry, &st, changed.clone()))));
+            .when(open, |d| d.child(form(src, &entry, &st, if configured { fetch.clone() } else { changed.clone() }))));
     }
     // a form's note sits under its buttons; with none open, under the list
     let list = list.when_some(note(src.note.get()).filter(|_| editing.is_none()), |d, n| d.child(n))
         .child(ui::caption_wrap("Read-only keys only. They are tested before they are saved, kept encrypted on the server, and never shown again."));
+    let any = src.entries().iter().any(|e| src.state(e["key"].as_str().unwrap_or(""))["configured"] == json!(true));
     view().gap(px(sp::M)).max_w(px(820.0))
         .child(ui::section("API sources", "keys the server fetches with"))
+        .when(any, |d| d.child(view().flex_row().flex_wrap().items_center().gap(px(10.0))
+            .child(ui::button(if fetching { "Fetching…" } else { "Fetch now" }, Some("rotate-cw"), Btn::Outline, move || fetch()))
+            .child(ui::caption_wrap("Asks every source for new data. The server also does it by itself once a day.").flex_1().min_w(px(220.0)))))
         .child(list)
         .when_some(accounts(src, changed), |d, a| d.child(ui::section("Account countries", "where each account is, for trips")).child(a))
 }

@@ -11,7 +11,6 @@
 //!   theme.toml when it is applied, and a preview that writes the owner's
 //!   file on every arrow key is not worth it. Enter applies, the check mark
 //!   says which one is current.
-//! - "Refresh live data" is left out: this app has no such action yet.
 //! - No `ANSER_DESKTOP_PALETTE` env seeding and no Ctrl+Enter plot: the
 //!   first was a GPUI screenshot aid, the second needs the plot dialog.
 //! - Privacy is an action ("Hide / show amounts"), as the sidebar has it.
@@ -40,13 +39,15 @@ const ROW: f32 = 36.0;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
     SyncNow,
+    RefreshLive,
     ToggleMode,
     TogglePrivacy,
 }
 
 /// (action, label, icon, extra keywords)
-const ACTIONS: [(Action, &str, &str, &[&str]); 3] = [
-    (Action::SyncNow, "Sync now", "refresh-cw", &["refresh", "pull", "update"]),
+const ACTIONS: [(Action, &str, &str, &[&str]); 4] = [
+    (Action::SyncNow, "Sync now", "rotate-cw", &["refresh", "pull", "update"]),
+    (Action::RefreshLive, "Fetch from your accounts", "cloud", &["sync", "refresh", "live", "force", "update", "crypto", "ibkr", "okx", "binance", "prices", "broker"]),
     (Action::ToggleMode, "Toggle dark / light", "sun", &["theme", "mode", "dark", "light"]),
     (Action::TogglePrivacy, "Hide / show amounts", "eye-off", &["privacy", "private", "hide", "show", "amounts", "mask"]),
 ];
@@ -187,6 +188,7 @@ impl Pal {
         match e {
             Entry::Page(p) => ui.go(p),
             Entry::Action(Action::SyncNow) => ui.sync_pressed(),
+            Entry::Action(Action::RefreshLive) => ui.refresh_live(),
             Entry::Action(Action::ToggleMode) => ui.toggle_dark(),
             Entry::Action(Action::TogglePrivacy) => ui.toggle_private(),
             Entry::Theme(Choice::Palette(id), ..) => ui.set_look("palette", id.into()),
@@ -458,7 +460,7 @@ mod tests {
     #[test]
     fn the_arrow_keys_walk_the_groups_top_to_bottom() {
         let r = filter("sync", all(), &[], "", "");
-        assert_eq!(r.flat(), [&Entry::Action(Action::SyncNow)]);
+        assert_eq!(r.flat(), [&Entry::Action(Action::SyncNow), &Entry::Action(Action::RefreshLive)]);
         let r = filter("", all(), &[], "", "");
         assert_eq!(r.flat().len(), r.pages.len() + r.actions.len());
         assert_eq!(r.flat()[r.pages.len()], &Entry::Action(Action::SyncNow));

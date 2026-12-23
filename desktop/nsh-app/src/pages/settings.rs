@@ -82,7 +82,7 @@ pub struct Set {
     server: Signal<String>,
     conn: Signal<Conn>,
     note: Signal<Option<String>>,
-    src: super::sources::Src,
+    pub(crate) src: super::sources::Src,
     pub mcp: super::assistants::Mcp,
     home: super::home_setup::Home,
     pub(crate) acct: super::account::Acct,
@@ -176,6 +176,8 @@ pub struct Hooks {
     pub look: Rc<dyn Fn(&str, toml::Value)>,
     pub zoom: Rc<dyn Fn(f32)>,
     pub sync_now: Rc<dyn Fn()>,
+    /// the server fetches from the sources first, then a sync
+    pub refresh_live: Rc<dyn Fn()>,
     /// this device paired (Doctor's checks are stale)
     pub paired: Rc<dyn Fn()>,
     pub doctor: Rc<dyn Fn()>,
@@ -280,7 +282,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: ans
             }), setup)
         }
         Tab::Data => view().gap(px(sp::M))
-            .child(super::sources::render(set.src, hooks.sync_now.clone()))
+            .child(super::sources::render(set.src, hooks.sync_now.clone(), hooks.refresh_live.clone(), hooks.sync.get() == Sync::Running))
             .child(ui::section("Downloads", "new bank exports, suggested"))
             .child(hooks.dl.settings_card()),
         Tab::Supported => super::supported::render(set.src, set.open, &caps, super::supported::Go {
