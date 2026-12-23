@@ -1,41 +1,65 @@
 //! Crypto profit / holdings math (plus the crypto export load): DCA profit (DCA-only and all-in), monthly
 //! invested vs value, the transfer-proof monthly market rows behind the
 //! Investments TWR, and holdings per exchange.
+//!
+//! What a coin cost is decided once, when the ledger is loaded (`set_flows`):
+//! every event gets the money it put into crypto (`Event::flow`), and the
+//! Crypto page, Investments, Holdings and the MCP tools all add up that one
+//! figure. Coins sent somewhere the app doesn't follow leave at their value,
+//! coins that arrive from there come in at theirs, and a move between two of
+//! the owner's own wallets is neither.
 
 use std::collections::HashMap;
 
 use rusqlite::Connection;
 use serde_json::{json, Map, Value};
 
+use super::fx::Rates;
 use super::{get_f64, get_str, month_date, ms_to_ym, next_month, num, r2, ym_of};
 
 pub const ASSETS: [&str; 3] = ["BTC", "ETH", "BNB"];
-/// stable-funded buys
-const BUY_KINDS: [&str; 4] = ["convert-in", "auto-invest", "fiat", "p2p-buy"];
-const SELL_ALL: [&str; 4] = ["convert-out", "spot-sell", "p2p-sell", "fiat-sell"];
+/// Trades that only go one way, and the ones the sign tells apart: a coin
+/// used to pay for another (`spot-quote`) and Revolut's old ledger.
+const BUY_KINDS: [&str; 5] = ["convert-in", "auto-invest", "fiat", "p2p-buy", "spot-buy"];
+const SELL_KINDS: [&str; 4] = ["convert-out", "spot-sell", "p2p-sell", "fiat-sell"];
+const EITHER_KINDS: [&str; 2] = ["spot-quote", "revolut-btc"];
+/// Coins on their way between wallets.
+const MOVE_KINDS: [&str; 4] = ["withdraw", "deposit", "transfer-in", "trezor-tx"];
+/// Coins that came or went without money: income, fees, and what the
+/// exchange holds that its history doesn't explain.
+const FREE_KINDS: [&str; 3] = ["reward", "spot-fee", "asset-adjust"];
+/// What counts as a dollar when it pays for a trade.
+const DOLLARS: [&str; 7] = ["USD", "USDT", "USDC", "BUSD", "FDUSD", "TUSD", "DAI"];
+const DAY_MS: i64 = 86_400_000;
 
-/// BUY_ALL: every buy that is money put in (stable-funded + spot buys).
-pub fn is_buy(kind: &str) -> bool {
-    BUY_KINDS.contains(&kind) || kind == "spot-buy"
+pub fn is_trade(kind: &str) -> bool {
+    BUY_KINDS.contains(&kind) || SELL_KINDS.contains(&kind) || EITHER_KINDS.contains(&kind)
 }
 
-fn is_stack(kind: &str) -> bool {
-    is_buy(kind) || kind == "reward"
-}
-
-fn is_sell(kind: &str) -> bool {
-    SELL_ALL.contains(&kind)
-}
-
-/// One crypto_events row: [ts, asset, delta, usd, kind, detail, exchange].
-#[derive(Clone, Debug)]
+/// One crypto_events row.
+#[derive(Clone, Debug, Default)]
 pub struct Event {
     pub ts: i64,
     pub asset: String,
     pub delta: f64,
+    /// what the coins cost, brought or were worth, in USD
     pub usd: Option<f64>,
     pub kind: String,
+    pub detail: String,
     pub exchange: String,
+    /// the money it put into crypto (+) or took out (-), in USD and in the
+    /// base currency at that month's rate; see `set_flows`
+    pub flow: f64,
+    pub flow_base: f64,
+}
+
+impl Event {
+    fn is_buy(&self) -> bool {
+        is_trade(&self.kind) && self.delta > 0.0
+    }
+    fn is_sell(&self) -> bool {
+        is_trade(&self.kind) && self.delta < 0.0
+    }
 }
 
 pub struct Export {
@@ -45,9 +69,9 @@ pub struct Export {
 }
 
 /// The crypto ledger and monthly closes.
-pub fn load_export(conn: &Connection) -> Export {
-    let events = conn
-        .prepare_cached("SELECT ts, asset, delta, usd, kind, exchange FROM crypto_events ORDER BY ts")
+pub fn load_export(conn: &Connection, rates: &Rates) -> Export {
+    let mut events: Vec<Event> = conn
+        .prepare_cached("SELECT ts, asset, delta, usd, kind, exchange, detail FROM crypto_events ORDER BY ts")
         .and_then(|mut s| {
             s.query_map([], |r| {
                 Ok(Event {
@@ -57,6 +81,8 @@ pub fn load_export(conn: &Connection) -> Export {
                     usd: get_f64(r, 3),
                     kind: get_str(r, 4).unwrap_or_default(),
                     exchange: get_str(r, 5).unwrap_or_default(),
+                    detail: get_str(r, 6).unwrap_or_default(),
+                    ..Event::default()
                 })
             })?
             .collect()
@@ -70,20 +96,81 @@ pub fn load_export(conn: &Connection) -> Export {
             }
         }
     }
+    set_flows(&mut events, &pm, rates);
     Export { events, prices_monthly: pm }
 }
 
-/// cash_flow_usd: net money one event puts INTO crypto (a buy or a deposit
-/// from elsewhere at its deposit-date cost, minus a sell's proceeds).
-pub fn cash_flow_usd(kind: &str, delta: f64, usd: Option<f64>) -> f64 {
-    let Some(usd) = usd.filter(|u| *u != 0.0) else { return 0.0 };
-    if delta > 0.0 && (is_buy(kind) || kind == "deposit") {
-        usd
-    } else if delta < 0.0 && is_sell(kind) {
-        -usd
-    } else {
-        0.0
+/// Give every event its `flow`: a buy what was paid, a sell what it brought,
+/// and coins arriving from or leaving for a wallet the app doesn't follow
+/// their value. Moves between the owner's own wallets and free coins are 0.
+/// Without an amount of its own an event is valued at that month's close.
+fn set_flows(events: &mut [Event], prices: &HashMap<String, HashMap<String, f64>>, rates: &Rates) {
+    let own = own_moves(events);
+    for (e, own) in events.iter_mut().zip(own) {
+        if own || e.delta == 0.0 || FREE_KINDS.contains(&e.kind.as_str()) || !ASSETS.contains(&e.asset.as_str()) {
+            continue;
+        }
+        let ym = ms_to_ym(e.ts);
+        let usd = paid_usd(e, rates, &ym).unwrap_or_else(|| {
+            let closes = prices.get(&e.asset);
+            // the last close by then, or the first one there is
+            let by_then = closes.and_then(|c| c.iter().filter(|(m, _)| **m <= ym).max_by_key(|(m, _)| m.as_str()));
+            let close = by_then.or_else(|| closes.and_then(|c| c.iter().min_by_key(|(m, _)| m.as_str())));
+            close.map(|(_, c)| c * e.delta.abs()).unwrap_or(0.0)
+        });
+        if usd > 0.0 {
+            e.usd = Some(usd);
+            e.flow = usd.copysign(e.delta);
+            e.flow_base = e.flow * rates.rate("USD", &ym);
+        }
     }
+}
+
+/// The two ends of each move between wallets the app follows: coins leaving
+/// one venue and the same coins (less the fee) reaching another within four
+/// days. A venue's clock can be a little behind the chain's.
+fn own_moves(events: &[Event]) -> Vec<bool> {
+    let mut own = vec![false; events.len()];
+    let moves: Vec<usize> = (0..events.len()).filter(|i| MOVE_KINDS.contains(&events[*i].kind.as_str())).collect();
+    for &i in &moves {
+        let to = &events[i];
+        if to.delta <= 0.0 {
+            continue;
+        }
+        let from = moves.iter().copied().find(|&j| {
+            let from = &events[j];
+            from.delta < 0.0
+                && !own[j]
+                && from.asset == to.asset
+                && from.exchange != to.exchange
+                && (from.delta + to.delta).abs() <= (to.delta * 0.02).max(1e-6)
+                && (-DAY_MS / 12..=4 * DAY_MS).contains(&(to.ts - from.ts))
+        });
+        if let Some(j) = from {
+            own[i] = true;
+            own[j] = true;
+        }
+    }
+    own
+}
+
+/// The event's own amount in USD. The exchanges record a trade's amount in
+/// the currency that paid for it, which `detail` names; Revolut's ledger has
+/// it in `detail` alone ("... | exchange_out=GBP 50.00").
+fn paid_usd(e: &Event, rates: &Rates, ym: &str) -> Option<f64> {
+    let in_usd = |ccy: &str, amount: f64| {
+        if DOLLARS.contains(&ccy) {
+            return Some(amount);
+        }
+        let (rate, usd) = (rates.rate(ccy, ym), rates.rate("USD", ym));
+        (rate > 0.0 && usd > 0.0).then(|| amount * rate / usd)
+    };
+    if let Some((_, paid)) = e.detail.split_once("exchange_out=") {
+        let (ccy, amount) = paid.trim().split_once(' ')?;
+        return in_usd(ccy, amount.replace(',', "").trim().parse::<f64>().ok()?.abs());
+    }
+    let amount = e.usd.map(f64::abs).filter(|u| *u > 0.0)?;
+    if is_trade(&e.kind) && !e.detail.is_empty() { in_usd(&e.detail, amount) } else { Some(amount) }
 }
 
 /// An insertion-ordered float map (missing keys read as 0).
@@ -120,6 +207,8 @@ pub struct MonthRow {
     /// None = the JSON integer 0 (a sum over nothing)
     pub total_invested: Option<f64>,
     pub total_value: Option<f64>,
+    /// net money in so far, every event's `flow`
+    pub net_in: f64,
     pub btc_coins: f64,
     pub btc_invested: f64,
     pub btc_dep_coins: f64,
@@ -133,6 +222,7 @@ impl MonthRow {
         m.insert("month".into(), json!(self.month));
         m.insert("total_invested".into(), n0(self.total_invested));
         m.insert("total_value".into(), n0(self.total_value));
+        m.insert("net_in".into(), num(r2(self.net_in)));
         m.insert("BTC_coins".into(), num(self.btc_coins));
         m.insert("BTC_invested".into(), num(self.btc_invested));
         m.insert("BTC_dep_coins".into(), num(self.btc_dep_coins));
@@ -155,6 +245,10 @@ pub struct MarketRow {
     pub priced: bool,
 }
 
+/// One coin's figures. The plain ones are about the buys (what they cost,
+/// what those coins are worth now, wherever they went); `*_allin` is about
+/// the coins held: net money in against their value, so it matches
+/// Investments and Holdings.
 pub struct Profit {
     pub invested: f64,
     pub bought: f64,
@@ -168,10 +262,13 @@ pub struct Profit {
     pub deposited: f64,
     pub withdrawn: f64,
     pub invested_allin: f64,
+    /// `invested_allin` in the base currency, each flow at its month's rate
+    pub invested_base: f64,
     pub owned_allin: f64,
     pub value_allin: f64,
     pub profit_allin: f64,
     pub roi_allin: f64,
+    /// what the coins held cost each, on average
     pub avg_allin: f64,
 }
 
@@ -240,6 +337,7 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
     let mut market_rows = Vec::with_capacity(all_months.len());
     let mut prev: Option<usize> = None;
     let mut ei = 0;
+    let mut net_in = 0.0;
     for (mi, m) in all_months.iter().enumerate() {
         let mut q0: OMap<String> = OMap::default();
         for ((_, a), v) in &net.0 {
@@ -253,17 +351,19 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
             if !assets.contains(&e.asset) {
                 continue;
             }
-            let cf = cash_flow_usd(&e.kind, e.delta, e.usd);
-            if cf != 0.0 || e.kind == "reward" {
+            net_in += e.flow;
+            // coins sent away stay in the month's return: they were held
+            // until then, and leave at the month's close
+            if e.flow > 0.0 || (e.is_sell() && e.flow != 0.0) || e.kind == "reward" {
                 traded.add(&e.asset, e.delta);
-                flow_usd += cf;
+                flow_usd += e.flow;
             }
             net.add(&(e.exchange.clone(), e.asset.clone()), e.delta);
             if e.delta > 0.0 {
-                if is_stack(&e.kind) {
+                if e.is_buy() || e.kind == "reward" {
                     stack.add(&e.asset, e.delta);
                 }
-                if is_buy(&e.kind) {
+                if e.is_buy() {
                     if let Some(u) = e.usd.filter(|u| *u != 0.0) {
                         invested.add(&e.asset, u);
                     }
@@ -282,6 +382,7 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
             month: m.clone(),
             total_invested,
             total_value,
+            net_in,
             btc_coins: stack.touch(&btc),
             btc_invested: invested.touch(&btc),
             btc_dep_coins: depq.touch(&btc),
@@ -316,7 +417,7 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
     // spend bars: every buy, per month
     let mut spend: std::collections::BTreeMap<String, OMap<String>> = std::collections::BTreeMap::new();
     for e in &events {
-        if is_buy(&e.kind) && e.delta > 0.0 && assets.contains(&e.asset) {
+        if e.is_buy() && assets.contains(&e.asset) {
             if let Some(u) = e.usd.filter(|u| *u != 0.0) {
                 spend.entry(ms_to_ym(e.ts)).or_default().add(&e.asset, u);
             }
@@ -343,8 +444,13 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
         proceeds: f64,
         sold: f64,
         dep: f64,
-        dep_cost: f64,
         wd: f64,
+        flow: f64,
+        flow_base: f64,
+        /// the coins held and what they cost: selling or sending some away
+        /// takes their share of the cost with them
+        qty: f64,
+        cost: f64,
     }
     let mut acc: HashMap<&str, Acc> = HashMap::new();
     for e in &events {
@@ -352,19 +458,29 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
             continue;
         }
         let a = acc.entry(e.asset.as_str()).or_default();
-        if is_buy(&e.kind) && e.delta > 0.0 {
+        a.flow += e.flow;
+        a.flow_base += e.flow_base;
+        if e.flow < 0.0 {
+            a.cost *= if a.qty > 0.0 { (1.0 + e.delta / a.qty).max(0.0) } else { 0.0 };
+        } else {
+            a.cost += e.flow;
+        }
+        // one wallet to another: still held, on the way too
+        if e.flow != 0.0 || !MOVE_KINDS.contains(&e.kind.as_str()) {
+            a.qty = (a.qty + e.delta).max(0.0);
+        }
+        if e.is_buy() {
             a.bought += e.delta;
             if let Some(u) = e.usd.filter(|u| *u != 0.0) {
                 a.inv += u;
             }
-        } else if is_sell(&e.kind) && e.delta < 0.0 {
+        } else if e.is_sell() {
             a.sold += -e.delta;
             if let Some(u) = e.usd.filter(|u| *u != 0.0) {
                 a.proceeds += u;
             }
         } else if e.kind == "deposit" {
             a.dep += e.delta;
-            a.dep_cost += e.usd.unwrap_or(0.0);
         } else if e.kind == "withdraw" {
             a.wd += -e.delta;
         }
@@ -378,10 +494,9 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
         let px = live(a);
         let val = owned * px;
         let pf = val + realized - c.inv;
-        let inv_ai = c.inv + c.dep_cost;
-        let owned_ai = owned + c.dep;
+        let owned_ai = net.0.iter().filter(|((_, aa), _)| aa == a).fold(0.0, |acc, (_, v)| acc + v.max(0.0));
         let val_ai = owned_ai * px;
-        let pf_ai = val_ai + realized - inv_ai;
+        let pf_ai = val_ai - c.flow;
         profit.push((a.to_string(), Profit {
             invested: c.inv,
             bought: c.bought,
@@ -394,29 +509,27 @@ pub fn compute(export: &Export, price: &[(String, f64)], cur_month: &str) -> Opt
             avg: if c.bought != 0.0 { c.inv / c.bought } else { 0.0 },
             deposited: c.dep,
             withdrawn: c.wd,
-            invested_allin: inv_ai,
+            invested_allin: c.flow,
+            invested_base: c.flow_base,
             owned_allin: owned_ai,
             value_allin: val_ai,
             profit_allin: pf_ai,
-            roi_allin: if inv_ai != 0.0 { pf_ai / inv_ai * 100.0 } else { 0.0 },
-            avg_allin: if c.bought + c.dep != 0.0 { inv_ai / (c.bought + c.dep) } else { 0.0 },
+            roi_allin: if c.flow > 0.0 { pf_ai / c.flow * 100.0 } else { 0.0 },
+            avg_allin: if owned_ai > 1e-8 { c.cost / owned_ai } else { 0.0 },
         }));
     }
     let s = |f: fn(&Profit) -> f64| profit.iter().fold(0.0, |acc, (_, p)| acc + f(p));
     let (ti, tv, tr) = (s(|p| p.invested), s(|p| p.value), s(|p| p.realized));
     let tp = tv + tr - ti;
     let (ai_inv, ai_val) = (s(|p| p.invested_allin), s(|p| p.value_allin));
-    let ai_tp = ai_val + tr - ai_inv;
+    let ai_tp = ai_val - ai_inv;
     let totals = json!({
         "invested": num(ti), "value": num(tv), "realized": num(tr), "profit": num(tp),
         "roi": num(if ti != 0.0 { tp / ti * 100.0 } else { 0.0 }),
-        "invested_allin": num(ai_inv), "value_allin": num(ai_val), "profit_allin": num(ai_tp),
-        "roi_allin": num(if ai_inv != 0.0 { ai_tp / ai_inv * 100.0 } else { 0.0 }),
+        "invested_allin": num(ai_inv), "invested_base": num(s(|p| p.invested_base)), "value_allin": num(ai_val), "profit_allin": num(ai_tp),
+        "roi_allin": num(if ai_inv > 0.0 { ai_tp / ai_inv * 100.0 } else { 0.0 }),
     });
-    let held = ASSETS
-        .iter()
-        .map(|a| (a.to_string(), net.0.iter().filter(|((_, aa), _)| aa == a).fold(0.0, |acc, (_, v)| acc + v.max(0.0))))
-        .collect();
+    let held = profit.iter().map(|(a, p)| (a.clone(), p.owned_allin)).collect();
     Some(Computed { rows, market_rows, spend_rows, profit, held, totals, price: price.to_vec() })
 }
 
@@ -426,7 +539,8 @@ impl Profit {
                "owned": num(self.owned), "value": num(self.value), "profit": num(self.profit),
                "roi": num(self.roi), "price": num(self.price), "avg": num(self.avg),
                "deposited": num(self.deposited), "withdrawn": num(self.withdrawn),
-               "invested_allin": num(self.invested_allin), "owned_allin": num(self.owned_allin),
+               "invested_allin": num(self.invested_allin), "invested_base": num(self.invested_base),
+               "owned_allin": num(self.owned_allin),
                "value_allin": num(self.value_allin), "profit_allin": num(self.profit_allin),
                "roi_allin": num(self.roi_allin), "avg_allin": num(self.avg_allin)})
     }
@@ -470,8 +584,8 @@ impl Computed {
     }
 
     /// The export bundle's crypto section: per held coin qty/value (every
-    /// venue) next to the DCA notions (invested/avg/profit, *_allin adds
-    /// deposits); dust below a satoshi is dropped.
+    /// venue) next to the buys' figures (invested/avg/profit) and the held
+    /// coins' (*_allin, see `Profit`); dust below a satoshi is dropped.
     pub fn bundle_json(&self, stale: bool, as_of: Option<&str>) -> Value {
         let mut assets = Map::new();
         for (a, p) in &self.profit {
@@ -483,12 +597,113 @@ impl Computed {
                 "qty": num(qty), "price": num(p.price), "value": num(r2(qty * p.price)),
                 "invested": num(r2(p.invested)), "avg": num(r2(p.avg)), "profit": num(r2(p.profit)),
                 "roi": num(r2(p.roi)), "realized": num(r2(p.realized)),
-                "invested_allin": num(r2(p.invested_allin)), "avg_allin": num(r2(p.avg_allin)),
+                "invested_allin": num(r2(p.invested_allin)), "invested_base": num(r2(p.invested_base)),
+                "avg_allin": num(r2(p.avg_allin)),
                 "profit_allin": num(r2(p.profit_allin)), "roi_allin": num(r2(p.roi_allin)),
                 "bought": num(p.bought), "owned": num(p.owned), "owned_allin": num(p.owned_allin)}));
         }
         json!({"totals": self.totals, "price": price_json(&self.price),
                "rows": self.rows.iter().map(MonthRow::json).collect::<Vec<_>>(),
                "assets": assets, "prices_stale": stale, "prices_as_of": as_of})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+
+    /// (venue, date, asset, delta, usd, kind, detail)
+    type Row<'a> = (&'a str, &'a str, &'a str, f64, Option<f64>, &'a str, &'a str);
+
+    /// BTC closes: 100 in January, 200 in February, 400 in March; one USD is
+    /// 8 HKD, one GBP 10.
+    fn export(rows: &[Row]) -> Export {
+        let conn = db::memory().unwrap();
+        for (venue, date, asset, delta, usd, kind, detail) in rows {
+            let ts = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap().and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp_millis();
+            db::insert_crypto_events(&conn, venue, &[db::Event::new(ts, asset, *delta, *usd, kind, detail)]).unwrap();
+        }
+        for (month, close) in [("2025-01", 100.0), ("2025-02", 200.0), ("2025-03", 400.0)] {
+            conn.execute("INSERT INTO crypto_prices_monthly (asset, month, close) VALUES ('BTC', ?, ?)", rusqlite::params![month, close]).unwrap();
+        }
+        for (base, rate) in [("USD", 8.0), ("GBP", 10.0)] {
+            conn.execute("INSERT INTO fx_rates (month, base, quote, rate, fetched_at) VALUES ('2025-01-01', ?, 'HKD', ?, 0)", rusqlite::params![base, rate]).unwrap();
+        }
+        load_export(&conn, &Rates::load(&conn))
+    }
+
+    fn flows(rows: &[Row]) -> Vec<f64> {
+        export(rows).events.iter().map(|e| r2(e.flow)).collect()
+    }
+
+    fn btc(rows: &[Row], price: f64) -> (Computed, Profit) {
+        let mut c = compute(&export(rows), &[("BTC".into(), price)], "2025-03").unwrap();
+        let p = c.profit.remove(0).1;
+        (c, p)
+    }
+
+    #[test]
+    fn a_trade_counts_in_dollars_whatever_paid_for_it() {
+        assert_eq!(
+            flows(&[
+                ("binance", "2025-01-02", "BTC", 1.0, Some(90.0), "auto-invest", "USDC"),
+                ("binance", "2025-01-03", "BTC", 1.0, Some(80.0), "fiat", "GBP"), // £80 = $100
+                ("revolut", "2025-01-04", "BTC", 1.0, None, "revolut-btc", "Bought BTC with GBP | exchange_out=GBP 1,040.00"),
+                ("binance", "2025-01-05", "BTC", 1.0, None, "convert-in", "ADA"), // no amount: the month's close
+                ("binance", "2025-02-01", "BTC", -1.0, Some(190.0), "spot-sell", "USDT"),
+                ("binance", "2025-02-02", "BTC", -1.0, None, "convert-out", "ADA"),
+                ("binance", "2025-02-03", "BTC", 0.1, Some(0.0), "reward", "Flexible"),
+                ("binance", "2025-02-04", "BTC", 0.2, None, "asset-adjust", "reconcile"),
+                ("binance", "2025-02-05", "ADA", 5.0, Some(3.0), "spot-buy", "USDT"), // not a coin the pages follow
+            ]),
+            [90.0, 100.0, 1300.0, 100.0, -190.0, -200.0, 0.0, 0.0, 0.0]
+        );
+    }
+
+    #[test]
+    fn only_coins_that_leave_or_reach_the_owners_wallets_are_money() {
+        assert_eq!(
+            flows(&[
+                ("binance", "2025-01-02", "BTC", 3.0, Some(270.0), "auto-invest", "USDC"),
+                // to the Trezor, less the network's fee
+                ("binance", "2025-02-01", "BTC", -1.0, Some(0.0), "withdraw", "bc1q"),
+                ("trezor", "2025-02-02", "BTC", 0.99, Some(180.0), "trezor-tx", "RECV txid=1"),
+                // nothing followed received this one, and one arrival can't be two
+                ("binance", "2025-02-03", "BTC", -0.99, Some(0.0), "withdraw", "bc1q"),
+                // from a wallet the app never saw
+                ("trezor", "2025-03-20", "BTC", 0.5, Some(190.0), "trezor-tx", "RECV txid=2"),
+            ]),
+            [270.0, 0.0, 0.0, -198.0, 190.0]
+        );
+    }
+
+    #[test]
+    fn coins_sent_away_are_no_loss() {
+        let rows: &[Row] = &[
+            ("binance", "2025-01-02", "BTC", 2.0, Some(200.0), "spot-buy", "USDT"),
+            ("binance", "2025-02-01", "BTC", -1.0, Some(0.0), "withdraw", "bc1q"),
+        ];
+        let (c, p) = btc(rows, 400.0);
+        // $200 in, $200 out at February's close; the coin left cost $100
+        assert_eq!((p.invested_allin, p.invested_base, p.owned_allin), (0.0, 0.0, 1.0));
+        assert_eq!((p.profit_allin, p.avg_allin), (400.0, 100.0));
+        assert_eq!(c.rows.iter().map(|r| r.net_in).collect::<Vec<_>>(), [200.0, 0.0, 0.0]);
+        // held all month, so the month's return has it, and no flow
+        let feb = &c.market_rows[1];
+        assert_eq!((feb.v0, feb.v1_traded, feb.flow), (200.0, 400.0, 0.0));
+        // the buys themselves: both coins, wherever they are
+        assert_eq!((p.invested, p.owned, p.avg), (200.0, 2.0, 100.0));
+    }
+
+    #[test]
+    fn a_move_between_own_wallets_changes_nothing() {
+        let mut rows: Vec<Row> = vec![("binance", "2025-01-02", "BTC", 2.0, Some(200.0), "spot-buy", "USDT")];
+        let (_, before) = btc(&rows, 400.0);
+        rows.push(("binance", "2025-02-01", "BTC", -1.0, Some(0.0), "withdraw", "bc1q"));
+        rows.push(("trezor", "2025-02-01", "BTC", 1.0, Some(200.0), "trezor-tx", "RECV txid=1"));
+        let (_, after) = btc(&rows, 400.0);
+        assert_eq!((after.invested_allin, after.profit_allin, after.avg_allin), (200.0, 600.0, 100.0));
+        assert_eq!((before.invested_allin, before.profit_allin, before.avg_allin), (200.0, 600.0, 100.0));
     }
 }

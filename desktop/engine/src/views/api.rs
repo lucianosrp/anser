@@ -171,7 +171,7 @@ pub fn get_spending(ctx: &Ctx, from: Option<&str>, to: Option<&str>) -> R {
     // crypto buys only exist in the exchange ledger
     let export = ctx.export();
     let crypto_flow: HashMap<String, f64> =
-        super::investments::crypto_monthly_flows_hkd(&rates, &export).into_iter().collect();
+        super::investments::crypto_monthly_flows_hkd(&export, true).into_iter().collect();
     let groups = an::merchant_groups(all);
     let mut fixed = an::fixed_merchants(&groups, &flags);
     let fv = an::fixed_variable_by_month(all, &fixed);

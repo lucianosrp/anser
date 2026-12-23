@@ -180,7 +180,7 @@ impl<'a> Ctx<'a> {
 
     /// The crypto ledger + monthly closes, read once.
     pub fn export(&self) -> Arc<crypto::Export> {
-        self.memo.export.get_or_init(|| cache::shared(self, "export", "", || crypto::load_export(self.conn))).clone()
+        self.memo.export.get_or_init(|| cache::shared(self, "export", "", || crypto::load_export(self.conn, &self.rates()))).clone()
     }
 
     /// Every bank ledger.
