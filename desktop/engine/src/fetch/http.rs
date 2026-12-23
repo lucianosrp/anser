@@ -8,8 +8,12 @@
 //!   structural instead of a convention.
 //! * URLs carrying secrets (the IBKR Flex token, signed Binance queries) are
 //!   never logged; errors name the path only.
+//!
+//! A request that got no answer because the name didn't resolve or the
+//! connection failed is tried again ([`ATTEMPTS`]): every one is a GET, and
+//! some hosts (IBKR's statement server) fail one lookup in nine.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
@@ -51,15 +55,45 @@ pub fn agent(timeout: Duration) -> ureq::Agent {
         .into()
 }
 
+/// How often a request is tried when the connection fails.
+const ATTEMPTS: u32 = 4;
+/// The wait before the second try; it doubles for each one after.
+const RETRY_PAUSE: Duration = Duration::from_millis(300);
+/// No new try once this much time has gone: the network is down, not flaky.
+const RETRY_FOR: Duration = Duration::from_secs(8);
+
+/// The connection failed before an answer came. A timeout isn't: the
+/// caller's whole wait is spent by then.
+fn no_connection(e: &ureq::Error) -> bool {
+    matches!(e, ureq::Error::Io(_) | ureq::Error::HostNotFound | ureq::Error::ConnectionFailed)
+}
+
+fn retrying<T, E>(retry: impl Fn(&E) -> bool, pause: Duration, mut call: impl FnMut() -> Result<T, E>) -> Result<T, E> {
+    let started = Instant::now();
+    let mut n = 1;
+    loop {
+        match call() {
+            Err(e) if n < ATTEMPTS && retry(&e) && started.elapsed() < RETRY_FOR => {
+                std::thread::sleep(pause * (1 << (n - 1)));
+                n += 1;
+            }
+            r => return r,
+        }
+    }
+}
+
 /// GET with extra headers. `what` names the request in errors (never the URL:
 /// it may carry a token or a signature).
 pub fn get(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], what: &str) -> Result<Resp> {
     ensure_online()?;
-    let mut req = agent.get(url);
-    for (k, v) in headers {
-        req = req.header(*k, *v);
-    }
-    let mut resp = req.call().map_err(|e| anyhow::anyhow!("{what}: {e}"))?;
+    let mut resp = retrying(no_connection, RETRY_PAUSE, || {
+        let mut req = agent.get(url);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        req.call()
+    })
+    .map_err(|e| anyhow::anyhow!("{what}: {e}"))?;
     let status = resp.status().as_u16();
     let retry_after = resp
         .headers()
@@ -107,6 +141,27 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_connection_is_tried_again_and_a_real_error_is_not() {
+        let run = |fail: u32, retry: bool| {
+            let mut n = 0;
+            let r = retrying(|_: &&str| retry, Duration::ZERO, || {
+                n += 1;
+                if n <= fail { Err("down") } else { Ok(n) }
+            });
+            (r, n)
+        };
+        assert_eq!(run(0, true), (Ok(1), 1));
+        assert_eq!(run(2, true), (Ok(3), 3));
+        assert_eq!(run(99, true), (Err("down"), ATTEMPTS));
+        assert_eq!(run(99, false), (Err("down"), 1));
+        // the error a name that doesn't resolve really gives
+        let direct: ureq::Agent = ureq::Agent::config_builder().proxy(None).timeout_global(Some(Duration::from_secs(5))).build().into();
+        let e = direct.get("http://anser.invalid/").call().unwrap_err();
+        assert!(no_connection(&e) || matches!(e, ureq::Error::Timeout(_)), "{e:?}");
+        assert!(!no_connection(&ureq::Error::StatusCode(500)));
+    }
 
     #[test]
     fn urlencode_is_form_encoding() {

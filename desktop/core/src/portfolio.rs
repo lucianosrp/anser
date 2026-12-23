@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, HashMap};
 use chrono::{Datelike as _, Duration, NaiveDate};
 use serde_json::Value;
 
-use crate::dca::{self, bar_of, BTC_WEEKLY};
+use crate::dca::{self, bar_of, BTC_DAILY, BTC_WEEKLY};
 use crate::invest::{Extra, HoldingPlan};
 use crate::jkb;
 use crate::ledger::{Bar, Ledger};
@@ -218,9 +218,18 @@ fn last_month_end(today: &str) -> String {
     date(today).and_then(|d| d.with_day(1)).map(|d| (d - Duration::days(1)).format("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
-/// The price return from the close on (or before) `since` to `now`, %.
+/// A close older than this many days before a date doesn't stand for it
+/// (weekends, long holidays and weekly candles are within it).
+const CLOSE_MAX_AGE: i64 = 14;
+
+/// The price return from the close on (or before) `since` to `now`, %. None
+/// when that close is too old: prices that stopped coming in give no return
+/// rather than the wrong one.
 pub fn ret_since(bars: &[Bar], since: &str, now: f64) -> Option<f64> {
     let i = bar_of(bars, since)?;
+    if bars[i].date < days_before(since, CLOSE_MAX_AGE) {
+        return None;
+    }
     let c = bars[i].close;
     (c > 0. && now > 0.).then(|| (now / c - 1.) * 100.)
 }
@@ -389,9 +398,12 @@ impl Portfolio {
             };
             if asset == "BTC" {
                 if let (Some(bars), Some(now)) = (ledger.bars.get(BTC_WEEKLY).filter(|v| !v.is_empty()), f(a, "price")) {
-                    h.ret_1w = ret_since(bars, &w1, now);
-                    h.ret_1m = ret_since(bars, &m1, now);
-                    h.ret_ytd = ret_since(bars, &y0, now);
+                    // on the daily closes: a weekly candle's close can be six
+                    // days after the date (older servers send only those)
+                    let days = ledger.bars.get(BTC_DAILY).filter(|v| !v.is_empty()).unwrap_or(bars);
+                    h.ret_1w = ret_since(days, &w1, now);
+                    h.ret_1m = ret_since(days, &m1, now);
+                    h.ret_ytd = ret_since(days, &y0, now);
                     h.spark = tail_closes(bars, 26, Some(now));
                     if let Some(d) = &btc {
                         // the plan doesn't see deposited coins: scale to what's held
@@ -700,6 +712,8 @@ mod tests {
         assert!((ret_since(&bars, "2026-09-26", 132.).unwrap() - 10.).abs() < 1e-9);
         // before the first bar: unknown
         assert!(ret_since(&bars, "2025-01-01", 132.).is_none());
+        // bars that stopped long before the date: unknown, not since they stopped
+        assert!(ret_since(&bars, "2026-12-17", 132.).is_none());
     }
 
     #[test]

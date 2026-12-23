@@ -148,6 +148,9 @@ pub fn refresh() {
     // fresh tickers (and maybe a new balance snapshot): re-price the views
     // now rather than on the next request
     crate::server::warm_views_async();
+    if crate::feed::refresh_btc_candles() {
+        crate::server::warm_views_async();
+    }
 }
 
 /// Start a background refresh unless one is running.
