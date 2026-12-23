@@ -188,7 +188,7 @@ impl Src {
                 Ok(resp) if resp.ok() => {
                     let v = resp.json();
                     self.close();
-                    self.note.set(Some((true, format!("Saved. {}", v["test"]["detail"].as_str().unwrap_or("")))));
+                    self.note.set(Some((true, format!("Saved. {} The server is fetching its data now.", v["test"]["detail"].as_str().unwrap_or("")))));
                     self.refresh();
                     changed();
                 }

@@ -125,12 +125,12 @@ fn not_installed() -> Reply {
 }
 
 /// A data request: ingest dropped files first, and start a background sync
-/// when the ledger is older than a day (the request answers now).
+/// of the sources that are due (the request answers now).
 fn data_request() {
     if let Some(badge) = auto_ingest() {
         log(&format!("[ingest] {}", badge["text"].as_str().unwrap_or_default()));
     }
-    syncer::maybe_autostart(syncer::last_fetch_ts_ms());
+    syncer::maybe_autostart();
 }
 
 /// A request header by name. An `X-Anser-*` one also answers to its name

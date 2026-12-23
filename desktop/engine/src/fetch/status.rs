@@ -8,6 +8,10 @@
 //! and the server's background sync all land here. Writes go through a temp
 //! file and a rename; a lost race between two writers loses one outcome,
 //! never the file.
+//!
+//! The daily sync goes by it too: [`SourceStatus::due_ms`] is when a source is
+//! to be fetched next, [`SourceStatus::problem`] what to tell the owner about
+//! one that stopped.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -56,6 +60,39 @@ pub struct Run {
 
 pub const RUNS_KEPT: usize = 20;
 
+const HOUR_MS: i64 = 3_600_000;
+/// A source is fetched a day after it last worked.
+const EVERY_MS: i64 = 24 * HOUR_MS;
+/// It should have worked again by now: the daily fetch and a retry are past.
+const LATE_MS: i64 = 26 * HOUR_MS;
+
+impl SourceStatus {
+    /// When this source is to be fetched next: a day after its last success
+    /// (`stored`: the newest answer in the db, for one from before this log),
+    /// at once for one never fetched. After a failure an hour later, then
+    /// two, four ... up to a day, so a network hiccup costs an hour and an
+    /// expired token doesn't hammer anyone.
+    pub fn due_ms(&self, stored: Option<i64>) -> i64 {
+        let daily = self.last_ok_ms.or(stored).map_or(0, |t| t + EVERY_MS);
+        let failed = self.runs.iter().rev().take_while(|r| !r.ok).count().max(self.last_error.is_some() as usize);
+        let retry = match self.last_attempt_ms {
+            Some(t) if failed > 0 => t + (HOUR_MS << (failed - 1).min(5)).min(EVERY_MS),
+            _ => 0,
+        };
+        daily.max(retry)
+    }
+
+    /// Why there is no new data, in words: the last fetch failed and the last
+    /// good one is over a day old. None while the retries may still fix it.
+    pub fn problem(&self, stored: Option<i64>, now_ms: i64) -> Option<String> {
+        let error = self.last_error.as_deref()?;
+        if self.last_ok_ms.or(stored).is_some_and(|t| now_ms - t < LATE_MS) {
+            return None;
+        }
+        Some(flex_error(error).map(|(_, _, words)| words.to_string()).unwrap_or_else(|| scrub(error, &[])))
+    }
+}
+
 pub fn path() -> PathBuf {
     config::data_dir().join("fetch_status.json")
 }
@@ -99,6 +136,18 @@ fn record_at(p: &Path, key: &str, started_ms: i64, result: &anyhow::Result<()>, 
             }
             Err(e) => s.last_error = Some(scrub(&format!("{e:#}"), secrets)),
         }
+    });
+}
+
+/// New keys were saved for `key`: what failed with the old ones doesn't count.
+pub fn forget_failures(key: &str) {
+    forget_failures_at(&path(), key);
+}
+
+fn forget_failures_at(p: &Path, key: &str) {
+    update(p, key, |s| {
+        s.last_error = None;
+        s.runs.retain(|r| r.ok);
     });
 }
 
@@ -178,6 +227,32 @@ mod tests {
     }
 
     #[test]
+    fn a_source_is_due_daily_and_retried_sooner_after_a_failure() {
+        const H: i64 = HOUR_MS;
+        let run = |ok| Run { ok, ..Default::default() };
+        assert_eq!(SourceStatus::default().due_ms(None), 0, "never fetched: now");
+        assert_eq!(SourceStatus::default().due_ms(Some(5 * H)), 29 * H, "from before the log");
+        let mut s = SourceStatus { last_ok_ms: Some(0), last_attempt_ms: Some(0), runs: vec![run(true)], ..Default::default() };
+        // another source's success, or a quick pull that moved the db, changes nothing
+        assert_eq!(s.due_ms(Some(20 * H)), 24 * H);
+        s.last_error = Some("ibkr: Flex SendRequest: error 1012: Token has expired.".into());
+        let mut waits = vec![];
+        for n in 0..7 {
+            s.last_attempt_ms = Some((100 + n) * H);
+            s.runs.push(run(false));
+            waits.push(s.due_ms(None) / H - (100 + n));
+        }
+        assert_eq!(waits, [1, 2, 4, 8, 16, 24, 24]);
+
+        assert_eq!(s.problem(None, 25 * H), None, "a retry may still fix it");
+        assert_eq!(s.problem(None, 26 * H).as_deref(), Some("The Flex token has expired (they last a year at most)."));
+        s.last_error = Some("okx: HTTP 401".into());
+        assert_eq!(s.problem(None, 26 * H).as_deref(), Some("okx: HTTP 401"));
+        s.last_error = None;
+        assert_eq!(s.problem(None, 99 * H), None);
+    }
+
+    #[test]
     fn record_and_load_roundtrip() {
         let dir = std::env::temp_dir().join(format!("anser-fetch-status-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -197,6 +272,11 @@ mod tests {
         assert!(all["okx"].runs.iter().all(|r| r.ok && r.started_ms == 2), "the oldest runs dropped first");
         assert_eq!((all["ibkr"].runs.len(), all["ibkr"].runs[0].ok, all["ibkr"].runs[1].ok), (2, false, true));
         assert!(all["ibkr"].last_ok_ms.is_some() && all["ibkr"].last_error.is_none());
+        record_at(&p, "ibkr", 1, &Err(anyhow::anyhow!("HTTP 500")), &[]);
+        assert!(load_from(&p)["ibkr"].due_ms(None) > all["ibkr"].last_ok_ms.unwrap());
+        forget_failures_at(&p, "ibkr");
+        assert_eq!(load_from(&p)["ibkr"].runs.len(), 1, "only the good run is left");
+        assert!(load_from(&p)["ibkr"].last_error.is_none());
         assert_eq!(all["ibkr"].sections.as_ref().unwrap().trades, 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
