@@ -486,9 +486,10 @@ worth. The Investments view also buys the same monthly flows into the
 profile's benchmark for comparison, with an annualized money-weighted
 return and a time-weighted growth series.
 
-**History vs now.** The monthly balance sheet proxy-marks month by month;
-broker history stays at cost, but the running month is pinned to the broker
-mark, so the trajectory's endpoint matches the net-worth tile. Cached closes
+**History vs now.** The monthly balance sheet proxy-marks month by month.
+The broker's past months are worth what its statements said at month end (at
+cost before the first one); the running month is pinned to the broker mark,
+so the trajectory's endpoint matches the net-worth tile. Cached closes
 older than about 3 days trigger one refresh per symbol; offline, the cached
 series is served flagged stale.
 
