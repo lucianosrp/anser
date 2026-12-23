@@ -226,6 +226,44 @@ fn n26_identical_payments_are_all_kept() {
     assert!(ingest::run_ingest_dir(&conn, &tx).unwrap().is_empty(), "once");
 }
 
+/// An Ethereum account the parser once booked as Bitcoin: its rows become
+/// ETH when the file is read again, and a real Bitcoin row stays.
+#[test]
+fn trezor_rows_booked_as_btc_are_replaced() {
+    let tx = tmp_dir("dd-trezor").join("tx");
+    let row = |ts: &str, id: &str, amt: &str, unit: &str| format!("{ts},x,x,RECV,{id},,,addr,,{amt},{unit},100,\n");
+    write(&tx, "eth.csv", &format!("{TREZH}{}", row("1770000000", "aaaaaaaaaaaaaaaa", "0.5", "ETH")));
+    write(&tx, "Bitcoin_1.csv", &format!("{TREZH}{}", row("1770000500", "bbbbbbbbbbbbbbbb", "0.001", "BTC")));
+    let dbp = tx.with_file_name("anser.db");
+    ingest(&dbp, &tx);
+    let good = rows(&dbp, "SELECT ts, asset, delta, usd, kind, detail FROM crypto_events ORDER BY ts");
+    let conn = db::connect(&dbp).unwrap();
+    conn.execute_batch("UPDATE crypto_events SET asset='BTC'; UPDATE ingested_files SET reading=0;").unwrap();
+    ingest::run_ingest_dir(&conn, &tx).unwrap();
+    assert_eq!(rows(&dbp, "SELECT ts, asset, delta, usd, kind, detail FROM crypto_events ORDER BY ts"), good);
+}
+
+/// Money that arrives and leaves again, twice in one week: the second time
+/// has the amount and the balance of the first, but no file holds both.
+#[test]
+fn money_passed_on_twice_is_not_a_duplicate() {
+    let tx = tmp_dir("dd-pass").join("tx");
+    let r = |d: &str, what: &str, amt: &str, bal: &str| format!("Transfer,Current,{d} 10:00:00,{d} 10:00:00,{what},{amt},0.00,EUR,COMPLETED,{bal}\n");
+    let first = r("2026-04-06", "From Ann", "50.00", "50.00") + &r("2026-04-06", "To savings", "-50.00", "0.00");
+    let second = r("2026-04-09", "From Bob", "50.00", "50.00") + &r("2026-04-09", "To savings", "-50.00", "0.00");
+    write(&tx, "account-statement_1.csv", &format!("{REVH}{first}"));
+    write(&tx, "account-statement_2.csv", &format!("{REVH}{second}"));
+    let dbp = tx.with_file_name("anser.db");
+    assert_eq!(ingest(&dbp, &tx), 4);
+    // one export over both weeks, the payee renamed: still the same four
+    write(&tx, "account-statement_3.csv", &format!("{REVH}{}{second}", first.replace("From Ann", "Ann B")));
+    assert_eq!(ingest(&dbp, &tx), 0);
+    // a file that starts the day after its first row was stored, because a
+    // timezone moved that row over midnight
+    write(&tx, "account-statement_4.csv", &format!("{REVH}{}", r("2026-04-10", "To savings", "-50.00", "0.00")));
+    assert_eq!(ingest(&dbp, &tx), 0);
+}
+
 #[test]
 fn copies_under_new_names_add_nothing() {
     let (_root, tx, dbp) = setup("dd-copy");

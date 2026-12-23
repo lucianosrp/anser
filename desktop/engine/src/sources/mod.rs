@@ -70,7 +70,9 @@ pub struct SourceSpec {
 /// natural key, or they come in twice.
 pub fn reading(source: &str) -> i64 {
     match source {
-        "n26" => 1, // identical payments on one day
+        "n26" => 1,      // identical payments on one day
+        "hsbc_sms" => 1, // messages next to an emoji
+        "trezor" => 1,   // other coins than Bitcoin
         _ => 0,
     }
 }

@@ -9,8 +9,9 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-use anyhow::Result;
+use anyhow::{bail, Context, Result};
 use quick_xml::events::Event;
 use regex::Regex;
 
@@ -31,10 +32,31 @@ fn ts_ms(v: Option<&str>) -> i64 {
     }
 }
 
-/// Every `<sms>` element's (body, date_sent, date) attributes, or None when
-/// the file is not well-formed XML (such a file is skipped entirely).
-fn sms_attrs(xml: &str) -> Option<Vec<[Option<String>; 3]>> {
+/// An attribute's text. Backup apps write an emoji as its two UTF-16 halves
+/// (`&#55357;&#56832;`), which are no characters to XML: those references are
+/// left out and the message stays readable. Text that still can't be
+/// unescaped is taken as it is.
+fn text(raw: &str) -> String {
+    static REF: OnceLock<Regex> = OnceLock::new();
+    let re = REF.get_or_init(|| Regex::new("&#(?:x([0-9A-Fa-f]+)|([0-9]+));").unwrap());
+    let unescape = |s: &str| quick_xml::escape::unescape(s).ok().map(|t| t.into_owned());
+    unescape(raw).unwrap_or_else(|| {
+        let clean = re.replace_all(raw, |c: &regex::Captures| {
+            let n = match (c.get(1), c.get(2)) {
+                (Some(hex), _) => u32::from_str_radix(hex.as_str(), 16).ok(),
+                (_, dec) => dec.and_then(|d| d.as_str().parse().ok()),
+            };
+            if n.and_then(char::from_u32).is_some_and(|ch| ch != '\0') { c[0].to_string() } else { String::new() }
+        });
+        unescape(&clean).unwrap_or_else(|| clean.into_owned())
+    })
+}
+
+/// Every `<sms>` element's (body, date_sent, date) attributes, up to where the
+/// file breaks off if it does. An error when it holds none before that.
+fn sms_attrs(xml: &str) -> Result<Vec<[Option<String>; 3]>> {
     let mut reader = quick_xml::Reader::from_str(xml);
+    reader.config_mut().check_end_names = false;
     let mut out = Vec::new();
     loop {
         match reader.read_event() {
@@ -43,21 +65,21 @@ fn sms_attrs(xml: &str) -> Option<Vec<[Option<String>; 3]>> {
                     continue;
                 }
                 let mut vals: [Option<String>; 3] = [None, None, None];
-                for a in e.attributes() {
-                    let a = a.ok()?;
+                for a in e.attributes().flatten() {
                     let slot = match a.key.as_ref() {
                         "body" => 0,
                         "date_sent" => 1,
                         "date" => 2,
                         _ => continue,
                     };
-                    vals[slot] = Some(quick_xml::escape::unescape(&a.value).ok()?.into_owned());
+                    vals[slot] = Some(text(&a.value));
                 }
                 out.push(vals);
             }
-            Ok(Event::Eof) => return Some(out),
+            Ok(Event::Eof) => return Ok(out),
             Ok(_) => {}
-            Err(_) => return None,
+            Err(e) if out.is_empty() => bail!("not a readable SMS backup: {e}"),
+            Err(_) => return Ok(out),
         }
     }
 }
@@ -94,8 +116,7 @@ impl FileSource for HsbcSmsSource {
         let mut rows = Vec::new();
         for p in paths {
             let bytes = std::fs::read(p)?;
-            let Ok(xml) = std::str::from_utf8(&bytes) else { continue };
-            let Some(smses) = sms_attrs(xml) else { continue };
+            let smses = sms_attrs(&String::from_utf8_lossy(&bytes)).with_context(|| p.display().to_string())?;
             for [body, date_sent, date] in smses {
                 let Some(m) = sub_re().captures(body.as_deref().unwrap_or("")) else { continue };
                 let mut units: f64 = m[1].replace(',', "").parse()?;
