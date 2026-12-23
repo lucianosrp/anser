@@ -459,6 +459,7 @@ fn put_secret(req: &mut Request, key: &str) -> Result<Reply> {
     }
     secrets::put(secrets::active_user(), &all)?;
     log(&format!("[secrets] {key}: saved ({} field(s))", all.len()));
+    crate::syncer::start_source(entry.key);
     Ok(verdict_reply(200, true, &v))
 }
 

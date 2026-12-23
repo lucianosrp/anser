@@ -7,8 +7,9 @@
 //!
 //! Never a secret: an API source reports whether its .env keys are set, not
 //! their values. The per-source rows are memoized on the db fingerprint;
-//! `configured` and `last_sync` (the .env and data/fetch_status.json, which
-//! the fingerprint doesn't see) are read on every call, both cheap.
+//! `configured`, `last_sync` and `problem` (the .env and
+//! data/fetch_status.json, which the fingerprint doesn't see) are read on
+//! every call, all cheap.
 
 use rusqlite::OptionalExtension;
 use serde_json::{json, Map, Value};
@@ -112,6 +113,7 @@ pub fn capabilities(ctx: &Ctx) -> Value {
     let mut v = cache::view(ctx, "capabilities", "", || data(ctx)).map(|v| (*v).clone())
         .unwrap_or_else(|e| json!({"sources": [], "features": {}, "error": e.to_string()}));
     let log = status::load();
+    let now = chrono::Utc::now().timestamp_millis();
     if let Some(list) = v.get_mut("sources").and_then(Value::as_array_mut) {
         for s in list.iter_mut() {
             let key = s["key"].as_str().unwrap_or("").to_string();
@@ -125,7 +127,13 @@ pub fn capabilities(ctx: &Ctx) -> Value {
                     let raw: Option<i64> = ctx.conn
                         .query_row("SELECT MAX(fetched_at) FROM crypto_raw_sources WHERE exchange = ?", [&key], |r| r.get(0))
                         .optional().ok().flatten().flatten();
-                    log.get(&key).and_then(|st| st.last_ok_ms).max(raw)
+                    let st = log.get(&key).cloned().unwrap_or_default();
+                    // an API source that stopped: why, and its last success
+                    if let Some(why) = st.problem(raw, now).filter(|_| s["configured"] == true) {
+                        s["problem"] = json!(why);
+                        s["problem_since"] = json!(st.last_ok_ms.or(raw));
+                    }
+                    st.last_ok_ms.max(raw)
                 }
                 // a file source syncs when a file of it is ingested
                 None => ctx.conn

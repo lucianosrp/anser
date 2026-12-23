@@ -228,8 +228,9 @@ pub fn fund_value_series(subs: &[Sub], hist: &Hist, months: &[NaiveDate], pendin
 /// Monthly HKD value of every
 /// investment account, keyed by holding (first-seen order): real units x
 /// bridged NAV when fund_subscriptions has executions, else proxy units
-/// marked at month-end closes, else cost (IBKR's current month pinned to
-/// the broker mark).
+/// marked at month-end closes, else cost. The broker's account is worth what
+/// its statements say ([`broker_month_end`]), the current month what it is now, and
+/// cost only before the first statement.
 pub fn investments_hkd_by_holding(ctx: &Ctx, months: &[NaiveDate]) -> Vec<(String, Vec<f64>)> {
     let conn = ctx.conn;
     let rates = ctx.rates();
@@ -278,24 +279,38 @@ pub fn investments_hkd_by_holding(ctx: &Ctx, months: &[NaiveDate]) -> Vec<(Strin
             for c in rows {
                 *hkd_by_month.entry(&c.date[..7]).or_insert(0.0) += c.hkd;
             }
-            // IBKR: history stays at cost, but "now" matches the broker mark
+            // past months from the broker's statements, now from its mark
+            let (nav, flows) = if setup.is_ibkr(h) { (broker_nav(conn), broker_flows(conn)) } else { Default::default() };
+            let booked = book_flows(&nav, &flows);
             let broker_now = if setup.is_ibkr(h) && month_keys.last().is_some_and(|k| *k == ctx.ym_now()) {
-                ibkr_market_now_hkd(ctx, &rates)
+                ibkr_market_now_hkd(ctx, &rates).filter(|b| *b > 0.0)
             } else {
                 None
             };
             let mut running = 0.0;
-            for i in 0..months.len() {
+            for (i, m) in months.iter().enumerate() {
                 running += hkd_by_month.get(month_keys[i].as_str()).copied().unwrap_or(0.0);
-                match broker_now {
-                    Some(b) if b > 0.0 && i == months.len() - 1 => series[i] += b,
-                    _ => series[i] += running,
-                }
+                let now = broker_now.filter(|_| i == months.len() - 1);
+                let stated = || broker_month_end(&nav, &flows, &booked, *m, &rates, rows);
+                series[i] += now.or_else(stated).unwrap_or(running);
             }
         }
         out.push((h.to_string(), series));
     }
     out
+}
+
+/// What the broker's account was worth at the end of `month`: its last
+/// statement up to then, plus what moved in or out since that isn't in it.
+/// None before the first statement.
+fn broker_month_end(nav: &[Nav], flows: &[(String, f64)], booked: &[(String, f64)], month: NaiveDate, rates: &Rates, money_in: &[Contrib]) -> Option<f64> {
+    let end = next_month(month).to_string();
+    let n = &nav[nav.partition_point(|n| n.date < end).checked_sub(1)?];
+    // a flow dated up to the statement but booked on the next one
+    let sum = |f: &[(String, f64)]| f.iter().filter(|f| f.0 <= n.date).fold(0.0, |a, f| a + f.1);
+    let late = sum(flows) - sum(booked);
+    let since = money_in.iter().filter(|c| c.date > n.date && c.date < end).fold(0.0, |a, c| a + c.hkd);
+    Some((n.nav + late) * rates.rate(&n.base_ccy, &ym_of(month)) + since)
 }
 
 /// HKD contributed to date (net of
@@ -810,6 +825,31 @@ struct Nav {
     base_ccy: String,
 }
 
+/// The daily statement values, oldest first.
+fn broker_nav(conn: &Connection) -> Vec<Nav> {
+    conn.prepare_cached("SELECT date, cash_base, nav_base, base_ccy FROM ibkr_nav ORDER BY date")
+        .and_then(|mut s| {
+            s.query_map([], |r| {
+                Ok(Nav {
+                    date: get_str(r, 0).unwrap_or_default(),
+                    cash: get_f64(r, 1).unwrap_or(0.0),
+                    nav: get_f64(r, 2).unwrap_or(0.0),
+                    base_ccy: get_str(r, 3).unwrap_or_default(),
+                })
+            })?
+            .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Deposits less withdrawals per day, in the account's currency: the cash
+/// moves by a day's sum, so that is what [`book_flows`] can match.
+fn broker_flows(conn: &Connection) -> Vec<(String, f64)> {
+    conn.prepare_cached("SELECT date, SUM(amount_base) FROM ibkr_cash_flows GROUP BY date ORDER BY date")
+        .and_then(|mut s| s.query_map([], |r| Ok((get_str(r, 0).unwrap_or_default(), get_f64(r, 1).unwrap_or(0.0))))?.collect())
+        .unwrap_or_default()
+}
+
 /// Book each external flow on whichever
 /// of (its date, the next statement day) shows the matching cash jump.
 /// Insertion-ordered (the XIRR sums follow it).
@@ -838,24 +878,7 @@ fn book_flows(nav: &[Nav], flows: &[(String, f64)]) -> Vec<(String, f64)> {
 /// removed), money-weighted XIRR and simple gain vs net deposits. None until
 /// a Flex fetch stored daily NAV rows.
 pub fn ibkr_performance(conn: &Connection) -> Option<Value> {
-    let nav: Vec<Nav> = conn
-        .prepare_cached("SELECT date, cash_base, nav_base, base_ccy FROM ibkr_nav ORDER BY date")
-        .and_then(|mut s| {
-            s.query_map([], |r| {
-                Ok(Nav {
-                    date: get_str(r, 0).unwrap_or_default(),
-                    cash: get_f64(r, 1).unwrap_or(0.0),
-                    nav: get_f64(r, 2).unwrap_or(0.0),
-                    base_ccy: get_str(r, 3).unwrap_or_default(),
-                })
-            })?
-            .collect()
-        })
-        .unwrap_or_default();
-    let flows: Vec<(String, f64)> = conn
-        .prepare_cached("SELECT date, amount_base FROM ibkr_cash_flows ORDER BY date")
-        .and_then(|mut s| s.query_map([], |r| Ok((get_str(r, 0).unwrap_or_default(), get_f64(r, 1).unwrap_or(0.0))))?.collect())
-        .unwrap_or_default();
+    let (nav, flows) = (broker_nav(conn), broker_flows(conn));
     if nav.len() < 2 || flows.is_empty() {
         return None;
     }

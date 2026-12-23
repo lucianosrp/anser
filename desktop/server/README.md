@@ -28,7 +28,7 @@ is the library's `anser_server::cli`; usage lines name `anser server` there).
 | `mcp` | the read-only MCP server on stdio (see MCP): no key, no switch |
 | `mcp-key create NAME \| list \| revoke ID`, `mcp-enable`, `mcp-disable` | a user's MCP keys (the token is printed once) and the switch for `/mcp` over HTTP, off by default (see MCP) |
 | `ingest`, `categorize [--reset --yes-replace-rules]`, `txns`, `override`, `stats`, `report [--from --to]`, `backup [--keep N]` | load new `transactions/` files; (re)apply the category rules (`--reset` wipes all rules for the generic defaults and needs `--yes-replace-rules`); list and override transactions; row counts; a monthly report; an online db copy into `data/backups/` (newest N kept) |
-| `fetch-crypto [--exchange binance\|okx\|ibkr\|all] [--full]`, `fetch-fx`, `refresh-prices [--range 5y]` | the exchange and broker fetchers, monthly FX, daily closes |
+| `fetch-crypto [--exchange binance\|okx\|ibkr\|all] [--full]`, `fetch-fx`, `refresh-prices [--range 5y]` | the exchange and broker fetchers (`all`: every connected one), monthly FX, daily closes |
 | `sync` | every fetcher in the foreground, under the server's sync lock |
 | `push [--remote URL]` | send the remote the local files and overrides it lacks |
 | `install-webapp --dir DIR --server URL` | send a built web app bundle (`build-web.sh` output) to a server's `POST /api/webapp`; a `.ts.net` name resolves through MagicDNS like `push` |
@@ -208,8 +208,12 @@ $ANSER_HOME/                  user 1, the owner: the tree as it always was, in p
   (`/api/admin/investments/*`: a write), a pairing code for another of
   their devices (`POST /api/me/pair-code`).
 - **Sync**: `POST /sync` syncs the caller's tree; a scheduler thread walks
-  every user with an API source configured every 15 minutes and syncs a
-  ledger older than a day; at most 2 syncs run at once across users (a
+  every user every 15 minutes and syncs the sources that are due. Each has
+  its own clock: a day after it last worked, at once when its keys were just
+  saved, and after a failure an hour later, then 2, 4 ... up to 24 hours. A
+  source without new data for 26 hours reports a `problem` in
+  `/api/capabilities` and the bundle, and the app shows it in the header and
+  on the pages it feeds. At most 2 syncs run at once across users (a
   semaphore), one per user (a flag and that user's `sync.lock`). The log
   says `[sync]` for the owner, `[sync user N]` for others.
 - **MCP**: `anser-server mcp --user NAME|ID` serves that user's tree (default
@@ -497,9 +501,10 @@ nothing. Rewards, fees and what an exchange holds beyond its history
 (`asset-adjust`) have no cost. An event without an amount takes the month's
 close. The time-weighted return leaves out coins sent away.
 
-**History vs now.** The monthly balance sheet proxy-marks month by month;
-broker history stays at cost, but the running month is pinned to the broker
-mark, so the trajectory's endpoint matches the net-worth tile. Cached closes
+**History vs now.** The monthly balance sheet proxy-marks month by month.
+The broker's past months are worth what its statements said at month end (at
+cost before the first one); the running month is pinned to the broker mark,
+so the trajectory's endpoint matches the net-worth tile. Cached closes
 older than about 3 days trigger one refresh per symbol; offline, the cached
 series is served flagged stale.
 
@@ -708,8 +713,7 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   compressed ledger together. At most four databases stay cached.
 - The data requests (`/api/export.json`, `/api/ledger.json`) run auto-ingest
   first, so a file dropped in `transactions/` shows up on the next one. When
-  the last ledger fetch is older than a day, they also start a background
-  sync.
+  a source is due (see Sync above), they also start a background sync of it.
 - `POST /upload` answers `303` with the outcome in its `Location`
   (`/upload?saved=..&skipped=..&err=..`). The desktop app's Upload page and
   `push` read it without following it.

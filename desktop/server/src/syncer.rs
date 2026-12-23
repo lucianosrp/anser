@@ -15,11 +15,13 @@
 //! doubling the rate-limit budget, not about data safety.
 //!
 //! Entry points: POST /sync -> start() for the requester's tree; a data GET
-//! (/api/export.json, /api/ledger.json) -> maybe_autostart(), which only
-//! fires when that ledger is older than AUTO_SYNC_AFTER and never for a db
-//! with no ledger yet; and the scheduler ([`spawn_scheduler`]), which walks
-//! every user with configured sources every [`SCHEDULE_EVERY`] and starts
-//! the stale ones, so a user who doesn't open the app still syncs.
+//! (/api/export.json, /api/ledger.json) -> maybe_autostart(), which fetches
+//! only the sources that are due: each has its own clock
+//! ([`fetch::status::SourceStatus::due_ms`]: a day after it last worked, sooner after
+//! a failure), so one that fails can't hide behind the others; the scheduler
+//! ([`spawn_scheduler`]), which does the same for every user every
+//! [`SCHEDULE_EVERY`], so one who doesn't open the app still syncs; and
+//! start_source() for a source whose keys were just saved.
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -35,8 +37,6 @@ use anser_engine::{config, fetch};
 
 use crate::log::log;
 
-/// Ledger older than this -> auto-sync on the next data request.
-pub const AUTO_SYNC_AFTER: Duration = Duration::from_secs(24 * 3600);
 /// Syncs running at once, across users.
 pub const MAX_CONCURRENT: usize = 2;
 /// How often the scheduler looks at every user's ledger.
@@ -111,12 +111,15 @@ pub fn running_now() -> usize {
     *RUNNING.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Every API source in order; one failing source doesn't stop the others,
+/// The given sources in order; one failing source doesn't stop the others,
 /// but the run reports all failures. Caller holds the lock.
-pub fn run_all(log_line: &dyn Fn(&str)) -> Result<()> {
+fn run(sources: &[&str], log_line: &dyn Fn(&str)) -> Result<()> {
     let conn = anser_engine::db::open()?;
     let mut errors = Vec::new();
-    for key in fetch::API_SOURCES {
+    if sources.is_empty() {
+        log_line("[sync] no exchange or broker is connected: nothing to fetch");
+    }
+    for key in sources {
         log_line(&format!("[sync] fetching {key} ..."));
         if let Err(e) = fetch::fetch_source(&conn, key, false, log_line) {
             errors.push(format!("{key}: {}", e.to_string().chars().take(120).collect::<String>()));
@@ -145,10 +148,21 @@ fn tag() -> String {
     }
 }
 
-/// Start a background sync of the active tenant's tree unless one is
-/// running (here or in another process). True if started. The thread
+/// Start a background sync of the active tenant's connected sources unless
+/// one is running (here or in another process). True if started. The thread
 /// waits for a permit of the global semaphore before it fetches.
 pub fn start() -> bool {
+    start_with(fetch::connected())
+}
+
+/// `key`'s keys were just saved: fetch it now. If a sync is running, that one
+/// picks it up when it is done.
+pub fn start_source(key: &'static str) -> bool {
+    fetch::status::forget_failures(key);
+    !config::offline() && start_with(vec![key])
+}
+
+fn start_with(sources: Vec<&'static str>) -> bool {
     let k = key();
     {
         let Ok(mut all) = STATE.lock() else { return false };
@@ -164,19 +178,20 @@ pub fn start() -> bool {
         let tag = tag();
         let _permit = acquire();
         let line = |l: &str| log(&l.replacen("[sync]", &tag, 1));
-        let result = try_lock().and_then(|_lock| run_all(&line));
-        match result {
-            Ok(()) => {
-                finish(&kk, None);
-                log(&format!("{tag} done"));
-                // the ledger moved: recompute the views now, not on the next visit
-                crate::server::warm_async();
-            }
-            Err(e) => {
-                log(&format!("{tag} failed: {e}"));
-                finish(&kk, Some(e.to_string()));
-            }
+        let result = try_lock().and_then(|_lock| {
+            let first = run(&sources, &line);
+            // connected while this ran
+            let new: Vec<_> = due(now_ms()).into_iter().filter(|k| !sources.contains(k)).collect();
+            if new.is_empty() { first } else { first.and(run(&new, &line)) }
+        });
+        match &result {
+            Ok(()) => log(&format!("{tag} done")),
+            Err(e) => log(&format!("{tag} failed: {e}")),
         }
+        finish(&kk, result.err().map(|e| e.to_string()));
+        // the ledger moved, even if one source failed: recompute the views
+        // now, not on the next visit
+        crate::server::warm_async();
     });
     if spawned.is_err() {
         finish(&k, Some("could not start the sync thread".into()));
@@ -210,8 +225,8 @@ fn failure(source: &str, error: impl Into<String>) -> SourceResult {
 /// day-to-day endpoints), in parallel and each under its own timeout, then the
 /// live valuation (balances, tickers) recomputed from fresh tickers. Single
 /// flight with [`start`] and `anser-server sync`: if one is running it waits
-/// for it. A source never synced before is left to a deliberate first Sync
-/// (that is the minutes-long full walk). Never errs; each source reports.
+/// for it. A source never synced before is left to its first sync (that is
+/// the minutes-long full walk). Never errs; each source reports.
 pub fn refresh() -> Vec<SourceResult> {
     let k = key();
     // claim the in-process flag (the same one start() honours), waiting our turn
@@ -251,14 +266,10 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
     let (tx, rx) = std::sync::mpsc::channel();
     let mut pending = Vec::new();
     let mut out = Vec::new();
-    for entry in anser_engine::catalog::api() {
-        if !entry.fields.iter().all(|f| config::env(f.key).is_some()) {
-            continue;
-        }
-        let key = entry.key;
+    for key in fetch::connected() {
         let seen = conn.as_ref().and_then(|c| anser_engine::db::last_fetch_ms(c, Some(key)).ok().flatten());
         if seen.is_none() && !config::offline() {
-            out.push(failure(key, "never synced: use Sync now once first"));
+            out.push(failure(key, "its first sync isn't done yet"));
             continue;
         }
         pending.push(key);
@@ -295,29 +306,39 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
     out
 }
 
-/// MAX(fetched_at) over the raw sources: "when did the ledger last sync".
-/// None on any failure (fresh db, mid-merge).
-pub fn last_fetch_ts_ms() -> Option<i64> {
-    let conn = anser_engine::db::open().ok()?;
-    anser_engine::db::last_fetch_ms(&conn, None).ok().flatten()
+fn now_ms() -> i64 {
+    (now_s() * 1000.0) as i64
 }
 
-/// Age-gated auto-sync; never for a fresh ledger, never for an empty one
-/// (that first, minutes-long fetch should be a deliberate act), never
-/// under ANSER_OFFLINE.
-pub fn maybe_autostart(last_fetch_ms: Option<i64>) -> bool {
-    // offline (golden runs, tests) every fetch refuses the network anyway
-    let Some(ms) = last_fetch_ms.filter(|_| !config::offline()) else { return false };
-    if now_s() - ms as f64 / 1000.0 < AUTO_SYNC_AFTER.as_secs_f64() {
+/// The active tenant's connected sources that are to be fetched by now.
+/// None on any failure to read the db (mid-merge).
+pub fn due(now_ms: i64) -> Vec<&'static str> {
+    let connected = fetch::connected();
+    if connected.is_empty() {
+        return vec![];
+    }
+    let Ok(conn) = anser_engine::db::open() else { return vec![] };
+    let log = fetch::status::load();
+    connected.into_iter().filter(|key| {
+        let Ok(stored) = anser_engine::db::last_fetch_ms(&conn, Some(key)) else { return false };
+        log.get(*key).cloned().unwrap_or_default().due_ms(stored) <= now_ms
+    }).collect()
+}
+
+/// Sync the sources that are due, if any; never under ANSER_OFFLINE (golden
+/// runs, tests: every fetch refuses the network anyway).
+pub fn maybe_autostart() -> bool {
+    if config::offline() {
         return false;
     }
-    start()
+    let due = due(now_ms());
+    !due.is_empty() && start_with(due)
 }
 
 /// The active tenant has an API source configured (a key in their store,
 /// or for the owner .env / the environment too).
 pub fn has_sources() -> bool {
-    anser_engine::catalog::api().iter().any(|e| e.fields.iter().all(|f| config::env(f.key).is_some()))
+    !fetch::connected().is_empty()
 }
 
 /// Every user with a tree, as tenants (the owner first).
@@ -325,12 +346,12 @@ pub fn tenants() -> Vec<Tenant> {
     crate::auth::users().unwrap_or_default().iter().filter_map(|u| Tenant::for_user(u.id, &u.home)).collect()
 }
 
-/// One pass of the scheduler: each user with configured sources and a
-/// stale ledger gets a sync. Returns the uids started.
+/// One pass of the scheduler: each user with sources that are due gets a
+/// sync of those. Returns the uids started.
 pub fn schedule_once() -> Vec<i64> {
     let mut started = vec![];
     for t in tenants() {
-        let go = t.enter(|| has_sources() && maybe_autostart(last_fetch_ts_ms()));
+        let go = t.enter(maybe_autostart);
         if go {
             started.push(t.uid);
         }
@@ -368,19 +389,12 @@ pub fn spawn_scheduler() {
 /// `anser-server sync`: the same run in the foreground, refusing to overlap.
 pub fn run_foreground(log_line: &dyn Fn(&str)) -> Result<()> {
     let _lock = try_lock().map_err(|e| anyhow!("{e} (the server or another `anser-server sync`)"))?;
-    run_all(log_line)
+    run(&fetch::connected(), log_line)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn autostart_age_gate() {
-        assert!(!maybe_autostart(None), "no ledger yet: never");
-        let fresh = (now_s() * 1000.0) as i64 - 3_600_000;
-        assert!(!maybe_autostart(Some(fresh)));
-    }
 
     #[test]
     fn lock_is_exclusive_per_tree() {

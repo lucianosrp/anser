@@ -78,7 +78,8 @@ fn snapshot_fallback(ctx: &Ctx, usd_hkd: f64) -> (f64, Vec<Src>) {
     (total, out)
 }
 
-/// Live crypto: exchange balances (feed) + every wallet source's ledger holdings,
+/// Live crypto: the connected exchanges' balances (feed) + the ledger holdings
+/// of every wallet source and of an exchange that isn't connected (any more),
 /// valued at live tickers. Err -> the caller falls back to the snapshot.
 #[allow(clippy::type_complexity)]
 fn live_crypto(ctx: &Ctx, usd_hkd: f64) -> anyhow::Result<(f64, Vec<Src>, Vec<(String, Vec<(String, f64)>)>, Vec<(String, f64)>)> {
@@ -93,9 +94,12 @@ fn live_crypto(ctx: &Ctx, usd_hkd: f64) -> anyhow::Result<(f64, Vec<Src>, Vec<(S
         .collect();
     // every self-custody / ledger wallet source (trezor, revolut), listed
     // in reverse registry order: cold storage first
-    let wallets: Vec<&'static str> = crate::sources::file_sources().iter().rev()
-        .filter(|s| s.spec().kind == crate::sources::Kind::CryptoWallet).map(|s| s.spec().key).collect();
-    for exch in wallets {
+    let wallets = crate::sources::file_sources().into_iter().rev()
+        .filter(|s| s.spec().kind == crate::sources::Kind::CryptoWallet).map(|s| s.spec().key);
+    // the coins of an exchange whose keys are gone are where its last sync left them
+    let asked: Vec<String> = holdings.iter().map(|(k, _)| k.clone()).collect();
+    let unasked = crate::fetch::API_SOURCES.into_iter().filter(|k| !asked.iter().any(|a| a == k));
+    for exch in wallets.chain(unasked) {
         let mut stmt = ctx.conn.prepare_cached("SELECT asset, SUM(delta) amt FROM crypto_events WHERE exchange=? GROUP BY asset")?;
         let rows: Vec<(String, Option<f64>)> =
             stmt.query_map([exch], |r| Ok((r.get(0)?, super::get_f64(r, 1))))?.flatten().collect();

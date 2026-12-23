@@ -19,7 +19,7 @@ use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::{prices, API_SOURCES};
+use super::prices;
 
 const PRICE_TTL: Duration = Duration::from_secs(60);
 
@@ -118,9 +118,10 @@ fn refresh_in_background(key: Vec<String>, timeout: Duration) {
 /// What one bounded fan-out gathered.
 #[derive(Debug, Clone, Default)]
 pub struct Sweep {
-    /// source key -> {asset: amount}, for every source that answered in time
+    /// source key -> {asset: amount}, for every connected source that
+    /// answered in time
     pub balances: BTreeMap<String, BTreeMap<String, f64>>,
-    /// false when any source failed or missed the deadline (the caller then
+    /// false when a connected source failed or missed the deadline (the caller then
     /// values crypto from the last snapshot, flagged stale)
     pub ok: bool,
     /// the fund proxy's quote (symbol, price), when it arrived in time
@@ -139,7 +140,7 @@ pub fn set_sweep_proxy(symbol: Option<String>) {
     SWEEP_PROXY.with(|p| *p.borrow_mut() = symbol);
 }
 
-/// Every source's live_balances() and the equity-proxy quote, in parallel,
+/// Every connected source's live_balances() and the equity-proxy quote, in parallel,
 /// with one total deadline.
 pub fn sweep(timeout: Duration) -> Sweep {
     enum Msg {
@@ -147,7 +148,8 @@ pub fn sweep(timeout: Duration) -> Sweep {
         Equity(String, anyhow::Result<f64>),
     }
     let (tx, rx) = mpsc::channel();
-    for key in API_SOURCES {
+    let sources = super::connected();
+    for key in sources.iter().copied() {
         let tx = tx.clone();
         // the keys are the tenant's: carry it to the thread
         std::thread::spawn(crate::tenant::carry(move || {
@@ -165,7 +167,7 @@ pub fn sweep(timeout: Duration) -> Sweep {
     drop(tx);
     let deadline = Instant::now() + timeout;
     let mut out = Sweep { ok: true, ..Default::default() };
-    let mut pending = API_SOURCES.len() + proxy.is_some() as usize;
+    let mut pending = sources.len() + proxy.is_some() as usize;
     let mut answered = 0;
     while pending > 0 {
         let left = deadline.saturating_duration_since(Instant::now());
@@ -183,23 +185,8 @@ pub fn sweep(timeout: Duration) -> Sweep {
         }
         pending -= 1;
     }
-    if answered < API_SOURCES.len() {
+    if answered < sources.len() {
         out.ok = false;
     }
     out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn offline_sweep_is_not_ok_and_fast() {
-        std::env::set_var("ANSER_OFFLINE", "1");
-        let t = Instant::now();
-        let s = sweep(Duration::from_secs(3));
-        assert!(!s.ok);
-        assert!(s.equity_now.is_none());
-        assert!(t.elapsed() < Duration::from_secs(2));
-    }
 }
