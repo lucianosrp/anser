@@ -1,10 +1,11 @@
 //! investment_flows: the IBKR holding's money in from the broker's own
 //! deposits (ibkr_cash_flows) onward, the bank rows before them, and the other
-//! holdings untouched. Synthetic data, all in HKD (no fx).
+//! holdings untouched. And investments_hkd_by_holding: past broker months at
+//! the statements' value. Synthetic data, all in HKD (no fx).
 
-use anser_engine::db::{self, IbkrFlow, NewBankTxn};
+use anser_engine::db::{self, IbkrFlow, IbkrNav, NewBankTxn};
 use anser_engine::invest_setup::{self, Account};
-use anser_engine::views::holdings::investment_flows;
+use anser_engine::views::holdings::{investment_flows, investments_hkd_by_holding};
 use anser_engine::views::Ctx;
 
 fn setup(bank: &[(&str, f64, &str)], broker: &[(&str, f64)]) -> rusqlite::Connection {
@@ -116,4 +117,40 @@ fn other_holdings_are_untouched() {
     let fund: Vec<_> = f.iter().filter(|r| r.0 == "Fund").map(|r| r.2).collect();
     assert_eq!(fund, vec![10.0, 70.0]);
     assert_eq!(ibkr_total(&f), 300.0);
+}
+
+/// (date, cash, value) statements, then the account's month-end values from
+/// January 2026 on.
+fn month_ends(conn: &rusqlite::Connection, nav: &[(&str, f64, f64)], months: u32) -> Vec<f64> {
+    let rows: Vec<IbkrNav> = nav
+        .iter()
+        .map(|(d, cash, v)| IbkrNav { date: (*d).into(), cash_base: *cash, positions_base: v - cash, nav_base: *v, base_ccy: "HKD".into() })
+        .collect();
+    db::upsert_ibkr_nav(conn, &rows).unwrap();
+    let months: Vec<_> = (1..=months).map(|m| chrono::NaiveDate::from_ymd_opt(2026, m, 1).unwrap()).collect();
+    let all = investments_hkd_by_holding(&Ctx::offline(conn), &months);
+    all.into_iter().find(|(h, _)| h == "IBKR").unwrap().1
+}
+
+#[test]
+fn past_months_are_worth_what_the_statements_say() {
+    let conn = setup(&[("2026-01-02", -100.0, "TO INTERACTIVE BROKERS")], &[("2026-02-03", 200.0)]);
+    let nav = [("2026-02-03", 200.0, 300.0), ("2026-02-27", 0.0, 330.0), ("2026-03-31", 0.0, 360.0)];
+    // January: before the first statement, at cost. April: no statement, the last one stands
+    assert_eq!(month_ends(&conn, &nav, 4), vec![100.0, 330.0, 360.0, 360.0]);
+}
+
+#[test]
+fn money_the_last_statement_misses_still_counts() {
+    // 28 Feb is a Saturday: deposited after the month's last statement
+    let conn = setup(&[], &[("2026-02-03", 200.0), ("2026-02-28", 50.0)]);
+    let nav = [("2026-02-03", 200.0, 200.0), ("2026-02-27", 0.0, 230.0), ("2026-03-02", 50.0, 285.0)];
+    assert_eq!(month_ends(&conn, &nav, 3), vec![0.0, 280.0, 285.0]);
+    // two on the statement's day, both in it: the day's sum is what moved
+    let conn = setup(&[], &[("2026-02-03", 200.0), ("2026-02-27", 40.0), ("2026-02-27", -10.0)]);
+    let both = [("2026-02-03", 200.0, 200.0), ("2026-02-27", 230.0, 230.0), ("2026-03-02", 230.0, 235.0)];
+    assert_eq!(month_ends(&conn, &both, 3), vec![0.0, 230.0, 235.0]);
+    // dated on the statement's day, but in the cash only on the next one
+    let conn = setup(&[], &[("2026-02-03", 200.0), ("2026-02-27", 50.0)]);
+    assert_eq!(month_ends(&conn, &nav, 3), vec![0.0, 280.0, 285.0]);
 }

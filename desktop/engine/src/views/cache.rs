@@ -75,7 +75,7 @@ const CONTENT_SQL: &str = "SELECT * FROM
   (SELECT COUNT(*), MAX(date), ROUND(COALESCE(SUM(close),0),4) FROM equity_prices),
   (SELECT COUNT(*) FROM ibkr_trades), (SELECT MAX(as_of) FROM ibkr_positions), (SELECT MAX(as_of) FROM ibkr_cash),
   (SELECT COUNT(*), ROUND(COALESCE(SUM(units*px),0),4) FROM fund_subscriptions),
-  (SELECT COUNT(*), MAX(date) FROM ibkr_nav),
+  (SELECT COUNT(*), MAX(date), ROUND(COALESCE(SUM(nav_base),0),2) FROM ibkr_nav),
   (SELECT COUNT(*), COALESCE(SUM(priority),0),
           COALESCE(SUM(LENGTH(pattern)+LENGTH(category)+is_transfer+COALESCE(LENGTH(direction),0)),0),
           COALESCE(SUM(share),0) FROM category_rules),
