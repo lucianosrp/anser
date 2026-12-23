@@ -723,14 +723,10 @@ pub fn fetch(conn: &Connection, full: bool, log: Log) -> Result<()> {
     let events = sync(conn, &Client::from_env()?, full, log)?;
 
     say("  Binance: fetching monthly price history...");
-    // EUR closes (EURUSDT) value the cash ledger's EUR. Anchored on the STORED
-    // ledger's first event: an incremental pull only reaches the floor.
-    let first_ms: i64 = conn
-        .query_row("SELECT MIN(ts) FROM crypto_events WHERE exchange='binance'", [], |r| r.get::<_, Option<i64>>(0))?
-        .unwrap_or(HISTORY_START_MS);
-    let monthly: BTreeMap<String, BTreeMap<String, f64>> =
-        ["BTC", "ETH", "BNB", "EUR"].iter().map(|a| (a.to_string(), super::prices::monthly_closes(a, first_ms))).collect();
-    db::upsert_prices(conn, &monthly)?;
+    // the ledger is in by now: missing prices are the daily refresh's to retry
+    if let Err(e) = super::prices::refresh_month_closes(conn) {
+        say(&format!("  Binance: warning: monthly prices not updated ({e})"));
+    }
     let n = super::prices::backfill_deposit_cost(conn)?;
     say(&format!("  Binance: merged {} event(s) from this pull (backfilled cost basis for {n} deposits)", events.len()));
     Ok(())

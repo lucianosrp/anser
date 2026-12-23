@@ -504,7 +504,9 @@ close. The time-weighted return leaves out coins sent away.
 **History vs now.** The monthly balance sheet proxy-marks month by month.
 The broker's past months are worth what its statements said at month end (at
 cost before the first one); the running month is pinned to the broker mark,
-so the trajectory's endpoint matches the net-worth tile. Cached closes
+so the trajectory's endpoint matches the net-worth tile. Coins' month-end
+prices are Binance's public ones, fetched once a day from the month of the
+ledger's first event, whichever wallet that was in. Cached closes
 older than about 3 days trigger one refresh per symbol; offline, the cached
 series is served flagged stale.
 

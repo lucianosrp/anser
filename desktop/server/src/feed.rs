@@ -106,18 +106,19 @@ fn claim(what: String, every: Duration) -> bool {
     true
 }
 
-/// BTC's daily and weekly candles, once a day per ledger that has BTC. True:
-/// new ones are stored. Waits on the network: for background threads.
-pub fn refresh_btc_candles() -> bool {
+/// The coins' month-end closes and BTC's daily and weekly candles, once a day
+/// per ledger with coins. True: new ones are stored. Waits on the network: for
+/// background threads.
+pub fn refresh_coin_prices() -> bool {
     let today = config::utc_today();
     let Ok(conn) = db::open() else { return false };
-    if config::offline() || !fetch::prices::btc_candles_due(&conn, today).unwrap_or(false) || !claim("btc candles".into(), RETRY_NEEDED) {
+    if config::offline() || !fetch::prices::coin_prices_due(&conn, today).unwrap_or(false) || !claim("coin prices".into(), RETRY_NEEDED) {
         return false;
     }
-    match fetch::prices::refresh_btc_candles(&conn, today) {
+    match fetch::prices::refresh_coin_prices(&conn, today) {
         Ok(()) => true,
         Err(e) => {
-            crate::log::log(&format!("[live] BTC candles: {e}"));
+            crate::log::log(&format!("[live] coin prices: {e}"));
             false
         }
     }

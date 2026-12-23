@@ -3,8 +3,8 @@
 //! deposit cost-basis backfill, and `refresh-prices`.
 //!
 //! All public endpoints, no keys. Every function returns an error on
-//! transport failure except daily_close and monthly_closes, which swallow
-//! it -- the callers' stale-badge fallbacks depend on exactly which ones fail.
+//! transport failure except daily_close, which swallows it -- the callers'
+//! stale-badge fallbacks depend on exactly which ones fail.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -75,14 +75,30 @@ pub fn daily_close(asset: &str, ts_ms: i64) -> f64 {
         .unwrap_or(0.0)
 }
 
-/// Month-end USDT closes from public klines: {YYYY-MM: close}. Empty on failure.
-pub fn monthly_closes(asset: &str, start_ms: i64) -> BTreeMap<String, f64> {
-    if is_stable(asset) {
-        return BTreeMap::new();
+/// What a ledger's past months are valued with: the coins, and EUR for its
+/// cash.
+const MONTH_ASSETS: [&str; 4] = ["BTC", "ETH", "BNB", "EUR"];
+
+/// Month-end USDT closes of [`MONTH_ASSETS`] into crypto_prices_monthly, from
+/// the month of the ledger's first event at any exchange or wallet to the
+/// running one. Raises on failure, with nothing stored.
+pub fn refresh_month_closes(conn: &Connection) -> Result<()> {
+    let first: Option<i64> = conn.query_row("SELECT MIN(ts) FROM crypto_events", [], |r| r.get(0))?;
+    let Some(start) = first.map(month_start_ms) else { return Ok(()) };
+    let mut closes = BTreeMap::new();
+    for a in MONTH_ASSETS {
+        let v = klines(&format!("symbol={a}USDT&interval=1M&startTime={start}&limit=1000"), 20)?;
+        closes.insert(a.to_string(), parse_klines(&v).into_iter().map(|(t, c)| (month_key(t), c)).collect());
     }
-    klines(&format!("symbol={asset}USDT&interval=1M&startTime={start_ms}&limit=1000"), 20)
-        .map(|v| parse_klines(&v).into_iter().map(|(t, c)| (month_key(t), c)).collect())
-        .unwrap_or_default()
+    db::upsert_prices(conn, &closes)
+}
+
+/// Midnight UTC on the 1st of `ms`'s month. A candle counts from its open: a
+/// start later in the month leaves that month out.
+fn month_start_ms(ms: i64) -> i64 {
+    use chrono::Datelike;
+    let day = chrono::DateTime::from_timestamp_millis(ms).and_then(|d| d.date_naive().with_day(1));
+    day.and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc().timestamp_millis()).unwrap_or(ms)
 }
 
 /// {YYYY-MM-DD (Monday candle open, UTC): close} weekly candles; one call
@@ -106,19 +122,22 @@ pub const BTC_DAILY: &str = "BTC-1D";
 /// Enough daily closes for "this year" on 31 December, with room.
 const BTC_DAYS: u32 = 400;
 
-/// This ledger has BTC and yesterday's close isn't stored yet: once a day.
-pub fn btc_candles_due(conn: &Connection, today: chrono::NaiveDate) -> Result<bool> {
+/// This ledger has coins and yesterday's BTC close isn't stored yet: once a
+/// day.
+pub fn coin_prices_due(conn: &Connection, today: chrono::NaiveDate) -> Result<bool> {
     let yesterday = (today - chrono::Duration::days(1)).to_string();
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM crypto_events WHERE asset='BTC')
+        "SELECT EXISTS(SELECT 1 FROM crypto_events WHERE asset IN ('BTC','ETH','BNB'))
             AND COALESCE((SELECT MAX(date) FROM equity_prices WHERE symbol=?), '') < ?",
         [BTC_DAILY, yesterday.as_str()],
         |r| r.get(0),
     )?)
 }
 
-/// Fetches and stores both. Days that have ended only: today's close moves.
-pub fn refresh_btc_candles(conn: &Connection, today: chrono::NaiveDate) -> Result<()> {
+/// Fetches and stores the month-end closes and BTC's candles. Of the candles
+/// only days that have ended: today's close moves.
+pub fn refresh_coin_prices(conn: &Connection, today: chrono::NaiveDate) -> Result<()> {
+    refresh_month_closes(conn)?;
     let weekly = weekly_closes("BTC")?;
     let daily = daily_closes("BTC", BTC_DAYS)?;
     store_btc_candles(conn, &weekly, daily, today)
@@ -129,7 +148,7 @@ fn store_btc_candles(conn: &Connection, weekly: &BTreeMap<String, f64>, mut dail
     if weekly.is_empty() || daily.is_empty() {
         bail!("binance klines: no BTC candles");
     }
-    // the daily ones last: they are what btc_candles_due looks at
+    // the daily ones last: they are what coin_prices_due looks at
     db::upsert_equity_prices(conn, BTC_WEEKLY, weekly, Some("USD"), None)?;
     db::upsert_equity_prices(conn, BTC_DAILY, &daily, Some("USD"), None)
 }
@@ -333,11 +352,11 @@ mod tests {
         db::apply_schema(&conn).unwrap();
         let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
         let today = day("2026-12-24");
-        assert!(!btc_candles_due(&conn, today).unwrap(), "no BTC, no candles");
+        assert!(!coin_prices_due(&conn, today).unwrap(), "no coins, no prices");
         db::insert_crypto_events(&conn, "okx", &[db::Event::new(1, "BTC", 0.1, Some(10.), "spot-buy", "")]).unwrap();
         // what a ledger looks like whose weekly candles stopped in September
         db::upsert_equity_prices(&conn, BTC_WEEKLY, &BTreeMap::from([("2026-09-28".to_string(), 70.)]), Some("USD"), None).unwrap();
-        assert!(btc_candles_due(&conn, today).unwrap());
+        assert!(coin_prices_due(&conn, today).unwrap());
 
         let weekly = BTreeMap::from([("2026-09-28".to_string(), 83.), ("2026-12-21".to_string(), 47.)]);
         let daily = BTreeMap::from([("2026-12-22".to_string(), 46.), ("2026-12-23".to_string(), 48.), ("2026-12-24".to_string(), 47.)]);
@@ -345,8 +364,25 @@ mod tests {
         store_btc_candles(&conn, &weekly, daily, today).unwrap();
         assert_eq!(db::load_equity_prices(&conn, BTC_WEEKLY).unwrap(), weekly, "the last stored week got its real close");
         assert_eq!(db::load_equity_prices(&conn, BTC_DAILY).unwrap().into_keys().last().as_deref(), Some("2026-12-23"));
-        assert!(!btc_candles_due(&conn, today).unwrap());
-        assert!(btc_candles_due(&conn, day("2026-12-25")).unwrap());
+        assert!(!coin_prices_due(&conn, today).unwrap());
+        assert!(coin_prices_due(&conn, day("2026-12-25")).unwrap());
+    }
+
+    #[test]
+    fn coin_prices_are_for_any_coin_in_any_wallet() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::apply_schema(&conn).unwrap();
+        let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 24).unwrap();
+        db::insert_crypto_events(&conn, "okx", &[db::Event::new(1, "USDC", 10., None, "deposit", "")]).unwrap();
+        assert!(!coin_prices_due(&conn, today).unwrap(), "cash only");
+        db::insert_crypto_events(&conn, "trezor", &[db::Event::new(1, "ETH", 0.1, None, "deposit", "")]).unwrap();
+        assert!(coin_prices_due(&conn, today).unwrap());
+    }
+
+    #[test]
+    fn the_first_events_month_is_asked_for_whole() {
+        assert_eq!(month_start_ms(1_598_000_000_000), 1_596_240_000_000); // 21 Aug 2020 -> 1 Aug
+        assert_eq!(month_start_ms(1_596_240_000_000), 1_596_240_000_000);
     }
 
     #[test]
@@ -402,9 +438,14 @@ mod tests {
         let p = live_prices(&["BTC".into(), "ETH".into(), "USDT".into()]).unwrap();
         println!("live: {p:?}");
         assert!(p["BTC"] > 1000.0);
-        let m = monthly_closes("BTC", 1_704_067_200_000);
-        println!("monthly BTC: {} months, last {:?}", m.len(), m.iter().last());
-        assert!(m.len() > 12);
+        let conn = Connection::open_in_memory().unwrap();
+        db::apply_schema(&conn).unwrap();
+        db::insert_crypto_events(&conn, "revolut", &[db::Event::new(1_598_000_000_000, "BTC", 0.1, Some(10.), "revolut-btc", "")]).unwrap();
+        refresh_month_closes(&conn).unwrap();
+        let first: (String, f64) = conn
+            .query_row("SELECT month, close FROM crypto_prices_monthly WHERE asset='BTC' ORDER BY month LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!((first.0.as_str(), first.1.round()), ("2020-08", 11650.0));
         assert!(daily_close("ETH", 1_704_067_200_000) > 100.0);
         assert!(weekly_closes("BTC").unwrap().len() > 300);
         let now = equity_now("URTH").unwrap();
