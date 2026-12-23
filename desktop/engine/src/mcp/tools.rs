@@ -767,10 +767,8 @@ fn held(env: &Env) -> Result<Held> {
     if !coins.is_empty() {
         let page = cache::crypto_page(&env.ctx)?;
         stale |= page["stale"].as_bool().unwrap_or(false);
-        let usd = rates.rate("USD", &ym);
         for (asset, (qty, value)) in coins {
-            let profit = &page["result"]["profit"][&asset];
-            let cost = f(profit, "avg_allin").filter(|a| *a > 0.0).map(|a| a * qty * usd);
+            let cost = f(&page["result"]["profit"][&asset], "invested_base").filter(|c| *c != 0.0);
             rows.push(Pos {
                 symbol: asset.clone(),
                 name: asset.clone(),
@@ -913,7 +911,7 @@ fn account_flows(env: &Env, account: &str) -> BTreeMap<String, f64> {
     let rates = env.ctx.rates();
     let mut out: BTreeMap<String, f64> = BTreeMap::new();
     if account == CRYPTO {
-        for (ym, v) in crate::views::investments::crypto_monthly_flows_hkd(&rates, &env.ctx.export()) {
+        for (ym, v) in crate::views::investments::crypto_monthly_flows_hkd(&env.ctx.export(), false) {
             *out.entry(ym).or_default() += v;
         }
     } else {
@@ -1154,9 +1152,7 @@ fn events(env: &Env) -> Vec<Event> {
             "reward" => "reward",
             "deposit" => "deposit",
             "withdraw" | "withdrawal" => "withdrawal",
-            "convert-out" | "spot-sell" | "p2p-sell" | "fiat-sell" => "sell",
-            k if crate::views::crypto::is_buy(k) => "buy",
-            "revolut-btc" => if c.delta >= 0.0 { "buy" } else { "sell" },
+            k if crate::views::crypto::is_trade(k) => if c.delta >= 0.0 { "buy" } else { "sell" },
             _ => "other",
         };
         let amount = c.usd.unwrap_or(0.0).abs() * usd(crate::views::take_chars(&date, 7));

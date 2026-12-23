@@ -116,12 +116,23 @@ fn overview(b: &Bundle, ledger: &Ledger) -> Vec<AnyElement> {
     }));
     let pf = tot("profit").unwrap_or(0.);
     let pf_all = tot("profit_allin").unwrap_or(0.);
+    let in_all = tot("invested_allin").unwrap_or(0.);
 
     // The bundle's crypto figures are USD: shown in the base currency (at the
     // bundle's own rate) with the USD figure beside, or USD alone without a rate.
     let m = |v: f64| match fx { Some(r) => fmt::money(v * r), None => usd(v) };
     let sm = |v: f64| match fx { Some(r) => fmt::signed_money(v * r), None => signed_usd(v) };
     let with_usd = |v: f64, signed: bool| if fx.is_some() { format!(" · {}", if signed { signed_usd(v) } else { usd(v) }) } else { String::new() };
+
+    // every coin's gain as Investments has it: each month's money at that
+    // month's rate (servers before v0.1.10: all at today's)
+    let (gain_all, put_in, roi_all) = match (fx, tot("invested_base"), tot("value_allin")) {
+        (Some(r), Some(cost), Some(v)) => {
+            let gain = v * r - cost;
+            (fmt::signed_money(gain), fmt::money(cost), if cost > 0. { gain / cost * 100. } else { 0. })
+        }
+        _ => (sm(pf_all), m(in_all), tot("roi_allin").unwrap_or(0.)),
+    };
 
     let mut out: Vec<AnyElement> = Vec::new();
     out.push(view().flex_row().flex_wrap().gap(px(sp::GRID))
@@ -136,8 +147,8 @@ fn overview(b: &Bundle, ledger: &Ledger) -> Vec<AnyElement> {
             vec![Tile::new("Gain · recurring buys", sm(pf))
                 .sub(format!("{} on {} bought (DCA only){}", pct(tot("roi").unwrap_or(0.)), m(tot("invested").unwrap_or(0.)), with_usd(pf, true)))
                 .tone(ui::signed_color(pf)).min_w(220.).render(),
-            Tile::new("Gain · all coins", sm(pf_all))
-                .sub(format!("{} on {} · incl. coins deposited from elsewhere{}", pct(tot("roi_allin").unwrap_or(0.)), m(tot("invested_allin").unwrap_or(0.)), with_usd(pf_all, true)))
+            Tile::new("Gain · all coins", gain_all)
+                .sub(format!("{} on {} put in, net of coins moved out{}", pct(roi_all), put_in, with_usd(pf_all, true)))
                 .tone(ui::signed_color(pf_all)).min_w(220.).render()]
         })
         .child(Tile::new("BTC avg cost", btc_avg.map(m).unwrap_or_else(|| "—".into()))
@@ -168,7 +179,8 @@ fn overview(b: &Bundle, ledger: &Ledger) -> Vec<AnyElement> {
     // ---- value vs money in, month-end ----
     let recent_rows = &rows[rows.len().saturating_sub(36)..];
     let pts: Vec<(String, f64, f64)> = recent_rows.iter().filter_map(|r| Some((
-        fmt::month_label(r.get("month")?.as_str()?), r.get("total_value")?.as_f64()?, r.get("total_invested")?.as_f64()?,
+        fmt::month_label(r.get("month")?.as_str()?), r.get("total_value")?.as_f64()?,
+        r.get("net_in").or_else(|| r.get("total_invested"))?.as_f64()?,
     ))).collect();
     let labels: Vec<String> = pts.iter().map(|p| p.0.clone()).collect();
     let k = fx.unwrap_or(1.);
@@ -178,13 +190,13 @@ fn overview(b: &Bundle, ledger: &Ledger) -> Vec<AnyElement> {
     let (axis_fmt, money_of): (fn(f64) -> String, fn(f64) -> String) = if fx.is_some() { (base_compact, fmt::money) } else { (usd_compact, usd) };
     let chart = charts::lines(labels, vec![Line::new(cost, theme().muted_foreground).width(1.5), Line::new(value, theme().primary)], None, 220.,
         Axis { format: axis_fmt, ..Axis::default() }, "Crypto value against money in", move |i| {
-            pts.get(i).map(|p| format!("{} · value {} · cost {}", p.0, money_of(p.1), money_of(p.2))).unwrap_or_default()
+            pts.get(i).map(|p| format!("{} · value {} · money in {}", p.0, money_of(p.1), money_of(p.2))).unwrap_or_default()
         });
     out.push(view().gap(px(8.0))
         .child(view().flex_row().flex_wrap().items_center().gap(px(16.0))
             .child(ui::section("Value vs money in", &format!("BTC · ETH · BNB, month-end, {}", if fx.is_some() { fmt::base_ccy() } else { "US$".to_string() })))
             .child(ui::legend(theme().primary, "value"))
-            .child(ui::legend(theme().muted_foreground, "cost of recurring buys")))
+            .child(ui::legend(theme().muted_foreground, "money in, net")))
         .child(ui::card().child(chart))
         .into_element());
 

@@ -392,7 +392,8 @@ impl Portfolio {
                 symbol: asset.clone(),
                 account: Some(Account::Crypto),
                 value_hkd: value,
-                cost_hkd: f(a, "invested_allin").or(f(a, "invested")).unwrap_or(0.) * kc,
+                // net money in; servers before v0.1.10 send it in USD only
+                cost_hkd: f(a, "invested_base").unwrap_or_else(|| f(a, "invested_allin").or(f(a, "invested")).unwrap_or(0.) * kc),
                 first_buy: first_coin_buy(asset),
                 ..Default::default()
             };

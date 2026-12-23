@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use serde_json::{json, Map, Value};
 
-use super::crypto::{cash_flow_usd, compute, Export, MarketRow, ASSETS};
+use super::crypto::{compute, is_trade, Export, MarketRow, ASSETS};
 use super::fx::Rates;
 use super::holdings::{ibkr_performance, investments_hkd_by_holding, investment_flows};
 use super::prices::{equity_price_hist, live_or_cached_prices};
@@ -47,19 +47,19 @@ pub fn irr_annual_pct(flows: &[f64], final_value: f64) -> Option<f64> {
     Some(((1.0 + r).powf(12.0) - 1.0) * 100.0)
 }
 
-/// crypto_monthly_flows_hkd: net cash put into crypto per month, HKD (every
-/// buy + deposits from elsewhere at cost - sells). Insertion-ordered.
-pub fn crypto_monthly_flows_hkd(rates: &Rates, export: &Export) -> Vec<(String, f64)> {
+/// crypto_monthly_flows_hkd: net money put into crypto per month, in the base
+/// currency (`Event::flow`); `trades` leaves out coins that came from or went
+/// to other wallets, for what was bought from income. Insertion-ordered.
+pub fn crypto_monthly_flows_hkd(export: &Export, trades: bool) -> Vec<(String, f64)> {
     let mut out: Vec<(String, f64)> = Vec::new();
     let mut idx: HashMap<String, usize> = HashMap::new();
     for e in &export.events {
-        if !ASSETS.contains(&e.asset.as_str()) {
+        if !ASSETS.contains(&e.asset.as_str()) || (trades && !is_trade(&e.kind)) {
             continue;
         }
-        let cf = cash_flow_usd(&e.kind, e.delta, e.usd);
-        if cf != 0.0 {
+        if e.flow != 0.0 {
             let ym = ms_to_ym(e.ts);
-            let v = cf * rates.rate("USD", &ym);
+            let v = e.flow_base;
             match idx.get(&ym) {
                 Some(&i) => out[i].1 += v,
                 None => {
@@ -133,10 +133,11 @@ fn time_weighted(
         if i > 0 {
             let pym = &yms[i - 1];
             for h in classes {
-                let f = flows.get(h).and_then(|m| m.get(ym)).copied().unwrap_or(0.0);
+                let mut f = flows.get(h).and_then(|m| m.get(ym)).copied().unwrap_or(0.0);
                 let (v0, r);
                 if h == CRYPTO && crypto_market.contains_key(ym) {
                     let mr = crypto_market[ym];
+                    f = mr.flow * rates.rate("USD", ym); // not the coins sent away
                     v0 = mr.v0 * rates.rate("USD", pym);
                     r = if mr.priced { dietz(v0, mr.v1_traded * rates.rate("USD", ym), f) } else { None };
                 } else {
@@ -196,7 +197,7 @@ pub fn combined_history(ctx: &Ctx, include_crypto: bool, live: bool) -> Value {
     let mut comp = None;
     if include_crypto {
         let export = ctx.export();
-        for (ym, hkd) in crypto_monthly_flows_hkd(&rates, &export) {
+        for (ym, hkd) in crypto_monthly_flows_hkd(&export, false) {
             add_flow(CRYPTO, &ym, hkd, &mut flows);
         }
         let (px, stale, _) = live_or_cached_prices(ctx, &ASSETS);

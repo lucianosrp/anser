@@ -490,6 +490,17 @@ worth. The Investments view also buys the same monthly flows into the
 profile's benchmark for comparison, with an annualized money-weighted
 return and a time-weighted growth series.
 
+**Crypto's money in** (`engine/src/views/crypto.rs`, `set_flows`) is worked
+out once per ledger event and added up by every page: a buy is what was paid
+(in USD at that month's rate, whatever paid for it), a sell what it brought.
+Coins sent to a wallet Anser doesn't follow leave at their value then, and
+coins that arrive from one come in at theirs, so neither looks like a gain or
+a loss. A withdrawal and the matching arrival at another connected wallet
+(same coin, within 2%, up to four days later) are one move and count for
+nothing. Rewards, fees and what an exchange holds beyond its history
+(`asset-adjust`) have no cost. An event without an amount takes the month's
+close. The time-weighted return leaves out coins sent away.
+
 **History vs now.** The monthly balance sheet proxy-marks month by month.
 The broker's past months are worth what its statements said at month end (at
 cost before the first one); the running month is pinned to the broker mark,
