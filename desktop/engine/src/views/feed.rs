@@ -65,7 +65,7 @@ pub trait MarketFeed: Send + Sync {
         bail!("offline")
     }
 
-    /// Every ApiSource's live_balances() as (source key, {asset: amount}),
+    /// Every connected source's live_balances() as (source key, {asset: amount}),
     /// each within the 3s budget. Err when any source failed or timed out
     /// (the views then fall back to the snapshot).
     fn exchange_balances(&self) -> Result<Vec<(String, BTreeMap<String, f64>)>> {

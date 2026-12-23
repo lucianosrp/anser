@@ -111,12 +111,16 @@ pub fn running_now() -> usize {
     *RUNNING.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Every API source in order; one failing source doesn't stop the others,
+/// Every connected API source in order; one failing source doesn't stop the others,
 /// but the run reports all failures. Caller holds the lock.
 pub fn run_all(log_line: &dyn Fn(&str)) -> Result<()> {
     let conn = anser_engine::db::open()?;
     let mut errors = Vec::new();
-    for key in fetch::API_SOURCES {
+    let sources = fetch::connected();
+    if sources.is_empty() {
+        log_line("[sync] no exchange or broker is connected: nothing to fetch");
+    }
+    for key in sources {
         log_line(&format!("[sync] fetching {key} ..."));
         if let Err(e) = fetch::fetch_source(&conn, key, false, log_line) {
             errors.push(format!("{key}: {}", e.to_string().chars().take(120).collect::<String>()));
@@ -251,11 +255,7 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
     let (tx, rx) = std::sync::mpsc::channel();
     let mut pending = Vec::new();
     let mut out = Vec::new();
-    for entry in anser_engine::catalog::api() {
-        if !entry.fields.iter().all(|f| config::env(f.key).is_some()) {
-            continue;
-        }
-        let key = entry.key;
+    for key in fetch::connected() {
         let seen = conn.as_ref().and_then(|c| anser_engine::db::last_fetch_ms(c, Some(key)).ok().flatten());
         if seen.is_none() && !config::offline() {
             out.push(failure(key, "never synced: use Sync now once first"));
@@ -317,7 +317,7 @@ pub fn maybe_autostart(last_fetch_ms: Option<i64>) -> bool {
 /// The active tenant has an API source configured (a key in their store,
 /// or for the owner .env / the environment too).
 pub fn has_sources() -> bool {
-    anser_engine::catalog::api().iter().any(|e| e.fields.iter().all(|f| config::env(f.key).is_some()))
+    !fetch::connected().is_empty()
 }
 
 /// Every user with a tree, as tenants (the owner first).

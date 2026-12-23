@@ -34,6 +34,14 @@ pub type Log<'a> = &'a dyn Fn(&str);
 /// The API sources in sync order.
 pub const API_SOURCES: [&str; 3] = ["binance", "okx", "ibkr"];
 
+/// The API sources the active tenant connected (every key set), in sync
+/// order. The others have nothing to ask.
+pub fn connected() -> Vec<&'static str> {
+    let set = |k: &str| config::env(k).is_some_and(|v| !v.trim().is_empty());
+    let entries = crate::catalog::api();
+    API_SOURCES.into_iter().filter(|key| entries.iter().any(|e| e.key == *key && e.fields.iter().all(|f| set(f.key)))).collect()
+}
+
 /// `fetch-crypto` for one source. Only Binance distinguishes a full walk.
 /// Every attempt's outcome lands in [`status`] (the Doctor reads it).
 pub fn fetch_source(conn: &Connection, key: &str, full: bool, log: Log) -> anyhow::Result<()> {
