@@ -31,6 +31,8 @@ use crate::ledger::{Bar, Ledger};
 
 /// The price cache's symbol for BTC's weekly candles (Binance, USDT ~ USD).
 pub const BTC_WEEKLY: &str = "BTC-1W";
+/// And for its daily closes (the last year or so).
+pub const BTC_DAILY: &str = "BTC-1D";
 
 const BUY_KINDS: [&str; 5] = ["auto-invest", "spot-buy", "fiat", "convert-in", "revolut-btc"];
 const SELL_KINDS: [&str; 3] = ["spot-sell", "convert-out", "revolut-btc"];

@@ -106,6 +106,23 @@ fn claim(what: String, every: Duration) -> bool {
     true
 }
 
+/// BTC's daily and weekly candles, once a day per ledger that has BTC. True:
+/// new ones are stored. Waits on the network: for background threads.
+pub fn refresh_btc_candles() -> bool {
+    let today = config::utc_today();
+    let Ok(conn) = db::open() else { return false };
+    if config::offline() || !fetch::prices::btc_candles_due(&conn, today).unwrap_or(false) || !claim("btc candles".into(), RETRY_NEEDED) {
+        return false;
+    }
+    match fetch::prices::refresh_btc_candles(&conn, today) {
+        Ok(()) => true,
+        Err(e) => {
+            crate::log::log(&format!("[live] BTC candles: {e}"));
+            false
+        }
+    }
+}
+
 /// The jobs waiting, per user (its db path). An entry means its worker runs.
 static QUEUE: Mutex<BTreeMap<PathBuf, Vec<Job>>> = Mutex::new(BTreeMap::new());
 

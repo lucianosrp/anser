@@ -92,6 +92,48 @@ pub fn weekly_closes(asset: &str) -> Result<BTreeMap<String, f64>> {
     Ok(parse_klines(&v).into_iter().map(|(t, c)| (ymd(t), c)).collect())
 }
 
+/// {YYYY-MM-DD (UTC): close} of the last `days` days, today's running candle
+/// included. Raises on failure.
+pub fn daily_closes(asset: &str, days: u32) -> Result<BTreeMap<String, f64>> {
+    let v = klines(&format!("symbol={asset}USDT&interval=1d&limit={days}"), 10)?;
+    Ok(parse_klines(&v).into_iter().map(|(t, c)| (ymd(t), c)).collect())
+}
+
+/// BTC's candles in equity_prices: weekly for the buying plan's charts,
+/// daily closes for the 1 week / 1 month / this year returns.
+pub const BTC_WEEKLY: &str = "BTC-1W";
+pub const BTC_DAILY: &str = "BTC-1D";
+/// Enough daily closes for "this year" on 31 December, with room.
+const BTC_DAYS: u32 = 400;
+
+/// This ledger has BTC and yesterday's close isn't stored yet: once a day.
+pub fn btc_candles_due(conn: &Connection, today: chrono::NaiveDate) -> Result<bool> {
+    let yesterday = (today - chrono::Duration::days(1)).to_string();
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM crypto_events WHERE asset='BTC')
+            AND COALESCE((SELECT MAX(date) FROM equity_prices WHERE symbol=?), '') < ?",
+        [BTC_DAILY, yesterday.as_str()],
+        |r| r.get(0),
+    )?)
+}
+
+/// Fetches and stores both. Days that have ended only: today's close moves.
+pub fn refresh_btc_candles(conn: &Connection, today: chrono::NaiveDate) -> Result<()> {
+    let weekly = weekly_closes("BTC")?;
+    let daily = daily_closes("BTC", BTC_DAYS)?;
+    store_btc_candles(conn, &weekly, daily, today)
+}
+
+fn store_btc_candles(conn: &Connection, weekly: &BTreeMap<String, f64>, mut daily: BTreeMap<String, f64>, today: chrono::NaiveDate) -> Result<()> {
+    daily.retain(|d, _| *d < today.to_string());
+    if weekly.is_empty() || daily.is_empty() {
+        bail!("binance klines: no BTC candles");
+    }
+    // the daily ones last: they are what btc_candles_due looks at
+    db::upsert_equity_prices(conn, BTC_WEEKLY, weekly, Some("USD"), None)?;
+    db::upsert_equity_prices(conn, BTC_DAILY, &daily, Some("USD"), None)
+}
+
 /// {symbol: price} from a ticker/price response.
 pub fn parse_ticker(v: &Value) -> BTreeMap<String, f64> {
     v.as_array()
@@ -255,9 +297,9 @@ pub fn backfill_deposit_cost(conn: &Connection) -> Result<usize> {
 }
 
 /// `refresh-prices`: refetch every cached Yahoo symbol with full daily OHLC,
-/// so rows cached before bars were stored get their open/high/low. Weekly
-/// crypto candles (`*-1W`, from Binance) are skipped. Returns one line per
-/// symbol for the CLI.
+/// so rows cached before bars were stored get their open/high/low. BTC's
+/// candles (from Binance) are skipped. Returns one line per symbol for the
+/// CLI.
 pub fn refresh_prices(conn: &Connection, range: &str) -> Result<Vec<String>> {
     let syms: Vec<(String, Option<String>)> = conn
         .prepare("SELECT symbol, MAX(currency) FROM equity_prices GROUP BY symbol")?
@@ -265,7 +307,7 @@ pub fn refresh_prices(conn: &Connection, range: &str) -> Result<Vec<String>> {
         .collect::<rusqlite::Result<_>>()?;
     let mut lines = Vec::new();
     for (sym, ccy) in syms {
-        if sym.ends_with("-1W") {
+        if sym == BTC_WEEKLY || sym == BTC_DAILY {
             continue;
         }
         match equity_ohlc(&sym, range, ccy.as_deref()) {
@@ -284,6 +326,28 @@ pub fn refresh_prices(conn: &Connection, range: &str) -> Result<Vec<String>> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn btc_candles_are_due_once_a_day_and_keep_ended_days_only() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::apply_schema(&conn).unwrap();
+        let day = |s: &str| chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap();
+        let today = day("2026-12-24");
+        assert!(!btc_candles_due(&conn, today).unwrap(), "no BTC, no candles");
+        db::insert_crypto_events(&conn, "okx", &[db::Event::new(1, "BTC", 0.1, Some(10.), "spot-buy", "")]).unwrap();
+        // what a ledger looks like whose weekly candles stopped in September
+        db::upsert_equity_prices(&conn, BTC_WEEKLY, &BTreeMap::from([("2026-09-28".to_string(), 70.)]), Some("USD"), None).unwrap();
+        assert!(btc_candles_due(&conn, today).unwrap());
+
+        let weekly = BTreeMap::from([("2026-09-28".to_string(), 83.), ("2026-12-21".to_string(), 47.)]);
+        let daily = BTreeMap::from([("2026-12-22".to_string(), 46.), ("2026-12-23".to_string(), 48.), ("2026-12-24".to_string(), 47.)]);
+        assert!(store_btc_candles(&conn, &weekly, BTreeMap::new(), today).is_err());
+        store_btc_candles(&conn, &weekly, daily, today).unwrap();
+        assert_eq!(db::load_equity_prices(&conn, BTC_WEEKLY).unwrap(), weekly, "the last stored week got its real close");
+        assert_eq!(db::load_equity_prices(&conn, BTC_DAILY).unwrap().into_keys().last().as_deref(), Some("2026-12-23"));
+        assert!(!btc_candles_due(&conn, today).unwrap());
+        assert!(btc_candles_due(&conn, day("2026-12-25")).unwrap());
+    }
 
     #[test]
     fn klines_to_months() {

@@ -120,7 +120,7 @@ pub struct Ledger {
     pub trades: Vec<Trade>,
     /// daily bars per traded symbol, oldest first (from the price cache;
     /// rows cached before OHLC was stored have open = high = low = close),
-    /// plus BTC's weekly candles under "BTC-1W"
+    /// plus BTC's weekly candles under "BTC-1W" and daily closes, "BTC-1D"
     pub bars: HashMap<String, Vec<Bar>>,
     /// crypto events, oldest first
     pub coins: Vec<CoinEvent>,
@@ -305,7 +305,8 @@ impl Ledger {
         }
 
         // daily bars for every symbol the broker traded, plus BTC's weekly
-        // candles (BTC-1W, refreshed by the server) for the DCA view
+        // candles for the DCA view and its daily closes for the returns
+        // (refreshed by the server)
         let mut bars: HashMap<String, Vec<Bar>> = HashMap::new();
         let cols: Vec<String> = conn.prepare("PRAGMA table_info(equity_prices)")?
             .query_map([], |r| r.get::<_, String>(1))?.collect::<Result<_, _>>()?;
@@ -318,7 +319,7 @@ impl Ledger {
         };
         let mut stmt = conn.prepare(sql)?;
         let mut symbols: Vec<&str> = trades.iter().map(|t| t.symbol.as_str()).collect();
-        symbols.push(crate::dca::BTC_WEEKLY);
+        symbols.extend([crate::dca::BTC_WEEKLY, crate::dca::BTC_DAILY]);
         symbols.sort();
         symbols.dedup();
         for sym in symbols {
