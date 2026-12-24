@@ -243,7 +243,8 @@ cargo test --locked
   over every synced copy and, after a network error or a 5xx, is sent again
   after the next load or by Retry; a 4xx is final and the next copy shows the
   server's value. One write per setting is in flight and the latest value
-  goes last. Pending changes are kept in memory only: quitting drops them.
+  goes last. Pending changes are kept in memory only: quitting drops them, and
+  so does signing in, which may be as someone else.
 - **Saved filters** (`src/saved.rs`, the filter bar's "Saved" popover on
   Transactions and Spending): save the bar's query under a name, apply or
   delete one.

@@ -7,7 +7,8 @@
 //! bundle's value, and one that failed on the network or with a 5xx is sent
 //! again after the next load (a sync) or by [`retry`]. A refusal (4xx) is
 //! final. One write per key is in flight; a newer value waits for it. Pending
-//! changes live in memory only.
+//! changes live in memory only, and a sign-in drops them: they belong to the
+//! account before it.
 //!
 //! An older server sends no section: [`server_side`] is false and the app
 //! keeps using its local toml files.
@@ -23,6 +24,8 @@ use crate::Bundle;
 /// Keys a server older than them refuses (404) without that being an error:
 /// the value stays here for the session, and the app's local file has it.
 const NEWER_KEYS: [&str; 1] = ["invest"];
+
+const SIGNED_IN_SINCE: &str = "you signed in again before it got through, so make the change once more";
 
 /// Where a key's last write stands.
 #[derive(Clone, Debug, PartialEq)]
@@ -136,6 +139,19 @@ impl Settings {
             .collect()
     }
 
+    /// Someone signed in, maybe someone else: what the account before didn't
+    /// get through isn't theirs. Who to tell.
+    fn drop_unsent(&mut self) -> Vec<Sender<Reply>> {
+        let mut waiters = Vec::new();
+        for w in self.writes.values_mut().filter(|w| w.pending()) {
+            // (the answer to one in flight settles nothing here any more)
+            w.version += 1;
+            w.state = State::Refused(SIGNED_IN_SINCE.into());
+            waiters.append(&mut w.waiters);
+        }
+        waiters
+    }
+
     fn status(&self, key: &str) -> Option<Status> {
         Some(match &self.writes.get(key)?.state {
             State::Sending => Status::Saving,
@@ -216,6 +232,13 @@ pub fn put(key: &str, value: Value) -> Option<BoxFuture> {
 pub fn retry(key: &str) {
     let resend = state().resend(Some(key));
     resend.into_iter().for_each(start);
+}
+
+/// After a sign-in in the running app: nothing pending may reach the account
+/// signed in to, which may be another person's.
+pub(crate) fn signed_in() {
+    let waiters = state().drop_unsent();
+    waiters.into_iter().for_each(|w| w.send(Err(SIGNED_IN_SINCE.into())));
 }
 
 /// Ready once no write of `key` is in flight.
@@ -313,6 +336,24 @@ mod tests {
         assert!(s.resend(None).is_empty());
         s.load(section(json!({"budgets": 1})));
         assert_eq!(value(&s, "budgets"), json!(1));
+    }
+
+    #[test]
+    fn a_sign_in_drops_what_the_account_before_did_not_get_through() {
+        let mut s = loaded();
+        s.change("budgets", json!(2));
+        let (_, old) = s.next("budgets").unwrap();
+        s.answer("budgets", old, &Err("offline".into()));
+        s.change("calendar", json!("in flight"));
+        let (_, flying) = s.next("calendar").unwrap();
+        s.drop_unsent();
+        assert!(s.resend(None).is_empty() && s.next("calendar").is_none(), "nothing goes to the new account");
+        assert!(matches!(s.status("budgets"), Some(Status::Refused(_))), "and it says so");
+        // the answer to the one in flight comes late: it isn't sent again
+        assert!(s.answer("calendar", flying, &Err("offline".into())).is_none() && s.next("calendar").is_none());
+        s.load(section(json!({"budgets": 7})));
+        assert_eq!((value(&s, "budgets"), value(&s, "calendar")), (json!(7), Value::Null), "the new account's own");
+        assert_eq!(s.change("budgets", json!(8)), Some(true), "a new change goes out as ever");
     }
 
     #[test]
