@@ -555,10 +555,12 @@ pub fn detail(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
     dynamic(move || {
         let Some(ix) = txn.detail.get() else { return vec![] };
         let Some(e) = s.ledger.entries.get(ix) else { return vec![] };
+        // a phone has no room beside it: the sheet takes the screen
+        let width = if crate::shell::compact() { "w-full".to_owned() } else { format!("w-{}", crate::zoom::class_px(460.)) };
         vec![sheet()
             .default_open(true)
             .side(nsh_core::overlay::Placement::Right)
-            .popup_class(format!("w-{} bg-background border-l border-border", crate::zoom::class_px(460.)))
+            .popup_class(format!("{width} bg-background border-l border-border"))
             .on_close(move || txn.set_detail(None))
             .child(scroll().flex_1().child(detail_body(&s, ix, e, txn)))
             .into_element()]
@@ -673,7 +675,9 @@ fn detail_body(s: &Rc<Store>, ix: usize, e: &Entry, txn: Txn) -> View {
     view()
         .p(px(sp::XL))
         .gap(px(sp::L))
-        .child(ui::title(fmt::description(e)).number_of_lines(2u32))
+        .child(view().flex_row().items_start().gap(px(8.0))
+            .child(ui::title(fmt::description(e)).number_of_lines(2u32).flex_1().min_w(px(0.0)))
+            .child(super::categories::icon_btn("x", "Close", true, move || txn.set_detail(None))))
         .child(view().gap(px(4.0))
             .child(text(headline_text).text_size(px(30.0)).font_weight(FontWeight::BOLD).tabular_nums()
                 .text_color(ui::signed_color(headline)))
@@ -685,7 +689,7 @@ fn detail_body(s: &Rc<Store>, ix: usize, e: &Entry, txn: Txn) -> View {
         .children(super::split::section(s, e, txn.split))
         .child(ui::title("Same merchant"))
         .child(same_el)
-        .child(ui::caption("Esc closes"))
+        .when(!crate::shell::compact(), |d| d.child(ui::caption("Esc closes")))
 }
 
 #[cfg(test)]

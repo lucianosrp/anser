@@ -66,9 +66,9 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
         std::process::exit(1);
     }
     let conn = db::open()?;
-    let (source, raw_hash, payment, current): (String, String, f64, Option<String>) = conn
-        .query_row("SELECT source, raw_hash, COALESCE(amount, 0), category FROM bank_transactions WHERE id = ?", [id], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+    let (source, raw_hash, payment, current, current_share): (String, String, f64, Option<String>, Option<f64>) = conn
+        .query_row("SELECT source, raw_hash, COALESCE(amount, 0), category, share FROM bank_transactions WHERE id = ?", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
         })
         .map_err(|_| anyhow::anyhow!("no bank transaction with id {id}"))?;
     // None keeps the parts there are, an empty list takes them away
@@ -79,9 +79,13 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
     } else {
         Some(split.iter().map(|t| part(t, payment)).collect::<Result<_, _>>().unwrap_or_else(|e| super::args::usage_error(USAGE, &e)))
     };
-    // a split alone leaves the rest in the category the payment has
-    let rest_in = category.clone().filter(|c| !c.is_empty()).or(current.filter(|c| !c.is_empty()));
-    let category = if clear { None } else { rest_in };
+    // a split alone leaves the rest as the payment is: its category, share and note
+    let said = category.filter(|c| !c.is_empty());
+    if said.is_none() && !clear {
+        share = share.or(current_share);
+        note = note.or_else(|| rules::note_of(&conn, &source, &raw_hash));
+    }
+    let category = if clear { None } else { said.or(current.filter(|c| !c.is_empty())) };
     rules::write(&conn, |c| rules::set_override(c, &source, &raw_hash, category.as_deref(), share, note.as_deref(), parts.as_deref()))?;
     let row = conn.query_row(
         "SELECT txn_date, amount, currency, description, category, share FROM bank_transactions WHERE id = ?",

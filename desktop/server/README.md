@@ -723,8 +723,8 @@ device and the web app share them:
   is tied to a detail of the same currency and cent, 0 to 5 days earlier, whose
   name starts with the payment's cut-off one (letters and digits; or the only
   payment when the account names no one). The ledger's `detail` carries the full name.
-- **`txn_overrides.split`** (added by `categories::ensure`, NULL = not
-  split): one payment over several categories. JSON
+- **`txn_overrides.split`** (a column added by the first split; readers take
+  a table without it, or NULL, as not split): one payment over several categories. JSON
   `[{"amount": -1200.0, "category": "Deposit", "share": null, "note": null}, …]`,
   at most 9 parts, amounts in the payment's currency with its sign. The parts
   are what is **not** the payment's own category; what is left (the rest)

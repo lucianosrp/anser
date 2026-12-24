@@ -16,9 +16,10 @@ use anser_core::categories::{self as cats, Category};
 use anser_core::split::{self, Part};
 use anser_core::{Entry, Kind, Ledger};
 use nsh_base::theme;
+use nsh_core::overlay::Align;
 use nsh_core::prelude::*;
 
-use super::categories::{chooser, dropdown, field, icon_btn, picker_names, reply_json};
+use super::categories::{chooser_at, dropdown, field, icon_btn, picker_names, reply_json};
 use crate::store::Store;
 use crate::ui::{self, Btn, ts};
 use crate::zoom::px;
@@ -46,12 +47,16 @@ pub struct Form {
     count: Signal<usize>,
     amounts: [Signal<String>; MAX],
     cats: [Signal<Option<String>>; MAX],
+    /// the owner's fraction a part already has (None = all): shown, and kept
+    /// when the split is changed
+    shares: [Signal<Option<f64>>; MAX],
     /// the category the rest stays in
     rest: Signal<Option<String>>,
     busy: Signal<bool>,
     error: Signal<Option<String>>,
-    /// what the last save did
-    note: Signal<Option<String>>,
+    /// what the last save did, and the server's `data_rev` after it: a copy
+    /// from before that is still to be updated
+    note: Signal<Option<(&'static str, i64)>>,
 }
 
 impl Form {
@@ -61,6 +66,7 @@ impl Form {
             count: signal(0),
             amounts: std::array::from_fn(|_| signal(String::new())),
             cats: std::array::from_fn(|_| signal(None)),
+            shares: std::array::from_fn(|_| signal(None)),
             rest: signal(None),
             busy: signal(false),
             error: signal(None),
@@ -73,13 +79,18 @@ impl Form {
         self.open.set(None);
         self.count.set(0);
         for i in 0..MAX {
-            self.amounts[i].set(String::new());
-            self.cats[i].set(None);
+            self.clear_line(i);
         }
         self.rest.set(None);
         self.busy.set(false);
         self.error.set(None);
         self.note.set(None);
+    }
+
+    fn clear_line(self, i: usize) {
+        self.amounts[i].set(String::new());
+        self.cats[i].set(None);
+        self.shares[i].set(None);
     }
 
     /// The lines as typed: (amount text, category).
@@ -90,8 +101,7 @@ impl Form {
     fn add(self) {
         let n = self.count.get_untracked();
         if n < MAX {
-            self.amounts[n].set(String::new());
-            self.cats[n].set(None);
+            self.clear_line(n);
             self.count.set(n + 1);
         }
     }
@@ -101,10 +111,10 @@ impl Form {
         for j in i..n.saturating_sub(1) {
             self.amounts[j].set(self.amounts[j + 1].get_untracked());
             self.cats[j].set(self.cats[j + 1].get_untracked());
+            self.shares[j].set(self.shares[j + 1].get_untracked());
         }
         if n > 0 {
-            self.amounts[n - 1].set(String::new());
-            self.cats[n - 1].set(None);
+            self.clear_line(n - 1);
             self.count.set(n - 1);
         }
     }
@@ -114,14 +124,14 @@ impl Form {
         self.error.set(None);
         self.note.set(None);
         let parts = p.parts();
-        for (i, (amount, category, _)) in parts.iter().enumerate().take(MAX) {
+        for (i, (amount, category, share)) in parts.iter().enumerate().take(MAX) {
             self.amounts[i].set(format!("{:.2}", amount.abs()));
             self.cats[i].set(Some(category.clone()));
+            self.shares[i].set(Some(*share).filter(|s| *s < 1.0));
         }
         self.count.set(parts.len().clamp(1, MAX));
         if parts.is_empty() {
-            self.amounts[0].set(String::new());
-            self.cats[0].set(None);
+            self.clear_line(0);
         }
         self.rest.set(Some(p.rest_category()));
         self.open.set(Some(p.key.clone()));
@@ -236,18 +246,20 @@ fn left(total: f64, lines: &[(String, Option<String>)]) -> f64 {
 pub fn section(s: &Rc<Store>, e: &Entry, form: Form) -> Option<AnyElement> {
     let p = Payment::of(&s.ledger, e)?;
     let names = picker_names(s, &s.ledger.categories);
+    let rev = s.ledger.data_rev;
     Some(
         dynamic(move || {
             let here = form.open.get().as_ref() == Some(&p.key);
             let body = if here { editor(&p, &names, form) } else { resting(&p, form) };
-            view().gap(px(8.0)).child(body).child(status(form)).into_element()
+            view().gap(px(8.0)).child(body).child(status(form, rev)).into_element()
         })
         .into_element(),
     )
 }
 
-/// Saving…, the server's words, or what the last save did.
-fn status(form: Form) -> AnyElement {
+/// Saving…, the server's words, or what the last save did (`rev`: the
+/// `data_rev` of the copy shown).
+fn status(form: Form, rev: i64) -> AnyElement {
     dynamic(move || {
         if form.busy.get() {
             return ui::caption("Saving…").into_element();
@@ -256,11 +268,17 @@ fn status(form: Form) -> AnyElement {
             return ui::caption_wrap(e).text_color(ui::money_out()).into_element();
         }
         match form.note.get() {
-            Some(n) => ui::caption_wrap(n).into_element(),
+            Some((said, at)) if rev < at => ui::caption_wrap(format!("{said} Updating the list…")).into_element(),
+            Some((said, _)) => ui::caption(said).into_element(),
             None => view().into_element(),
         }
     })
     .into_element()
+}
+
+/// "your 50%".
+fn yours(share: f64) -> String {
+    format!("your {:.0}%", share * 100.0)
 }
 
 /// The form closed: the button, or the pieces with Change and Undo.
@@ -273,7 +291,7 @@ fn resting(p: &Payment, form: Form) -> AnyElement {
             .into_element();
     }
     let rows = p.pieces.iter().map(|(part, amount, cat, share)| {
-        let mine = if *share < 1.0 { format!(" · your {:.0}%", share * 100.0) } else { String::new() };
+        let mine = if *share < 1.0 { format!(" · {}", yours(*share)) } else { String::new() };
         let role = if *part == 0 { " (the rest)" } else { "" };
         view()
             .flex_row()
@@ -282,7 +300,7 @@ fn resting(p: &Payment, form: Form) -> AnyElement {
             .py(px(2.0))
             .child(category::tile(cat, 18.0))
             .child(text(format!("{} · {cat}{role}{mine}", p.money(*amount))).text_size(px(ts::BODY)).tabular_nums().flex_1().min_w(px(0.0)))
-            .when(*part == p.shown, |v| v.child(ui::tag("open")))
+            .when(*part == p.shown, |v| v.child(ui::tag("this row")))
     });
     let (change, undo) = (p.clone(), p.clone());
     let list = view()
@@ -306,7 +324,7 @@ fn resting(p: &Payment, form: Form) -> AnyElement {
 /// The open form: a line per part, the rest, Save and Cancel.
 fn editor(p: &Payment, names: &[String], form: Form) -> AnyElement {
     let intro = ui::caption_wrap(
-        "Take part of this payment out into its own categories. What is left stays where the payment is filed, with its share.",
+        "Move part of this payment to another category. What you don't move stays where it is.",
     );
     let lines = {
         let names = names.to_vec();
@@ -336,7 +354,7 @@ fn editor(p: &Payment, names: &[String], form: Form) -> AnyElement {
                 .items_center()
                 .gap(px(8.0))
                 .child(text(format!("The rest, {figure}, stays in")).text_size(px(ts::BODY)).tabular_nums())
-                .child(chooser(dropdown(&now, true), names.clone(), None, Rc::new(move |n| pick.set(Some(n)))))
+                .child(chooser_at(Align::Start, dropdown(&now, true), names.clone(), None, Rc::new(move |n| pick.set(Some(n)))))
                 .into_element()
         })
     };
@@ -353,9 +371,11 @@ fn editor(p: &Payment, names: &[String], form: Form) -> AnyElement {
             let save = {
                 let p = p.clone();
                 let b = ui::button("Save", None, Btn::Primary, move || {
-                    if let Ok((parts, _)) = check(p.total, &form.lines()) {
+                    if let Ok((mut parts, _)) = check(p.total, &form.lines()) {
+                        // one part per line, in order
+                        parts.iter_mut().zip(form.shares).for_each(|(part, share)| part.share = share.get_untracked());
                         let rest = form.rest.get_untracked().unwrap_or_else(|| p.rest_category());
-                        send(form, &p, rest, parts, "Saved: the payment is split.");
+                        send(form, &p, rest, parts, "Saved.");
                     }
                 });
                 if ok { b } else { b.opacity(0.4).cursor(Cursor::Default) }
@@ -396,17 +416,18 @@ impl Form {
 fn line(i: usize, names: &[String], form: Form) -> View {
     let amount = field(form.amounts[i], "Amount", Some(112.0), || {});
     let sig = form.cats[i];
+    let share = form.shares[i].get().map(|s| ui::tag(yours(s)));
     let names = names.to_vec();
     let pick = dynamic(move || {
         let label = sig.get().unwrap_or_else(|| "Category…".into());
-        chooser(dropdown(&label, true), names.clone(), None, Rc::new(move |n| sig.set(Some(n)))).into_element()
+        chooser_at(Align::Start, dropdown(&label, true), names.clone(), None, Rc::new(move |n| sig.set(Some(n)))).into_element()
     });
     view()
         .flex_row()
         .items_center()
         .gap(px(6.0))
         .child(amount)
-        .child(view().flex_1().min_w(px(0.0)).flex_row().child(pick))
+        .child(view().flex_1().min_w(px(0.0)).flex_row().items_center().gap(px(6.0)).child(pick).children(share))
         .child(icon_btn("x", "Drop this part", true, move || form.drop_line(i)))
 }
 
@@ -430,7 +451,7 @@ fn send(form: Form, p: &Payment, rest: String, parts: Vec<Part>, said: &'static 
                     cats::set(&cs);
                 }
                 form.open.set(None);
-                form.note.set(Some(format!("{said} Updating the list…")));
+                form.note.set(Some((said, v["data_rev"].as_i64().unwrap_or(0))));
                 if let Some(f) = SAVED.with(|s| s.borrow().clone()) {
                     f();
                 }
