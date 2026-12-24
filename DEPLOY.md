@@ -248,7 +248,7 @@ server doesn't need the wasm toolchain):
 - `desktop/scripts/build-web.sh --install https://your-server.<tailnet>.ts.net` from a
   checkout.
 
-Both need NSH 0.10.1 (`nsh component add web`), `rustup target add wasm32-unknown-unknown` and
+Both need NSH 0.11.0 (`nsh component add web`), `rustup target add wasm32-unknown-unknown` and
 `cargo install wasm-bindgen-cli --version 0.2.129 --locked`
 once. Until a bundle is installed, `/` answers a short page saying how to
 install it. The API (`/api/export.json`, `/api/ledger.json`, ...) answers

@@ -318,7 +318,7 @@ wizard's card and for Settings › Data sources.
 ## Not yet
 
 Glass's transparent window. The web build
-(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.10.1).
+(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.11.0).
 
 ## How it is built
 
@@ -403,7 +403,7 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
 and mapping an unknown bank's columns.
 
-### NSH 0.10.1
+### NSH 0.11.0
 
 Keep the CLI, web runtime and crates on the same release. Check with
 `nsh --version`, `cargo test --locked` and
@@ -413,9 +413,11 @@ browser host. The ledger and export load concurrently, and the page store
 shares both parsed values with the preload cache. Account refresh loads
 the picture independently.
 
-The [0.10 release notes](https://github.com/longbridge/nsh/releases/tag/v0.10.0)
-cover linked signals, async computed values and loading boundaries. These
-are worth evaluating for dependent filters and slow page loads. The
-[0.10.1 patch](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
-keeps the 0.10 API. The Transactions table uses numeric row IDs to avoid
-allocating an index string per cell.
+The [0.11 release notes](https://github.com/longbridge/nsh/releases/tag/v0.11.0)
+list what changed since 0.10. For this app that was the file dialogs
+(`file_dialog().open_file()`, `.open_files()`, `.save_file()`). A press on a
+button now keeps the text that is selected, and a menu's popup is as wide as
+its widest item. Not used yet: `render_cell` for single columns of a
+`DataTable`, so the others keep NSH's own faster text, and from 0.10 linked
+signals, async computed values and loading boundaries. The Transactions table
+uses numeric row IDs to avoid allocating an index string per cell.

@@ -56,8 +56,7 @@ use std::time::Duration;
 use anser_core::capabilities::Capabilities;
 use anser_core::upload::Ingested;
 use nsh_base::theme;
-use nsh_core::element::{input, pick_paths, timer};
-use nsh_core::file_dialog::OpenDialog;
+use nsh_core::element::{file_dialog, input, timer};
 use nsh_core::prelude::*;
 
 use crate::fmt;
@@ -312,9 +311,10 @@ impl Up {
     /// Pick files with the system's dialog.
     fn choose(self, hooks: Hooks) {
         ui::task(async move {
-            match pick_paths(OpenDialog::files().multiple(true).title("Upload exports").button_label("Upload")).await {
-                Ok(Some(paths)) => self.add(paths, hooks),
-                Ok(None) => {}
+            match file_dialog().title("Upload exports").button_label("Upload").open_files().await {
+                // none: cancelled
+                Ok(paths) if paths.is_empty() => {}
+                Ok(paths) => self.add(paths, hooks),
                 Err(e) => self.note.set(Some(format!("The file picker didn't open ({e}). Drop the files on the window instead."))),
             }
         });

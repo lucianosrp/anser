@@ -402,14 +402,13 @@ impl Links {
 
     #[cfg(not(target_family = "wasm"))]
     fn choose_key(self) {
-        use nsh_core::element::pick_paths;
-        use nsh_core::file_dialog::OpenDialog;
+        use nsh_core::element::file_dialog;
         ui::task(async move {
-            let picked = match pick_paths(OpenDialog::files().title("Choose the key file").button_label("Use this file")).await {
-                Ok(p) => p.unwrap_or_default(),
+            let path = match file_dialog().title("Choose the key file").button_label("Use this file").open_file().await {
+                Ok(Some(p)) => p,
+                Ok(None) => return,
                 Err(e) => return self.note.set(Some((false, format!("The file picker didn't open ({e}).")))),
             };
-            let Some(path) = picked.into_iter().next() else { return };
             let name = path.to_string_lossy().into_owned();
             // a key is a few KB: anything large is the wrong file
             let read = blocking(move || match std::fs::metadata(&path) {

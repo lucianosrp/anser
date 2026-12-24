@@ -208,7 +208,7 @@ From a checkout, `ANSER_HOME` defaults to the repo root (`data/`,
 `transactions/` and `.env` there, all gitignored). On first start the app
 opens a setup wizard: where the data lives, your account, currency, sources.
 
-The web app needs NSH 0.10.1 with the web component, `rustup target add wasm32-unknown-unknown`, the matching
+The web app needs NSH 0.11.0 with the web component, `rustup target add wasm32-unknown-unknown`, the matching
 `wasm-bindgen-cli`, then `desktop/scripts/build-web.sh --install URL` (or the
 Doctor page's *Install web app on the server*).
 
