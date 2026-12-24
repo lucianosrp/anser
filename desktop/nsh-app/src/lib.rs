@@ -233,7 +233,9 @@ impl Ui {
     /// quiet.
     fn tick(self) {
         let now = now_ms();
-        self.clock.set(now / 60_000);
+        if self.clock.get_untracked() != now / 60_000 {
+            self.clock.set(now / 60_000);
+        }
         if !self.may_show() {
             return;
         }
