@@ -2,7 +2,12 @@
 
 The native and web clients share Rust pages and `anser-core`. The desktop
 app reads the local replica and syncs on startup when it is over an hour
-old. Ctrl+R or the status pill requests a fresh copy. Ctrl+Shift+K (also in
+old. While it stays open (in the browser, while the tab is visible) it pulls
+such a copy by itself, waiting 15 minutes after a failure; the status pill's
+age follows the clock. An automatic pull only shows on Overview, Investments,
+Travel, Year in review, Banks, Crypto and Source tracking with no sheet or
+palette open: drawing the other pages again would lose a table's scroll, a
+picker or a form, so there it waits until you leave them. Ctrl+R or the status pill requests a fresh copy. Ctrl+Shift+K (also in
 the search palette, and Settings › Data sources › Fetch now) first has the
 server fetch from the exchanges, the broker and the price feeds. The web client
 fetches the ledger and export from the server serving the page. A sync asked

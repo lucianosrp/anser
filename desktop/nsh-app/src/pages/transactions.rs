@@ -91,6 +91,11 @@ impl Txn {
         }
     }
 
+    /// Whether the sheet or the row menu is open.
+    pub fn is_open(self) -> bool {
+        self.detail.get_untracked().is_some() || self.menu.get_untracked().is_some()
+    }
+
     /// Close the sheet and the menu (leaving the page).
     pub fn close(self) {
         if self.detail.get_untracked().is_some() {

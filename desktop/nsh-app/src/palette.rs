@@ -155,6 +155,10 @@ impl Pal {
         Pal { open: signal(false), query: signal(String::new()), sel: signal(0), res: signal(Rc::new(Results::default())), row: element_ref() }
     }
 
+    pub(crate) fn is_open(self) -> bool {
+        self.open.get_untracked()
+    }
+
     /// Ctrl+K: open, or close when open.
     pub(crate) fn toggle(self, ui: Ui) {
         if self.open.get_untracked() {

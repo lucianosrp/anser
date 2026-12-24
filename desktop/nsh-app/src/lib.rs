@@ -107,6 +107,11 @@ struct Ui {
     live: Signal<Live>,
     /// asked for while a sync ran: run when it ends
     asked: Signal<schedule::Asked>,
+    /// the minute now: what says "x min ago" follows it
+    clock: Signal<i64>,
+    /// when a pull last worked, and last failed (ms)
+    pulled: Signal<Option<i64>>,
+    failed: Signal<Option<i64>>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
     /// the first-run setup wizard, over the whole window while it is open
@@ -152,18 +157,31 @@ impl Ui {
             self.asked.update(|a| a.sync = true);
             return;
         }
-        self.asked.update(|a| a.sync = false);
         anser_core::signin::user_action();
+        self.pull(false);
+    }
+
+    /// The pull itself. `auto`: nobody asked for it (see [`Ui::tick`]).
+    fn pull(self, auto: bool) {
+        self.asked.update(|a| a.sync = false);
         self.sync.set(Sync::Running);
         ui::task(async move {
             #[cfg(not(target_family = "wasm"))]
             match blocking(|| anser_core::sync::pull().map_err(|e| format!("{e:#}"))).await {
                 Ok(Ok(_)) => {
                     self.sync.set(Sync::Idle);
-                    load(self);
+                    if auto {
+                        match read_copy().await {
+                            Ok(s) => self.arrived(s),
+                            Err(_) => self.failed.set(Some(now_ms())),
+                        }
+                    } else {
+                        self.worked();
+                        load(self);
+                    }
                 }
-                Ok(Err(e)) => self.sync_failed(e),
-                Err(e) => self.sync_failed(format!("{e:?}")),
+                Ok(Err(e)) => self.sync_failed(e, auto),
+                Err(e) => self.sync_failed(format!("{e:?}"), auto),
             }
             // the browser has no copy to pull into: fetch the data again and
             // swap it in; when that fails, what is on the page stays
@@ -171,18 +189,78 @@ impl Ui {
             match store::load_web().await {
                 Ok(s) => {
                     self.sync.set(Sync::Idle);
-                    show(self, Ok(Rc::new(s)));
-                    // a new version was installed: the page starts it
-                    if web::outdated().await {
-                        let _ = anser_core::sync::pull();
+                    if auto {
+                        self.arrived(Rc::new(s));
+                    } else {
+                        self.worked();
+                        show(self, Ok(Rc::new(s)));
+                        // a new version was installed: the page starts it
+                        // (not after an automatic pull: a reload loses the page)
+                        if web::outdated().await {
+                            let _ = anser_core::sync::pull();
+                        }
                     }
                 }
-                Err(Missing::NoCopy(e)) if !e.is_empty() => self.sync_failed(e),
-                Err(_) => self.sync_failed(anser_core::signin::NOT_SIGNED_IN.into()),
+                Err(Missing::NoCopy(e)) if !e.is_empty() => self.sync_failed(e, auto),
+                Err(_) => self.sync_failed(anser_core::signin::NOT_SIGNED_IN.into(), auto),
             }
             self.doc.synced();
             self.sync_next();
         });
+    }
+
+    fn worked(self) {
+        self.pulled.set(Some(now_ms()));
+        self.failed.set(None);
+    }
+
+    /// The copy an automatic pull brought. If something opened meanwhile it
+    /// is left for a later tick, not taken from under them.
+    fn arrived(self, s: Rc<Store>) {
+        if self.may_show() {
+            self.worked();
+            show(self, Ok(s));
+        }
+    }
+
+    fn may_show(self) -> bool {
+        let open = self.wiz.open.get_untracked() || self.txn.is_open() || self.palette.is_open() || self.shell.sheet_open();
+        schedule::may_show(self.page.get_untracked(), open)
+    }
+
+    /// Every few seconds: the age on the pill follows the clock, and an old
+    /// copy is pulled by itself. Not a user action: a signed-out device stays
+    /// quiet.
+    fn tick(self) {
+        let now = now_ms();
+        self.clock.set(now / 60_000);
+        if !self.may_show() {
+            return;
+        }
+        let (loaded, locked, copy) = self.store.with_untracked(|s| match s {
+            Some(Ok(s)) => (true, false, s.bundle.generated_at()),
+            Some(Err(m)) => (true, *m == Missing::Locked, None),
+            None => (false, false, None),
+        });
+        #[cfg(target_family = "wasm")]
+        let hidden = web::hidden();
+        #[cfg(not(target_family = "wasm"))]
+        let hidden = false;
+        let auto = schedule::Auto {
+            loaded,
+            demo: store::demo(),
+            busy: self.sync.get_untracked() == Sync::Running,
+            locked: locked || anser_core::replica::locked(),
+            signed_out: anser_core::signin::needed(),
+            setup: self.wiz.open.get_untracked(),
+            hidden,
+            copy,
+            pulled: self.pulled.get_untracked(),
+            failed: self.failed.get_untracked(),
+        };
+        if auto.due(now) {
+            self.pull(true);
+        }
     }
 
     /// The run asked for during the one that just ended.
@@ -245,9 +323,14 @@ impl Ui {
     }
 
     /// A pull failed. With no copy to show, the wizard: on its sign-in step when
-    /// the server turned this device away, else from the welcome.
-    fn sync_failed(self, e: String) {
+    /// the server turned this device away, else from the welcome. An
+    /// automatic pull only says so on the pill: the wizard would cover the page.
+    fn sync_failed(self, e: String, auto: bool) {
         self.sync.set(Sync::Failed(e));
+        self.failed.set(Some(now_ms()));
+        if auto {
+            return;
+        }
         if matches!(self.store.get_untracked(), Some(Err(Missing::NoCopy(w))) if w.is_empty()) && !store::demo() {
             if anser_core::signin::needed() {
                 self.wiz.open_sign_in();
@@ -371,6 +454,9 @@ pub fn App() -> impl IntoElement {
         sync: signal(Sync::Idle),
         live: signal(Live::Idle),
         asked: signal(Default::default()),
+        clock: signal(now_ms() / 60_000),
+        pulled: signal(None),
+        failed: signal(None),
         doc: pages::doctor::Doc::new(),
         set,
         wiz: onboarding::Wiz::new(set.acct),
@@ -402,6 +488,8 @@ pub fn App() -> impl IntoElement {
     }
     keys(ui);
     load(ui);
+    // short, so a tab shown again (or a computer woken) is soon up to date
+    set_interval(std::time::Duration::from_secs(5), move || ui.tick());
     // the profile, for the avatar in the sidebar (Settings › Account reuses it)
     ui.set.acct.refresh();
     ui.dl.start();
@@ -473,23 +561,36 @@ fn apply_tokens(cfg: &theme::Config) {
     }
 }
 
-/// Reads the local copy off the UI thread, then shows it.
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+/// The local copy, read off the UI thread.
+async fn read_copy() -> Result<Rc<Store>, Missing> {
+    #[cfg(not(target_family = "wasm"))]
+    let loaded = blocking(store::load).await;
+    // the page fetches its data in the browser (no threads, no SQLite)
+    #[cfg(target_family = "wasm")]
+    let loaded: Result<Result<Store, Missing>, String> = Ok(store::load_web().await);
+    match loaded {
+        Ok(Ok(s)) => Ok(Rc::new(s)),
+        Ok(Err(m)) => Err(m),
+        Err(e) => Err(Missing::NoCopy(format!("{e:?}"))),
+    }
+}
+
+/// Reads the local copy, then shows it.
 fn load(ui: Ui) {
     ui::task(async move {
-        #[cfg(not(target_family = "wasm"))]
-        let loaded = blocking(store::load).await;
-        // the page fetches its data in the browser (no threads, no SQLite)
-        #[cfg(target_family = "wasm")]
-        let loaded: Result<Result<Store, Missing>, String> = Ok(store::load_web().await);
-        let s = match loaded {
-            Ok(Ok(s)) => Ok(Rc::new(s)),
-            Ok(Err(m)) => Err(m),
-            Err(e) => Err(Missing::NoCopy(format!("{e:?}"))),
-        };
+        let s = read_copy().await;
+        // the web build's data is as fetched: that was a pull
+        if cfg!(target_family = "wasm") && s.is_ok() {
+            ui.worked();
+        }
         // a copy over an hour old (or none): pull a fresh one, once
         // (the web build fetched it just now)
         let stale = !cfg!(target_family = "wasm") && match &s {
-            Ok(st) => st.bundle.generated_at().is_none_or(|ms| chrono::Utc::now().timestamp_millis() - ms > 3_600_000),
+            Ok(st) => schedule::stale(st.bundle.generated_at(), now_ms()),
             Err(_) => true,
         };
         show(ui, s);
@@ -606,6 +707,8 @@ fn signed_out(ui: Ui) -> bool {
 
 pub(crate) fn sync_status(ui: Ui) -> (AdaptiveColor, String, String) {
     let live = ui.live.get();
+    // drawn again each minute: the copy's age
+    let _ = ui.clock.get();
     match ui.sync.get() {
             _ if store::demo() => (ui::tok("warning"), anser_core::demo::LABEL.to_owned(),
                 "Demo data: the demo household, made up. Leave the demo for your own copy (the account menu).".to_owned()),
