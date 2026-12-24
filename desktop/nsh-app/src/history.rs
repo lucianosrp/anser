@@ -180,7 +180,7 @@ mod browser {
             page,
             holding: holding.filter(|_| page == Page::Investments && tab == invest::Tab::Holdings),
             trip: trip.filter(|_| page == Page::Travel),
-            palette: ui.palette.is_open(),
+            palette: ui.palette.shown(),
             setup: ui.wiz.dismissable(),
         }
     }

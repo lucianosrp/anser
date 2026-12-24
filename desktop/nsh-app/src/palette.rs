@@ -152,9 +152,9 @@ impl Pal {
         Pal { open: signal(false), query: signal(String::new()), sel: signal(0), res: signal(Rc::new(Results::default())), row: element_ref() }
     }
 
-    /// Open now (tracked); the browser's Back closes it (history.rs).
+    /// On screen (tracked): the browser's Back closes it.
     #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
-    pub(crate) fn is_open(self) -> bool {
+    pub(crate) fn shown(self) -> bool {
         self.open.get()
     }
 
