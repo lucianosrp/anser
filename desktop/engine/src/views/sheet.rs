@@ -141,12 +141,10 @@ pub fn ledger_currency(conn: &Connection, source: &str, account: &str) -> String
     if let Some(c) = spec(source).and_then(|s| s.currency) {
         return c.to_string();
     }
-    conn.query_row(
-        "SELECT currency FROM bank_transactions WHERE source=? AND account=? LIMIT 1",
-        [source, account],
-        |r| r.get::<_, String>(0),
-    )
-    .unwrap_or_else(|_| super::fx::base_currency(conn))
+    let read = |table: &str| {
+        conn.query_row(&format!("SELECT currency FROM {table} WHERE source=? AND account=? LIMIT 1"), [source, account], |r| r.get::<_, String>(0))
+    };
+    read("bank_transactions").or_else(|_| read("bank_ledgers")).unwrap_or_else(|_| super::fx::base_currency(conn))
 }
 
 /// (txn_date, amount, balance)
@@ -159,13 +157,30 @@ pub struct Ledger {
     pub source: String,
     pub account: String,
     pub rows: Vec<LedgerRow>,
+    /// what the bank itself says is in it, after the rows up to a day
+    pub anchor: Option<(String, f64)>,
 }
 
 /// Every ledger, in SELECT DISTINCT source, account order (SQLite's: it
 /// walks an index, so it is not first appearance in the table).
 pub fn load_ledgers(conn: &Connection, bank: &[super::store::BankRow]) -> Vec<Ledger> {
     let mut out: Vec<Ledger> =
-        bank_pairs(conn).into_iter().map(|(source, account)| Ledger { source, account, rows: vec![] }).collect();
+        bank_pairs(conn).into_iter().map(|(source, account)| Ledger { source, account, rows: vec![], anchor: None }).collect();
+    let mut closed: Vec<(usize, LedgerRow)> = Vec::new();
+    for a in crate::bankfeed::merge::anchors(conn) {
+        let at = match out.iter().position(|l| l.source == a.source && l.account == a.account) {
+            Some(i) => i,
+            // money that never moved, as far back as the bank tells
+            None if a.balance != 0.0 => {
+                out.push(Ledger { source: a.source, account: a.account, rows: vec![], anchor: None });
+                out.len() - 1
+            }
+            None => continue,
+        };
+        // an account that is no more ends with nothing in it
+        closed.extend(a.closed.map(|day| (at, (day, None, Some(0.0)))));
+        out[at].anchor = Some((a.as_of, a.balance - a.ahead));
+    }
     let idx: HashMap<(&str, &str), usize> =
         out.iter().enumerate().map(|(i, l)| ((l.source.as_str(), l.account.as_str()), i)).collect();
     let mut rows: Vec<Vec<LedgerRow>> = vec![vec![]; out.len()];
@@ -173,6 +188,10 @@ pub fn load_ledgers(conn: &Connection, bank: &[super::store::BankRow]) -> Vec<Le
         if let Some(&i) = idx.get(&(b.source.as_str(), b.account.as_str())) {
             rows[i].push((b.txn_date.clone(), b.amount, b.balance));
         }
+    }
+    for (i, r) in closed {
+        rows[i].iter_mut().filter(|x| x.0 >= r.0).for_each(|x| x.2 = r.2);
+        rows[i].push(r);
     }
     for (l, mut r) in out.iter_mut().zip(rows) {
         // stable by date (ties in rowid order)
@@ -187,13 +206,17 @@ pub fn load_ledgers(conn: &Connection, bank: &[super::store::BankRow]) -> Vec<Le
 ///   cumsum   -> running total of amount, shifted up by the minimal opening
 ///               balance that keeps it >= 0
 ///   reported -> the ledger's own balance column
+/// A connected bank says what is in it: then that is the balance, by either
+/// method, and the rows only say how it got there ([`anchored`]).
 pub fn monthly_balance(ledger: &Ledger, method: &str) -> Vec<(NaiveDate, Option<f64>)> {
     let rows = &ledger.rows;
     if rows.is_empty() {
-        return vec![];
+        return ledger.anchor.iter().map(|(d, b)| (month_date(d), Some(*b))).collect();
     }
     let mut bal: Vec<Option<f64>> = Vec::with_capacity(rows.len());
-    if method == "cumsum" {
+    if let Some((day, known)) = &ledger.anchor {
+        bal = anchored(rows, day, *known).into_iter().map(Some).collect();
+    } else if method == "cumsum" {
         let mut run = 0.0;
         for (_, amt, _) in rows {
             bal.push(amt.map(|a| {
@@ -218,6 +241,29 @@ pub fn monthly_balance(ledger: &Ledger, method: &str) -> Vec<(NaiveDate, Option<
             _ => out.push((m, b)),
         }
     }
+    out
+}
+
+/// The balance after each row, from the one the bank gave after the rows up to
+/// `day`: backwards before it, forwards after. An exported row that carries
+/// its own balance is taken at its word.
+fn anchored(rows: &[LedgerRow], day: &str, known: f64) -> Vec<f64> {
+    let split = rows.partition_point(|r| r.0.as_str() <= day);
+    let mut out = vec![known; rows.len()];
+    let mut after = known;
+    for i in (0..split).rev() {
+        // the last row's balance is the bank's own
+        let here = if i + 1 == split { known } else { rows[i].2.unwrap_or(after) };
+        out[i] = here;
+        after = here - rows[i].1.unwrap_or(0.0);
+    }
+    let mut before = known;
+    for i in split..rows.len() {
+        before = rows[i].2.unwrap_or(before + rows[i].1.unwrap_or(0.0));
+        out[i] = before;
+    }
+    // sums of cents drift in the last digits
+    out.iter_mut().for_each(|b| *b = (*b * 1e6).round() / 1e6);
     out
 }
 

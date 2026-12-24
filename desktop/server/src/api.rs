@@ -16,6 +16,7 @@
 //! * profile and settings: `GET|PUT /api/profile`, `PUT /api/settings/{key}`
 //! * mcp.rs: `POST /mcp` and the MCP keys (`/api/mcp`)
 //! * accounts.rs: signup, invites, the profile picture
+//! * bank.rs: connecting European banks (`/api/bank`)
 //! * `POST /api/preview`: what an upload would add, without writing
 //!
 //! Secrets go in and never come out: no reply, log line or error carries a
@@ -70,6 +71,9 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
         return Some(r);
     }
     if let Some(r) = crate::backups::route(req, method, path) {
+        return Some(r);
+    }
+    if let Some(r) = crate::bank::route(req, method, path) {
         return Some(r);
     }
     if let Some(r) = crate::categories::route(req, method, path) {

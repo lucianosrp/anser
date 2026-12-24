@@ -83,6 +83,11 @@ const NEAR_DUP_DAYS: i64 = 5;
 /// reaches back over the months the legacy GBP statement already holds.
 const LEGACY_TWINS: &[(&str, &[&str])] = &[("revolut_new", &["revolut_old_gbp"])];
 
+/// The legacy sources `source` overlaps.
+pub fn older_exports(source: &str) -> &'static [&'static str] {
+    LEGACY_TWINS.iter().find(|(k, _)| *k == source).map_or(&[], |x| x.1)
+}
+
 fn cents(x: f64) -> i64 {
     (x * 100.0).round() as i64
 }
@@ -94,13 +99,14 @@ fn cents(x: f64) -> i64 {
 /// it is kept, as is every row with no twin. Needs the legacy rows stored
 /// first: a legacy file ingested after the new export cannot retract rows.
 pub fn skip_legacy_twins(conn: &Connection, source: &str, rows: Vec<NewBankTxn>) -> Result<(Vec<NewBankTxn>, usize)> {
-    let Some((_, legacy)) = LEGACY_TWINS.iter().find(|(k, _)| *k == source) else {
+    let legacy = older_exports(source);
+    if legacy.is_empty() {
         return Ok((rows, 0));
-    };
+    }
     // per currency: (date, cents, claimed), and the last legacy date
     let mut held: HashMap<String, Vec<(NaiveDate, i64, bool)>> = HashMap::new();
     let mut st = conn.prepare("SELECT currency, txn_date, amount FROM bank_transactions WHERE source=? ORDER BY id")?;
-    for key in *legacy {
+    for key in legacy {
         let mut q = st.query([key])?;
         while let Some(r) = q.next()? {
             let (ccy, date, amt): (String, String, Option<f64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
@@ -194,6 +200,9 @@ fn day(s: &str) -> Option<NaiveDate> {
 /// Balance-less sources (N26, the card) are left entirely to raw_hash and
 /// their dedup discriminator: without a balance neither guard has the
 /// evidence it needs, and guard 1 alone would collapse distinct references.
+///
+/// Rows a bank itself sent are not looked at: [`crate::bankfeed::merge`]
+/// finds which file row each one is.
 pub fn reject_known_duplicates(
     conn: &Connection,
     source: &str,
@@ -203,7 +212,7 @@ pub fn reject_known_duplicates(
     type K2 = (String, String, u64, u64);
     let mut st = conn.prepare(
         "SELECT account, currency, txn_date, amount, balance, description, raw_hash \
-         FROM bank_transactions WHERE source=? ORDER BY id",
+         FROM bank_transactions WHERE source=? AND source_file NOT LIKE 'bank:%' ORDER BY id",
     )?;
     let mut stored_date: Vec<String> = Vec::new();
     let mut by_hash: HashMap<String, usize> = HashMap::new();
@@ -333,40 +342,42 @@ pub fn load_parsed(conn: &Connection, spec: &SourceSpec, parsed: Parsed, file_na
     let key = spec.key;
     let mut load = FileLoad { rows: parsed.len(), ..FileLoad::default() };
     load.added = match (spec.kind, parsed) {
-        (Kind::Bank, Parsed::Bank(rows)) => {
-            add_missed_fees(conn, key, &rows, now_ms)?;
-            let rows: Vec<NewBankTxn> = rows
-                .iter()
-                .map(|r| NewBankTxn {
-                    source: key.to_string(),
-                    account: r.account.clone(),
-                    currency: r.currency.clone(),
-                    txn_date: r.txn_date.clone(),
-                    amount: r.moved(),
-                    balance: r.balance,
-                    description: r.description.clone(),
-                    raw_hash: raw_hash(key, r),
-                    source_file: file_name.to_string(),
-                    ingested_at: now_ms,
-                })
-                .collect();
-            let (rows, twins) = skip_legacy_twins(conn, key, rows)?;
-            load.legacy_twins = twins;
-            if rows.is_empty() {
-                0
-            } else {
+        // one write: a bank's read must not come in between. What a connected
+        // bank sent is left aside meanwhile
+        (Kind::Bank, Parsed::Bank(rows)) => db::atomic(conn, || {
+            let held = || conn.query_row("SELECT COUNT(*) FROM bank_transactions", [], |r| r.get::<_, i64>(0));
+            let before = held()?;
+            let new = crate::bankfeed::merge::among_files(conn, key, || {
+                add_missed_fees(conn, key, &rows, now_ms)?;
+                let rows: Vec<NewBankTxn> = rows
+                    .iter()
+                    .map(|r| NewBankTxn {
+                        source: key.to_string(),
+                        account: r.account.clone(),
+                        currency: r.currency.clone(),
+                        txn_date: r.txn_date.clone(),
+                        amount: r.moved(),
+                        balance: r.balance,
+                        description: r.description.clone(),
+                        raw_hash: raw_hash(key, r),
+                        source_file: file_name.to_string(),
+                        ingested_at: now_ms,
+                    })
+                    .collect();
+                let (rows, twins) = skip_legacy_twins(conn, key, rows)?;
+                load.legacy_twins = twins;
                 // second dedup layer, above the raw_hash UNIQUE constraint:
                 // the same transaction re-exported with a drifted balance, a
                 // renamed merchant, or a timezone-shifted date
                 let (rows, near) = reject_known_duplicates(conn, key, rows)?;
                 load.near_dupes = near;
-                if rows.is_empty() {
-                    0
-                } else {
-                    db::insert_bank_transactions(conn, &rows)?
-                }
-            }
-        }
+                db::insert_bank_transactions(conn, &rows)
+            })?;
+            // of those, what the bank hadn't brought already
+            let added = new.min((held()? - before).max(0) as usize);
+            load.near_dupes += new - added;
+            Ok(added)
+        })?,
         // real unit-trust executions (units + NAV) -- deliberately NOT bank
         // transactions: the cash legs of these purchases already arrive via
         // the HSBC CSV export. PK on the confirmation ref dedups overlapping

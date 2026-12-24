@@ -26,6 +26,8 @@ hmac = "0.13"
 md-5 = "0.11"
 quick-xml = "0.42"
 regex = "1"
+# signs the bank connection's tokens (bankfeed/api.rs); already here for TLS
+ring = "0.17"
 rusqlite = { version = "0.41", features = ["bundled", "backup", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

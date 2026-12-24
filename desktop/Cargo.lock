@@ -139,6 +139,7 @@ dependencies = [
  "md-5",
  "quick-xml",
  "regex",
+ "ring",
  "rusqlite",
  "rust_xlsxwriter",
  "serde",

@@ -5,7 +5,8 @@
 //!   socket is opened, so no fetcher can forget it.
 //! * Only GET. Nothing in this app may place trades or move money, and the
 //!   exchange keys are read-only anyway; not having a POST helper makes that
-//!   structural instead of a convention.
+//!   structural instead of a convention. The one POST anywhere asks a bank
+//!   for read access (bankfeed/api.rs, which can send nothing else).
 //! * URLs carrying secrets (the IBKR Flex token, signed Binance queries) are
 //!   never logged; errors name the path only.
 //!

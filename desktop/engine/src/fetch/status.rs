@@ -156,8 +156,8 @@ pub fn record_sections(key: &str, sections: FlexSections) {
 }
 
 /// Every configured secret value (to blank out of error text).
-fn secrets() -> Vec<String> {
-    ["IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "BINANCE_API_KEY", "BINANCE_API_SECRET", "OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE"]
+pub(crate) fn secrets() -> Vec<String> {
+    crate::secrets::SECRET_KEYS
         .iter()
         .filter_map(|k| config::env(k))
         .filter(|v| v.len() >= 4)

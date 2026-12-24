@@ -351,6 +351,8 @@ fn handle(mut req: Request) {
     let method = req.method().clone();
     let url = req.url().to_string();
     let path = url.split_once('?').map_or(url.as_str(), |(p, _)| p).to_string();
+    // a bank's approval code is in the address: not for the log
+    let url = if path.starts_with("/api/bank") { path.clone() } else { url };
     let outcome = std::panic::catch_unwind(AssertUnwindSafe(|| {
         // the door: who is asking, and may they (gate.rs)
         let who = identify(&req);

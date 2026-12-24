@@ -24,6 +24,7 @@ pub mod sources;
 pub mod views;
 pub mod export;
 pub mod archive;
+pub mod bankfeed;
 pub mod demo;
 pub mod fetch;
 pub mod mcp;

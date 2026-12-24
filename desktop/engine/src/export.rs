@@ -104,9 +104,10 @@ fn ibkr_section(ctx: &Ctx) -> anyhow::Result<Value> {
     Ok(Value::Object(out))
 }
 
-/// Every section after net_worth, in the bundle's fixed order (a couple of
-/// fallbacks write to the cache, so order is part of the contract). The
-/// memoized views come from views::cache.
+/// The sections after net_worth that the db and the prices decide, in the
+/// bundle's fixed order (a couple of fallbacks write to the cache, so order is
+/// part of the contract). The memoized views come from views::cache. After
+/// them comes [`capabilities`].
 fn sections(ctx: &Ctx, px: &Px) -> Vec<(&'static str, Arc<Value>)> {
     let own = |f: &dyn Fn() -> anyhow::Result<Value>| safe(|| f().map(Arc::new));
     let mut out = Vec::with_capacity(11);
@@ -121,8 +122,13 @@ fn sections(ctx: &Ctx, px: &Px) -> Vec<(&'static str, Arc<Value>)> {
     out.push(("month_range", safe(|| cache::month_range(ctx))));
     out.push(("receivables", safe(|| cache::receivables(ctx))));
     out.push(("fx", own(&|| fx_section(ctx))));
-    out.push(("capabilities", own(&|| Ok(crate::views::capabilities::capabilities(ctx)))));
     out
+}
+
+/// The bundle's last section. Never kept: a source stops, is repaired or is
+/// connected without a row moving.
+fn capabilities(ctx: &Ctx) -> Arc<Value> {
+    safe(|| Ok(Arc::new(crate::views::capabilities::capabilities(ctx))))
 }
 
 /// bundle(): all computed views. `net_worth` lets the server pass its
@@ -147,6 +153,7 @@ pub fn bundle(ctx: &Ctx, net_worth: Option<Value>) -> Value {
     for (k, v) in sections(ctx, &px) {
         b.insert(k.into(), (*v).clone());
     }
+    b.insert("capabilities".into(), (*capabilities(ctx)).clone());
     restamp(&mut b);
     Value::Object(b)
 }
@@ -158,7 +165,7 @@ fn restamp(b: &mut Map<String, Value>) {
     }
 }
 
-/// The serialized sections after net_worth: `,"overview":{..},...,"fx":{..}}`,
+/// The serialized [`sections`]: `,"overview":{..},...,"fx":{..}`,
 /// and where overview.net_worth.as_of sits in it.
 struct Tail {
     bytes: Vec<u8>,
@@ -198,7 +205,6 @@ fn build_tail(ctx: &Ctx, px: &Px) -> (Tail, bool) {
         bytes.push(b':');
         serde_json::to_writer(&mut bytes, &**v).expect("write to vec");
     }
-    bytes.push(b'}');
     let as_of = secs[0].1.get("net_worth").and_then(|n| n.get("as_of")).and_then(Value::as_str).unwrap_or("");
     let mut as_of_at = Vec::new();
     if as_of.len() >= 26 {
@@ -219,8 +225,8 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
 
 /// The bundle as the server sends it: byte for byte what
 /// `serde_json::to_vec(&bundle(ctx, Some(net_worth)))` would produce,
-/// with everything after net_worth served from the serialized cache while
-/// the db fingerprint and the crypto tickers hold.
+/// with the [`sections`] served from the serialized cache while the db
+/// fingerprint and the crypto tickers hold.
 pub fn bundle_bytes(ctx: &Ctx, net_worth: &Value) -> Vec<u8> {
     let px = prices::live_or_cached_prices(ctx, &crypto::ASSETS);
     let px_key = format!("{px:?}");
@@ -266,5 +272,8 @@ pub fn bundle_bytes(ctx: &Ctx, net_worth: &Value) -> Vec<u8> {
             out[base + at..base + at + now.len()].copy_from_slice(now.as_bytes());
         }
     }
+    out.extend_from_slice(b",\"capabilities\":");
+    serde_json::to_writer(&mut out, &*capabilities(ctx)).expect("write to vec");
+    out.push(b'}');
     out
 }

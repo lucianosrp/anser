@@ -409,6 +409,7 @@ pub fn spec(source: &str) -> Option<&'static crate::sources::SourceSpec> {
         .iter()
         .find(|s| s.key == source)
         .or_else(|| crate::sources::format::get(source).map(crate::sources::format::FormatSource::spec_static))
+        .or_else(|| crate::bankfeed::spec(source))
 }
 
 /// A source's balance method: the spec's, else n26 = cumsum, else reported.

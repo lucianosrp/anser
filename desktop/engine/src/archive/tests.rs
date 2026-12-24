@@ -354,3 +354,207 @@ fn compat_fixtures_open_and_verify() {
     let f = std::fs::File::open(format!("{COMPAT_DIR}/passphrase.finance")).unwrap();
     assert!(verify(f, &Unseal::Passphrase("nope".into())).is_err());
 }
+
+/// What a bank answers of one account: (day of March 2026, amount, who).
+fn answer(hash: &str, name: &str, rows: &[(u32, f64, &str)]) -> crate::bankfeed::Answer {
+    crate::bankfeed::Answer {
+        account: crate::bankfeed::state::Account { uid: hash.into(), hash: hash.into(), name: name.into(), currency: "EUR".into(), ..Default::default() },
+        rows: rows.iter().map(|(d, x, who)| json!({"booking_date": format!("2026-03-{d:02}"), "transaction_amount": {"amount": x.to_string(), "currency": "EUR"},
+                                                   "creditor": {"name": who}, "debtor": {"name": who}, "entry_reference": format!("r{d}")})).collect(),
+        balances: vec![crate::bankfeed::rows::Balance { currency: "EUR".into(), amount: 100.0, day: None }],
+    }
+}
+
+fn read_bank(t: &Tree, bank: &str, got: &[crate::bankfeed::Answer], today: u32) -> usize {
+    crate::bankfeed::import(&db::connect(&t.db).unwrap(), bank, got, None, chrono::NaiveDate::from_ymd_opt(2026, 3, today).unwrap(), 1).unwrap().added
+}
+
+/// Rows of N26's exports: (day of March 2026, amount, who).
+fn filed(account: &str, rows: &[(u32, f64, &str)]) -> Vec<db::NewBankTxn> {
+    rows.iter().map(|(d, x, who)| db::NewBankTxn {
+        source: "n26".into(), account: account.into(), currency: "EUR".into(), txn_date: format!("2026-03-{d:02}"), amount: Some(*x),
+        balance: None, description: (*who).into(), raw_hash: format!("{account}-{d}-{x}-{who}"), source_file: "n26.csv".into(), ingested_at: 1,
+    }).collect()
+}
+
+fn upload(t: &Tree, rows: &[db::NewBankTxn]) {
+    let c = db::connect(&t.db).unwrap();
+    crate::bankfeed::merge::among_files(&c, "n26", || db::insert_bank_transactions(&c, rows)).unwrap();
+}
+
+/// (account, rows, their sum)
+fn ledgers(t: &Tree) -> Vec<(String, i64, f64)> {
+    let c = db::connect(&t.db).unwrap();
+    let mut st = c.prepare("SELECT account, COUNT(*), ROUND(SUM(amount), 2) FROM bank_transactions WHERE source='n26' GROUP BY 1 ORDER BY 1").unwrap();
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+    rows
+}
+
+fn merged(from: &Tree, into: &Tree) -> i64 {
+    let a = open(&export_bytes(from, &ExportOpts::default(), &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+    import(&a, into, ImportOpts { mode: Mode::Merge, dry_run: false, prefer_archive: false }).unwrap().added()
+}
+
+/// One tree connected to its bank, one with its statement: a merge either way
+/// counts each payment once, and says so the next time too.
+#[test]
+fn a_banks_rows_and_a_statements_merge_once() {
+    let root = tmp("banks");
+    let bank = [answer("h1", "Main Account", &[(3, -3.5, "BAKERY 12"), (5, -20.0, "Books"), (9, -1.0, "Only at the bank")])];
+    let file = filed("Main Account", &[(4, -3.5, "Bakery"), (6, -20.0, "Books"), (20, -7.0, "Only in the file")]);
+    let trees = |tag: &str| {
+        let (statement, linked) = (seed(&root.join(format!("{tag}-a")), 0), seed(&root.join(format!("{tag}-b")), 0));
+        upload(&statement, &file);
+        upload(&linked, &file[1..2]); // it had one of the statement's rows itself
+        read_bank(&linked, "N26", &bank, 10);
+        (statement, linked)
+    };
+    let want = [("Main Account".to_string(), 4, -31.5)];
+    for back in [false, true] {
+        let (statement, linked) = trees(if back { "back" } else { "to" });
+        let (from, into) = if back { (&linked, &statement) } else { (&statement, &linked) };
+        merged(from, into);
+        assert_eq!(ledgers(into), want);
+        assert_eq!(merged(from, into), 0, "again");
+        // the bank's next read and the same file still know them
+        assert_eq!(read_bank(into, "N26", &bank, 11), 0);
+        upload(into, &file[..2]);
+        assert_eq!(ledgers(into), want);
+        assert_eq!(crate::bankfeed::merge::anchors(&db::connect(&into.db).unwrap())[0].balance, 100.0);
+    }
+
+    // a part of one: another source's says nothing of this bank, and March's
+    // first days are a ledger of their own
+    let (_, linked) = trees("part");
+    let archive = |scope: Scope| open(&export_bytes(&linked, &ExportOpts { scope, ..Default::default() }, &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+    let other = archive(Scope { sources: vec!["hsbc".into()], ..Default::default() });
+    assert_eq!((other.manifest.row_counts["bank_rows"], other.manifest.row_counts["bank_accounts"]), (0, 0));
+    let first = archive(Scope { to: Some("2026-03-05".into()), ..Default::default() });
+    assert_eq!((first.manifest.row_counts["bank_rows"], first.manifest.row_counts["bank_transactions"]), (2, 2 + seeded(&linked, "2026-03-05")));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Rows the made-up tree has of other sources, up to a day.
+fn seeded(t: &Tree, to: &str) -> i64 {
+    Connection::open(&t.db).unwrap().query_row("SELECT COUNT(*) FROM bank_transactions WHERE source<>'n26' AND txn_date<=?", [to], |r| r.get(0)).unwrap()
+}
+
+/// The same accounts under other names on two servers: a merge knows them by
+/// what the bank calls them, or by their payments.
+#[test]
+fn a_merge_lines_up_the_accounts() {
+    let root = tmp("lineup");
+    let me = "Someone";
+    let (rent, food) = ([(2u32, 500.0, me), (5, -480.0, me), (9, 31.0, me)], [(2u32, 200.0, me), (4, -31.2, me), (8, -28.9, me)]);
+    let tree = |name: &str| seed(&root.join(name), 0);
+    let want = [("Food".to_string(), 3, 139.9), ("Rent".to_string(), 3, 51.0)];
+
+    // connected twice; the two swapped their names in between
+    let (a, b) = (tree("a"), tree("b"));
+    read_bank(&a, "N26", &[answer("h1", "Rent", &rent), answer("h2", "Food", &food)], 20);
+    read_bank(&b, "N26", &[answer("h1", "Food", &rent), answer("h2", "Rent", &food[..2])], 20);
+    merged(&b, &a);
+    assert_eq!(ledgers(&a), want);
+    assert_eq!(crate::bankfeed::merge::anchors(&db::connect(&a.db).unwrap()).len(), 2);
+
+    // connected here, files there under a name from before, and the other way
+    // round: it is called what the bank calls it
+    let files = tree("files");
+    upload(&files, &filed("Flat", &rent));
+    merged(&files, &a);
+    assert_eq!(ledgers(&a), want);
+    let files = tree("files2");
+    upload(&files, &filed("Flat", &rent));
+    merged(&a, &files);
+    assert_eq!(ledgers(&files), want);
+    read_bank(&files, "N26", &[answer("h1", "Rent", &rent)], 21);
+    assert_eq!(ledgers(&files), want);
+
+    // the files there word the payments differently, and one was set by hand:
+    // the bank's row says they are the same
+    let (here, there) = (tree("here"), tree("there"));
+    let rows = [(2u32, 500.0, me), (9, 31.0, me), (12, -480.0, me), (16, 7.0, me), (22, -9.0, me)];
+    read_bank(&there, "N26", &[answer("h1", "Rent", &rows)], 28);
+    let set = |t: &Tree| -> Vec<(String, String)> {
+        let c = db::connect(&t.db).unwrap();
+        let mut st = c.prepare("SELECT o.category, b.description FROM txn_overrides o JOIN bank_transactions b USING (source, raw_hash) WHERE source='n26'").unwrap();
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        rows
+    };
+    db::connect(&there.db).unwrap().execute("INSERT INTO txn_overrides(source, raw_hash, category, created_at)
+        SELECT source, raw_hash, 'Rent', 1 FROM bank_transactions WHERE amount=-480", []).unwrap();
+    upload(&here, &filed("Rent", &rows.map(|r| (r.0, r.1, "Someone Ltd"))));
+    merged(&there, &here);
+    assert_eq!(ledgers(&here), [("Rent".to_string(), 5, 49.0)]);
+    assert_eq!(set(&here), [("Rent".to_string(), "Someone Ltd".to_string())]);
+    // and back: the bank's row there goes on as the file's
+    merged(&here, &there);
+    assert_eq!(set(&there), set(&here));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// One payment set by hand on both servers: here on the bank's row, there on
+/// the file's or on the bank's under another reference.
+#[test]
+fn a_merge_knows_whose_word_counts() {
+    let root = tmp("word");
+    let rows = [(3u32, -3.5, "Bakery"), (6, -20.0, "Books"), (9, -7.0, "Shop")];
+    let by_hand = |t: &Tree, what: &str| {
+        let n = db::connect(&t.db).unwrap().execute("INSERT INTO txn_overrides(source, raw_hash, category, created_at)
+            SELECT source, raw_hash, ?1, 1 FROM bank_transactions WHERE source='n26' AND amount=-20", [what]).unwrap();
+        assert_eq!(n, 1);
+    };
+    let set = |t: &Tree| -> Vec<(String, f64)> {
+        let c = db::connect(&t.db).unwrap();
+        let mut st = c.prepare("SELECT o.category, b.amount FROM txn_overrides o JOIN bank_transactions b USING (source, raw_hash) WHERE source='n26'").unwrap();
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        rows
+    };
+    let mut renamed = answer("h1", "Main Account", &rows);
+    renamed.rows.iter_mut().for_each(|v| v["entry_reference"] = json!(format!("new-{}", v["entry_reference"])));
+    for (n, (files, mine, prefer_archive, want)) in [(true, true, false, "Mine"), (true, true, true, "Theirs"), (true, false, false, "Theirs"),
+                                                     (false, true, false, "Mine"), (false, true, true, "Theirs"), (false, false, false, "Theirs")].into_iter().enumerate() {
+        let (here, there) = (seed(&root.join(format!("here{n}")), 0), seed(&root.join(format!("there{n}")), 0));
+        read_bank(&here, "N26", &[answer("h1", "Main Account", &rows)], 20);
+        if files { upload(&there, &filed("Main Account", &rows)); } else { read_bank(&there, "N26", &[renamed.clone()], 20); }
+        if mine { by_hand(&here, "Mine"); }
+        by_hand(&there, "Theirs");
+        let a = open(&export_bytes(&there, &ExportOpts::default(), &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+        let rep = import(&a, &here, ImportOpts { mode: Mode::Merge, dry_run: false, prefer_archive }).unwrap();
+        assert_eq!(set(&here), [(want.to_string(), -20.0)], "files {files}, mine {mine}, prefer the archive {prefer_archive}");
+        assert_eq!(rep.table("txn_overrides").unwrap().conflicts.len(), usize::from(mine));
+        assert_eq!(ledgers(&here), [("Main Account".to_string(), 3, -30.5)]);
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_merge_keeps_one_ledger_per_currency_and_format() {
+    use crate::bankfeed::{merge::anchors, rows::Balance};
+    let root = tmp("lineup2");
+    let days = [(2u32, 500.0, "Someone"), (5, -480.0, "Someone"), (9, 31.0, "Someone"), (12, -7.5, "Someone")];
+    let mut got = answer("h1", "Giro", &days);
+    got.balances.push(Balance { currency: "USD".into(), amount: 1000.0, day: None });
+    let held = |t: &Tree| -> Vec<(String, String, String)> { anchors(&db::connect(&t.db).unwrap()).into_iter().map(|b| (b.source, b.account, b.currency)).collect() };
+    let a = seed(&root.join("a"), 0);
+    read_bank(&a, "My Bank", &[got], 20);
+    // its own archive again: the dollars aren't there twice
+    let before = held(&a);
+    assert_eq!(before.len(), 2);
+    merged(&a, &a);
+    assert_eq!(held(&a), before);
+
+    // files read by a format only the archive has: the same bank's
+    let b = seed(&root.join("b"), 0);
+    std::fs::create_dir_all(&b.formats).unwrap();
+    std::fs::write(b.formats.join("mine.toml"), "id = \"mine\"\nlabel = \"My Bank\"\ninstitution = \"My Bank\"\ncountry = \"NL\"\nkind = \"bank\"\ncurrency = \"EUR\"\n\
+        [detect]\ncolumns = [\"Day\", \"What\", \"Sum\"]\n[columns]\ndate = \"Day\"\namount = \"Sum\"\ndescription = [\"What\"]\n[parse]\ndate_format = \"%d-%m-%Y\"\ndecimal = \",\"\n").unwrap();
+    let rows: Vec<db::NewBankTxn> = filed("", &days).into_iter().map(|r| db::NewBankTxn { source: "mine".into(), ..r }).collect();
+    db::insert_bank_transactions(&db::connect(&b.db).unwrap(), &rows).unwrap();
+    merged(&b, &a);
+    let c = db::connect(&a.db).unwrap();
+    let mut st = c.prepare("SELECT source, account, COUNT(*) FROM bank_transactions WHERE source IN ('mine', 'bank_my_bank') GROUP BY 1, 2").unwrap();
+    let got: Vec<(String, String, i64)> = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap().map(Result::unwrap).collect();
+    assert_eq!(got, [("mine".to_string(), "Giro".to_string(), 4)]);
+    let _ = std::fs::remove_dir_all(root);
+}

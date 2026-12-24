@@ -135,7 +135,9 @@ or broker call is a GET.
   `X-Anser-Request`. Secret routes (`/api/sources/{key}/secret|test`) and
   admin routes (`/api/admin/*`, `/api/secrets/import-env`, `/api/webapp`)
   always need a device, whatever the mode, and secret writes are refused
-  unless the peer is loopback (`tailscale serve` proxies to loopback).
+  unless the peer is loopback (`tailscale serve` proxies to loopback). So do
+  the bank routes (`/api/bank*`), but for the page a bank sends the browser
+  back to (see European banks).
 - `serve` sets umask 077: everything it creates is private to its user.
 
 ## Users and their trees (a household server)
@@ -326,6 +328,78 @@ restarts unattended. Refused inside the data dir; never in anser.db.
 - No reply, log line or error carries a value; test errors are scrubbed of
   the candidate values (`server/tests/auth_routes.rs` checks it).
 
+## European banks
+
+`engine/src/bankfeed/` reads banks through Enable Banking, a licensed
+open-banking service (`api.enablebanking.com`); `bank.rs` has the routes and
+`anser_core::banklink` their shapes and the guide's steps. Every user
+registers their own application there: Anser ships no key.
+
+- **The key**: an application id and an RSA private key (a `.pem` file),
+  checked with Enable Banking, then kept in the secrets store. Each request
+  carries a token signed with it, good for an hour.
+- **What is asked**: `api.rs` holds the list of requests it may send
+  (application, banks, approval, session, balances, transactions). Anything
+  else, a payment above all, is refused before it leaves.
+- **Approving a bank**: `POST /api/bank/connect` answers with the bank's
+  page. The browser comes back to `GET /api/bank/callback`, which needs no
+  device, as that browser may not be signed in: the random `state` of the
+  approval says whose it is, works once and lasts an hour. A server without
+  an https address gets the address pasted (`POST /api/bank/finish`).
+  The query of `/api/bank*` is never logged.
+- **Reading**: right after an approval everything the bank has (that is when
+  it shows it all), then once a day the last two weeks, or back to the last
+  read when that is longer ago (89 days at most). Banks allow about four
+  reads a day without their owner: Anser keeps to that, *Fetch now*
+  included, and waits six hours when a bank says it was too many. Each
+  answer goes into the ledger in one write, all of it or none.
+- **Which ledger**: rows go under the bank's own source where Anser has a
+  parser (N26, Revolut), under one of the user's formats where that reads
+  its files, else under `bank_<name>`. A file may call an account
+  differently, so its payments say which ledger it is, and a name only where
+  they can't (`places.rs`). A format that names another bank counts only by
+  its payments. The ledger is called what the bank calls the account now, and
+  `bank_renamed` keeps what a file called it. An account of the files that is
+  called like one of the bank's but isn't it gets a name of its own ("Rent
+  (file)"). A second currency of an account is a ledger beside it ("Name
+  USD").
+- **One payment, one row**: what the bank sent is kept in `bank_rows`, by the
+  account's own hash, and the files' rows as they were. The ledger is worked
+  out from the two whenever either changes, by an upload, a read or a merged
+  archive (`merge.rs`), so the order they come in makes no difference and a
+  longer export corrects what a short one left open.
+  - Each of the bank's rows counts once.
+  - A payment both have is shown as the file has it, with its wording, day and
+    category. It is recognised by account, amount and day, one to one and in
+    order (`pair.rs`). The two can be up to five days apart, by a shift
+    learned from the payments themselves, and of all ways to pair them the
+    likeliest counts: a row without a counterpart is odd on a day the other
+    list has everything of (`bank_days`), and expected where that list ends.
+    A day's total in the file is the bank's tickets of that day.
+  - A file may have several accounts as one: it names none, or a name went to
+    another account since. What isn't in the one is looked for in the bank's
+    others.
+  - A file's row the bank doesn't have, though it was asked about that day, is
+    put away in `bank_hidden` only where a row of the bank's stands for it (an
+    amount before its fee). Else it stays: it may be of an account the user
+    didn't tick, and the connection's `notice` says so.
+  - Not solved: one account whose files are read by two formats is joined with
+    one of them only, and the other's rows count twice.
+- **Balances** are what the bank says (`bank_ledgers`), and older months
+  count back from there, less what the files date after that balance though it
+  is in it (`ahead`). An account the bank stops showing for a day counts
+  as closed, with nothing in it from then on.
+- `data/bank_links.json` (0600, changed under `bank_links.lock`) holds the
+  connections, never the key. It is not in archives: another server is
+  connected on its own.
+- When access ends, or reads fail for two days, the app says so on the
+  Overview; the last 14 days before the end it asks for a renewal. What may
+  be missing (days the bank didn't answer for, an account closed or not
+  approved again, payments only the files have) is the connection's `notice`.
+- Removing a connection, the key, the data or the user (with or without
+  their data) ends the approval at Enable Banking too. The rows stay, unless
+  the data goes.
+
 ## Archives (export, import, nightly backups)
 
 One `.anser` file holds a user's tree, encrypted (`anser_engine::archive`).
@@ -341,8 +415,8 @@ recipients (`age1…`). Inside is a zstd tar:
 - `settings/`: `profile.json`, `user_settings.json`, `formats/*.toml`.
 - `secrets/secrets.json`: only with `--with-secrets` (or the checkbox).
 
-**Never included:** server.db, master.key, the web app, fetch_status.json
-and the locks. Only the entries above are ever added, and
+**Never included:** server.db, master.key, the web app, fetch_status.json,
+bank_links.json and the locks. Only the entries above are ever added, and
 `archive::tests` checks it.
 
 **Partial exports:**
@@ -707,7 +781,7 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   service worker, at the root for its scope) and `/`; `POST /upload`,
   `/sync`, `/api/overrides`, `/api/webapp`; `PUT /api/formats/{id}`; the
   account routes of `api.rs` (pairing, whoami, login, admin, sources,
-  profile, settings, preview), the category and rule routes of
+  profile, settings, preview), the bank routes of `bank.rs`, the category and rule routes of
   `categories.rs` (see Categories and rules). Every request passes `gate.rs` first.
   Anything else is a plain-text 404, and a failing handler a plain-text 500.
 - `/api/db.sqlite` is built in memory (backup API into an in-memory db,

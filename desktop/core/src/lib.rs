@@ -12,6 +12,7 @@
 //! * [`exposure`] -- by currency, venue, type; region and sector look-through
 //! * [`risk`]   -- volatility, drawdowns, correlations from daily bars
 //! * [`rebalance`] -- drift from target weights, splitting a contribution
+//! * [`banklink`] -- connecting European banks: what the server says, the guide's stages
 //! * [`base`]   -- the profile's base currency, home country and account countries
 //! * [`budget`] -- monthly budgets per category: spend, suggestions, pace
 //! * [`review`] -- a calendar year in review
@@ -56,6 +57,7 @@ pub mod auth;
 #[cfg(feature = "native")]
 pub mod backups;
 pub mod avatar;
+pub mod banklink;
 pub mod broker;
 pub mod base;
 pub mod budget;

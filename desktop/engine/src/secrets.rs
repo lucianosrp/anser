@@ -36,8 +36,9 @@ pub fn active_user() -> i64 {
 }
 
 /// Every key a source reads. Only these go through the store.
-pub const SECRET_KEYS: [&str; 7] = [
+pub const SECRET_KEYS: [&str; 9] = [
     "IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "BINANCE_API_KEY", "BINANCE_API_SECRET", "OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE",
+    "ENABLE_BANKING_APP_ID", "ENABLE_BANKING_KEY",
 ];
 
 const MAGIC: &[u8; 6] = b"FSEC1\n";
@@ -90,11 +91,17 @@ fn private_dir(d: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Write `bytes` to `path` as a 0600 file, atomically (tmp + rename).
+/// Write `bytes` to `path` as a 0600 file, atomically (tmp + rename), in a
+/// folder only this user opens.
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(d) = path.parent() {
         private_dir(d)?;
     }
+    write_beside(path, bytes)
+}
+
+/// [`write_private`] in a folder that is there already, its mode left alone.
+pub fn write_beside(path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp = path.with_extension("tmp");
     {
         use std::io::Write;
