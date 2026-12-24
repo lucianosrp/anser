@@ -159,13 +159,21 @@ fn breakdown(parts: &[Part], money_in: f64, value: f64) -> View {
     let max = parts.iter().map(|p| p.v.abs()).fold(1e-9, f64::max);
     let row = |label: &str, what: &str, amount: String, bar: Option<(f64, AdaptiveColor)>, strong: bool| {
         let weight = if strong { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
+        let name = view().child(text(label.to_string()).text_size(px(ts::BODY)).font_weight(weight))
+            .when(!what.is_empty(), |v| v.child(ui::caption_wrap(what.to_string())));
+        let track = view().h(px(8.0)).rounded_full().bg(theme().muted.opacity(0.6))
+            .when_some(bar, |v, (frac, c)| v.child(view().h_full().rounded_full().bg(c).w(relative(frac.clamp(0.01, 1.) as f32))));
+        let amount = text(amount).flex_shrink_0().text_right().text_size(px(ts::BODY)).font_weight(weight).tabular_nums().number_of_lines(1u32);
+        // on the phone the bar goes under the words and the amount
+        if crate::shell::compact() {
+            return view().py(px(6.0)).gap(px(4.0))
+                .child(view().flex_row().items_center().gap(px(12.0)).child(name.flex_1().min_w(px(0.0))).child(amount))
+                .child(track);
+        }
         view().flex_row().items_center().gap(px(12.0)).py(px(6.0))
-            .child(view().w(px(180.0)).flex_shrink_0()
-                .child(text(label.to_string()).text_size(px(ts::BODY)).font_weight(weight))
-                .when(!what.is_empty(), |v| v.child(ui::caption_wrap(what.to_string()))))
-            .child(view().flex_1().min_w(px(60.0)).h(px(8.0)).rounded_full().bg(theme().muted.opacity(0.6))
-                .when_some(bar, |v, (frac, c)| v.child(view().h_full().rounded_full().bg(c).w(relative(frac.clamp(0.01, 1.) as f32)))))
-            .child(text(amount).w(px(120.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).font_weight(weight).tabular_nums().number_of_lines(1u32))
+            .child(name.w(px(180.0)).flex_shrink_0())
+            .child(track.flex_1().min_w(px(60.0)))
+            .child(amount.w(px(120.0)))
     };
     ui::card().gap(px(0.0))
         .child(row("Money in", "deposits minus withdrawals", fmt::money(money_in), None, false))

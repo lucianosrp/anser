@@ -169,7 +169,7 @@ fn mix_section(s: Rc<Store>, scope: Option<Account>, inv: Inv) -> View {
         };
         let header = view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
             .child(hcell("Class", 0.)).child(hcell("Value", 76.)).child(hcell("Share", 52.))
-            .when(has_target, |v| v.child(hcell("Target", 100.)).child(hcell("Drift", 110.)));
+            .when(has_target && !crate::shell::compact(), |v| v.child(hcell("Target", 100.)).child(hcell("Drift", 110.)));
         let step = move |key: &'static str, by: f64| inv.edit(move |c| {
             let v = c.mix.entry(key.to_string()).or_insert(0.);
             *v = (*v + by).clamp(0., 100.);
@@ -186,6 +186,8 @@ fn mix_section(s: Rc<Store>, scope: Option<Account>, inv: Inv) -> View {
             } else {
                 view().w(px(100.0)).flex_shrink_0().items_end().child(stepper(move || format!("{weight:.0}"), move || step(key, -5.), move || step(key, 5.)))
             };
+            // on the phone the target and drift are a second line
+            let compact = crate::shell::compact();
             let drift_cell = view().w(px(110.0)).flex_shrink_0().items_end().child(match d {
                 Some(d) if d.3.abs() >= 0.05 => view().items_end()
                     .child(text(format!("{} pts", points(d.3))).text_size(px(ts::BODY)).tabular_nums()
@@ -194,16 +196,26 @@ fn mix_section(s: Rc<Store>, scope: Option<Account>, inv: Inv) -> View {
                 Some(_) => view().child(ui::caption("on target")),
                 None => view().child(ui::caption("—")),
             });
-            view().flex_row().gap(px(10.0)).py(px(7.0)).items_center()
-                .when(i > 0, |v| v.border_t_1().border_color(theme().border.opacity(0.6)))
+            let line = view().flex_row().gap(px(10.0)).items_center()
                 .child(view().flex_row().flex_1().min_w(px(140.0)).gap(px(8.0)).items_center()
                     .child(ui::dot(class_color(*c), 8.0))
                     .child(view().min_w(px(0.0))
                         .child(text(c.label()).text_size(px(ts::BODY)))
                         .when(!names_line.is_empty(), |v| v.child(ui::caption(names_line).number_of_lines(1u32)))))
                 .child(text(fmt::compact(mix.hkd(*c))).w(px(76.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums())
-                .child(text(format!("{:.1}%", mix.pct(*c))).w(px(52.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(theme().muted_foreground))
-                .when(has_target, |v| v.child(target_cell).child(drift_cell))
+                .child(text(format!("{:.1}%", mix.pct(*c))).w(px(52.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(theme().muted_foreground));
+            let row = view().py(px(7.0)).gap(px(6.0)).when(i > 0, |v| v.border_t_1().border_color(theme().border.opacity(0.6)));
+            if !has_target {
+                row.child(line)
+            } else if compact {
+                row.child(line).child(view().flex_row().items_center().gap(px(8.0))
+                    .child(ui::caption("target"))
+                    .child(target_cell)
+                    .child(view().flex_1())
+                    .child(drift_cell))
+            } else {
+                row.child(line.child(target_cell).child(drift_cell))
+            }
         }).collect::<Vec<_>>();
         let seed: Vec<(&'static str, f64)> = AssetClass::ALL.into_iter().filter(|c| *c != AssetClass::Unclassified)
             .map(|c| (c.key(), (mix.pct(c) / 5.).round() * 5.)).filter(|x| x.1 > 0.).collect();
@@ -314,22 +326,37 @@ fn weights_section(s: Rc<Store>, inv: Inv) -> View {
         let drift_rows = drift.iter().enumerate().map(|(i, r)| {
             let (sym, w) = (r.symbol.clone(), weights.get(&r.symbol).copied().unwrap_or(0.));
             let (a, b) = (sym.clone(), sym.clone());
+            let steps = stepper(move || format!("{w:.0}"), move || bump(a.clone(), -5.), move || bump(b.clone(), 5.));
+            let target = if r.target > 0. { format!("{:.1}%", r.target) } else { "—".into() };
+            // on the phone: the holding, your weight's stepper, then the rest in words
+            if crate::shell::compact() {
+                return view().py(px(8.0)).gap(px(6.0))
+                    .when(i > 0, |v| v.border_t_1().border_color(theme().border.opacity(0.6)))
+                    .child(view().flex_row().items_center().gap(px(8.0))
+                        .child(text(sym).flex_1().text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM))
+                        .child(text(format!("{} · {:.1}%", fmt::int(r.value), r.weight)).text_size(px(ts::BODY)).tabular_nums()))
+                    .child(view().flex_row().items_center().justify_between().gap(px(8.0))
+                        .child(ui::caption("your weight"))
+                        .child(steps))
+                    .child(ui::caption_wrap(format!("target {target} · drift {} · to target {}", points(r.drift_pp), fmt::signed_money(r.gap)))
+                        .when(r.drift_pp.abs() >= 5., |t| t.text_color(warn)));
+            }
             view().flex_row().gap(px(10.0)).py(px(6.0)).items_center()
                 .when(i > 0, |v| v.border_t_1().border_color(theme().border.opacity(0.6)))
                 .child(text(sym).flex_1().min_w(px(90.0)).text_size(px(ts::BODY)))
                 .child(num(fmt::int(r.value), 84., theme().foreground))
                 .child(num(format!("{:.1}%", r.weight), 60., theme().muted_foreground))
-                .child(view().w(px(100.0)).flex_shrink_0().items_end().child(stepper(move || format!("{w:.0}"), move || bump(a.clone(), -5.), move || bump(b.clone(), 5.))))
-                .child(num(if r.target > 0. { format!("{:.1}%", r.target) } else { "—".into() }, 60., theme().muted_foreground))
+                .child(view().w(px(100.0)).flex_shrink_0().items_end().child(steps))
+                .child(num(target, 60., theme().muted_foreground))
                 .child(num(points(r.drift_pp), 64., if r.drift_pp.abs() >= 5. { warn } else { theme().foreground }))
                 .child(num(fmt::signed_money(r.gap), 104., if r.gap >= 0. { theme().foreground } else { theme().muted_foreground }))
         }).collect::<Vec<_>>();
         let drift_card = ui::card().gap(px(8.0))
             .child(ui::section_info("Drift", "the broker's holdings against your weights",
                 "Weight: share of the broker's holdings (cash aside). Target: your weights scaled to 100%. Drift: weight minus target, in percentage points (amber from 5). To target: what it would take to sit exactly at the target today."))
-            .child(view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
+            .when(!crate::shell::compact(), |v| v.child(view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
                 .child(hcell("Holding", 0.)).child(hcell("Value", 84.)).child(hcell("Weight", 60.)).child(hcell("Your weight", 100.))
-                .child(hcell("Target", 60.)).child(hcell("Drift", 64.)).child(hcell("To target", 104.)))
+                .child(hcell("Target", 60.)).child(hcell("Drift", 64.)).child(hcell("To target", 104.))))
             .children(drift_rows)
             .child(view().flex_row().pt(px(4.0)).child(ui::button("Clear the weights", None, Btn::Outline, move || inv.edit(|c| c.weights.clear()))));
 

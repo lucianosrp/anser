@@ -233,7 +233,10 @@ cargo test --locked
   devices, this one first, each with Rename and Sign out; "Pair another
   device": a code with its QR code (a phone's camera opens the web app with
   the code filled in) and the time left, until a device used it; Sign out all
-  others; signing this one out gives a code to jump back in, or none; Delete
+  others; signing this one out gives a code to jump back in, or none (the
+  token and the local copy go as soon as the server confirms; the code stays
+  on screen until Done, and quitting instead starts at this account's
+  sign-in next time); Delete
   my account; confirmations are panels in the card,
   not dialogs; the demo has nobody to sign out; this tab is the only place
   that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
@@ -254,10 +257,13 @@ cargo test --locked
   a sheet with every page), the gutter shrinks, the header loses its
   subtitle and gets the avatar. Checked in `--demo` at 500 x 800
   (`ANSER_DESKTOP_WINDOW=500x800` sets the first size): Overview, Spending,
-  Budgets, Travel, Transactions and Crypto fit; Investments (its tab strip and
-  the wide tables), Banks (the account card and the stale-export notice) and
-  Travel's header still run past the edge and need compact work; the other
-  pages were not looked at. The phone's safe areas (notch, home indicator)
+  Budgets, Travel, Transactions and Crypto fit. Investments fits at 390 x 844:
+  a table wider than the phone draws each row as a title with its figures
+  under their labels (`table_with`), and Holdings, "Where the value came from",
+  Recent trades, Every buy and Allocation's two target editors have rows of
+  their own for the phone. Banks (the account card and
+  the stale-export notice) and Travel's header still run past the edge and need
+  compact work; the other pages were not looked at. The phone's safe areas (notch, home indicator)
   are not handled.
 - **Accounts menu** (`src/accounts_menu.rs`): the brand in the sidebar (the
   avatar in the phone header) lists the accounts on this computer (a press
@@ -335,6 +341,14 @@ NSH and sets the asset base for both `/` and `/app/`. Use the
 [deployment guide](../../DEPLOY.md#the-web-app) to install the result.
 Open `/app/?demo=1` for the demo or sign in to see your own data.
 
+Back and Forward (the browser's buttons and the phone's gesture) move between
+the app's pages (`src/history.rs`). Back first closes what is open over the
+page: a sheet or dialog (NSH's own doing), the palette, an open holding or
+trip, or the set-up wizard when it has an X. From the first page Back leaves.
+The address does not change, and the app's part of `history.state` is only the
+page's name and a number. A filter's own menu is not closed first; it goes with its page. The
+native app has none of this.
+
 How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 
 * `Cargo.toml`: `anser-core` without `native`, and rusqlite, anser-engine, keyring only off wasm.
@@ -353,6 +367,9 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
   Assistants, This computer's copy (vault), Downloads, the unlock screen.
 * `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
   `/api/logout` then a reload. `ui::blocking` runs inline on wasm.
+  A browser keeps nothing of the account after that: the session cookie is
+  cleared, the data was only in memory (every `/api` reply is `no-store`), and
+  localStorage holds just the look and the resume key the code needs.
 
 Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
 and mapping an unknown bank's columns.

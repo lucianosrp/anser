@@ -258,8 +258,21 @@ fn buys(d: &Dca, u: &Unit) -> View {
         .child(head_cell("Paid", 90.))
         .when(has_fees, |v| v.child(head_cell("Fee", 64.)))
         .child(head_cell("Today", 64.));
+    let compact = crate::shell::compact();
     let rows = d.buys.iter().rev().take(SHOWN).map(|b| {
         let r = d.buy_return_pct(b);
+        // on the phone: date and paid, then the rest of the buy under them
+        if compact {
+            let detail = format!("{} at {}{}", units(b.qty), u.price(b.paid_price()), if venues > 1 { format!(" · {} · {}", b.venue, b.kind) } else { String::new() });
+            return view().py(px(6.0)).gap(px(2.0)).border_t_1().border_color(theme().border)
+                .child(view().flex_row().items_center().gap(px(8.0))
+                    .child(text(crate::store::date_label(&b.date)).flex_1().text_size(px(ts::BODY)).tabular_nums())
+                    .child(text(u.money(b.cost)).text_size(px(ts::BODY)).tabular_nums()))
+                .child(view().flex_row().items_start().gap(px(8.0))
+                    .child(ui::caption_wrap(detail).flex_1().min_w(px(0.0)))
+                    .when(has_fees, |v| v.child(ui::caption(format!("fee {:.2}%", b.fee_pct())).when(b.fee_pct() >= 0.75, |t| t.text_color(ui::tok("warning")))))
+                    .child(ui::caption(pct(r)).text_color(ui::signed_color(r))));
+        }
         view().flex_row().items_center().gap(px(12.0)).py(px(6.0)).border_t_1().border_color(theme().border)
             .child(text(crate::store::date_label(&b.date)).w(px(96.0)).flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
             .when(venues > 1, |v| v.child(text(format!("{} · {}", b.venue, b.kind)).flex_1().min_w(px(60.0)).text_size(px(ts::BODY)).text_color(theme().muted_foreground).number_of_lines(1u32)))
@@ -273,7 +286,7 @@ fn buys(d: &Dca, u: &Unit) -> View {
     let more = d.buys.len().saturating_sub(SHOWN);
     view().gap(px(8.0))
         .child(ui::section("Every buy", &format!("newest first · {}{}", u.ccy, if has_fees { " · fee = the commission, amber from 0.75%" } else { "" })))
-        .child(ui::card().gap(px(0.0)).child(head).children(rows)
+        .child(ui::card().gap(px(0.0)).when(!compact, |v| v.child(head)).children(rows)
             .when(more > 0, |v| v.child(ui::caption(format!("and {more} older buys")).pt(px(8.0))))
             .when(d.rewards_qty > 0. || d.sold_qty > 0., |v| v.child(ui::caption_wrap(format!(
                 "Rewards added {} {} for free; sells took out {} for {}.", units(d.rewards_qty), u.asset, units(d.sold_qty), u.money(d.sold))).pt(px(8.0)))))

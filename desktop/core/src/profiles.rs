@@ -41,6 +41,8 @@
 //!   only) and never the last profile on the machine (a first run's single
 //!   profile is unfinished until it signs in). When the active one goes,
 //!   the one in use before it (`previous`) is active again, else the first.
+//!   An account signed out with its code still on screen is kept for one
+//!   start too ([`sign_out_active`]).
 //! * when the wizard closes before the added account signed in
 //!   ([`cancel_unfinished`]): that profile goes, back to `previous`.
 //!
@@ -80,6 +82,10 @@ pub struct Profiles {
     /// the computer's first account, noted before any account is removed
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub first: String,
+    /// signed out with its code to jump back in still on screen
+    /// ([`sign_out_active`]): the next start keeps it, for its sign-in
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub signed_out: String,
 }
 
 impl Profiles {
@@ -270,6 +276,28 @@ fn drop_profiles(mut ps: Profiles, ids: &[String], back: bool) -> Result<()> {
     if !here(&ps, &ps.previous) || ps.previous == ps.active {
         ps.previous.clear();
     }
+    if !here(&ps, &ps.signed_out) {
+        ps.signed_out.clear();
+    }
+    store(ps)
+}
+
+/// The server signed the active account out, and its code to jump back in
+/// is about to be shown: its token and local copy go now, not at Done. The
+/// profile stays, and stays active, so nothing in the running program turns
+/// into another account; [`remove`] (Done) or the next start finishes.
+pub fn sign_out_active() -> Result<()> {
+    let mut ps = load();
+    let p = ps.active().cloned().context("no account")?;
+    ps.signed_out = p.id.clone();
+    if !ps.profiles.iter().any(|o| o.id != p.id && o.token_key == p.token_key) {
+        crate::auth::forget_key(&p.token_key)?;
+    }
+    let d = dir_of(&p.id);
+    if d.starts_with(base_dir().join("profiles")) {
+        crate::replica::forget_key_of(&d);
+        crate::replica::let_go(&d)?;
+    }
     store(ps)
 }
 
@@ -290,13 +318,22 @@ pub fn is_unfinished(p: &Profile) -> bool {
 /// doc), all but `adding` (the one *Add an account…* restarted on) and
 /// never the last one (the active one stays then). Returns their ids.
 pub fn prune_unfinished(adding: Option<&str>) -> Vec<String> {
-    let ps = load();
-    let mut ids: Vec<String> = ps.profiles.iter().filter(|p| Some(p.id.as_str()) != adding && is_unfinished(p)).map(|p| p.id.clone()).collect();
+    let mut ps = load();
+    // quit with the code still up: this start is that account's sign-in
+    let signed_out = std::mem::take(&mut ps.signed_out);
+    let kept = (!signed_out.is_empty() && signed_out == ps.active).then_some(signed_out.as_str());
+    let mut ids: Vec<String> = ps.profiles.iter()
+        .filter(|p| Some(p.id.as_str()) != adding && Some(p.id.as_str()) != kept && is_unfinished(p))
+        .map(|p| p.id.clone())
+        .collect();
     if ids.len() == ps.profiles.len() {
         let active = ps.active().map(|a| a.id.clone()).unwrap_or_default();
         ids.retain(|id| *id != active);
     }
     if ids.is_empty() {
+        if !signed_out.is_empty() {
+            let _ = store(ps);
+        }
         return ids;
     }
     match drop_profiles(ps, &ids, true) {

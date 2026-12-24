@@ -159,6 +159,17 @@ impl Pal {
         self.open.get_untracked()
     }
 
+    /// On screen (tracked): the browser's Back closes it.
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn shown(self) -> bool {
+        self.open.get()
+    }
+
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn set_open(self, on: bool) {
+        self.open.set(on);
+    }
+
     /// Ctrl+K: open, or close when open.
     pub(crate) fn toggle(self, ui: Ui) {
         if self.open.get_untracked() {

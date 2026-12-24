@@ -212,6 +212,24 @@ impl Wiz {
         self.open.get()
     }
 
+    /// Open with its X showing (tracked): the browser's Back presses it.
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn dismissable(self) -> bool {
+        let w = self.w.get();
+        let gate = w.step == Step::SignIn && !w.paired;
+        self.open.get() && ((self.closable.get() && !gate) || (self.cancel.get() && gate))
+    }
+
+    /// The X, when it shows.
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn dismiss(self) {
+        if !untracked(|| self.dismissable()) {
+            return;
+        }
+        let w = self.w.get_untracked();
+        if w.step == Step::SignIn && !w.paired { self.cancel_sign_in() } else { self.close() }
+    }
+
     /// The wizard from the start (the welcome card). `closable`: opened from
     /// the app, so its X leaves.
     pub fn open_fresh(self, closable: bool) {

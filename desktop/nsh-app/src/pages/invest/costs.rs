@@ -213,7 +213,9 @@ fn costs(b: &Bundle, m: &Model, scope: Option<Account>) -> View {
                     _ => logo::tile(logo::for_text(name), 18.0),
                 })
                 .child(text(m.p.holdings.iter().find(|h| !name.starts_with("HSBC") && Some(h.symbol.as_str()) == name.split_whitespace().last())
-                    .map(|h| format!("{} · {}", h.symbol, h.name)).unwrap_or_else(|| name.clone())).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
+                    .map(|h| format!("{} · {}", h.symbol, h.name)).unwrap_or_else(|| name.clone())).flex_1().min_w(px(0.0)).text_size(px(ts::BODY))
+                    // the phone wraps a fund's long name
+                    .when(!crate::shell::compact(), |t| t.number_of_lines(1u32)))
                 .child(ui::caption(ter.map(|x| format!("{x:.2}%")).unwrap_or("unknown".into())).w(px(56.0)).text_right().tabular_nums())
                 .child(text(fee.map(fmt::int).unwrap_or("—".into())).w(px(64.0)).text_right().text_size(px(ts::BODY)).tabular_nums()))
         }))
