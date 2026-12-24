@@ -112,7 +112,7 @@ pub fn render(lock: Lock, opened: Rc<dyn Fn()>, resync: Rc<dyn Fn()>) -> View {
         view().flex_row().child(ui::button("Start over…", None, Btn::Ghost, move || lock.confirm.set(true)))
     };
     card = card.child(view().gap(px(6.0)).pt(px(4.0))
-        .child(ui::caption_wrap("Lost the passphrase or the key? This copy is only a cache of the server: start over and the next sync fetches everything again."))
+        .child(ui::caption_wrap("Lost the passphrase or the key? Start over deletes what was sealed with it: this copy, which the next sync fetches again, and this computer's download settings and investment file. Targets that never reached the server are lost."))
         .child(reset));
     view().flex_1().items_center().justify_center().p(px(16.0)).child(card)
 }

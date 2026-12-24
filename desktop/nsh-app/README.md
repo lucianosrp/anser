@@ -113,9 +113,14 @@ cargo test --locked
   Buying's ideas on your own buys, with every plan on one table. Allocation:
   one target system, the asset mix first and optional weights inside the
   broker with the next contribution's split, then the look-through and how
-  the holdings move together. All its settings live in invest.toml (the
-  legacy targets.toml is read while it has no weights); the demo keeps
-  them for the session and never reads yours.
+  the holdings move together. Its targets and
+  assumptions are the server's `invest` setting. invest.toml (and the legacy
+  targets.toml while it has no weights) is read when the server keeps no
+  settings, or has no `invest` yet on the computer's first account, which
+  then sends it once (from a copy under an hour old) and keeps writing the
+  file for older servers. Other accounts start empty. A `[plan]` has no
+  form: once the server has `invest`, editing the file doesn't change it.
+  The demo keeps them for the session and never reads yours.
 - **Crypto:** holdings, the gain (one tile, or recurring buys and all coins
   apart when coins came in from elsewhere), BTC's average cost, the prices
   and their age, value against money in, the wallets and the last 30 days'
@@ -251,6 +256,15 @@ cargo test --locked
   Account for the sign-out. In `--demo` it says what the demo is and offers
   "Leave the demo". Switching, adding and leaving are not exercised in the
   demo checks (they would touch real accounts); the list is unit-tested.
+- **Settings on the server** (`anser_core::user_settings`, `src/saving.rs`):
+  budgets, the calendar, saved filters, account countries, the home setup and
+  `invest`. A page says "Saving…" until the server answers, then that it is
+  saved, or "Not saved yet: why" with Retry. A change not yet confirmed stays
+  over every synced copy and, after a network error or a 5xx, is sent again
+  after the next load or by Retry; a 4xx is final and the next copy shows the
+  server's value. One write per setting is in flight and the latest value
+  goes last. Pending changes are kept in memory only: quitting drops them, and
+  so does signing in, which may be as someone else.
 - **Saved filters** (`src/saved.rs`, the filter bar's "Saved" popover on
   Transactions and Spending): save the bar's query under a name, apply or
   delete one.

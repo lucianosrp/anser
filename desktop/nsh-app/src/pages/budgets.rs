@@ -39,7 +39,8 @@ pub struct Bud {
     drafts: Signal<Option<BTreeMap<String, String>>>,
     /// the category the history chart shows
     selected: Signal<Option<String>>,
-    note: Signal<Option<String>>,
+    /// (sent to the server, what was done)
+    note: Signal<Option<(bool, String)>>,
 }
 
 impl Bud {
@@ -78,7 +79,7 @@ impl Bud {
             *v = sug.get(c).map(|x| format!("{x:.0}")).unwrap_or_default();
         }
         self.drafts.set(Some(d));
-        self.note.set(Some(format!("Suggested: the median of the last {} complete months, rounded. Save to keep them.", budget::SUGGEST_MONTHS)));
+        self.note.set(Some((false, format!("Suggested: the median of the last {} complete months, rounded. Save to keep them.", budget::SUGGEST_MONTHS))));
     }
 
     fn save(self) {
@@ -86,12 +87,15 @@ impl Bud {
         let monthly: BTreeMap<String, f64> = d.iter().filter_map(|(c, v)| Some((c.clone(), parse_amount(v)?))).collect();
         match save(&monthly) {
             Ok(place) => {
-                self.note.set(Some(format!("Saved {} budgets to {place}.", monthly.len())));
+                self.note.set(Some(match place {
+                    None => (true, format!("{} budgets.", monthly.len())),
+                    Some(place) => (false, format!("Saved {} budgets to {place}.", monthly.len())),
+                }));
                 self.budgets.set(monthly);
                 self.drafts.set(None);
                 self.editing.set(false);
             }
-            Err(e) => self.note.set(Some(format!("Could not save: {e:#}"))),
+            Err(e) => self.note.set(Some((false, format!("Could not save: {e:#}")))),
         }
     }
 
@@ -115,8 +119,8 @@ pub fn parse_amount(s: &str) -> Option<f64> {
 }
 
 /// To the server when it keeps settings (every device shares them), else
-/// budgets.toml (`store::keep_setting`). Says where.
-fn save(monthly: &BTreeMap<String, f64>) -> anyhow::Result<String> {
+/// budgets.toml (`store::keep_setting`). Says where; None: the server.
+fn save(monthly: &BTreeMap<String, f64>) -> anyhow::Result<Option<String>> {
     #[derive(serde::Serialize)]
     struct File<'a> {
         monthly: &'a BTreeMap<String, f64>,
@@ -173,7 +177,7 @@ pub fn render(s: &Rc<Store>, bud: Bud) -> Vec<AnyElement> {
     .into_element()]
 }
 
-fn page(s: &Rc<Store>, bud: Bud, budgets: &BTreeMap<String, f64>, drafts: Option<BTreeMap<String, String>>, note: Option<String>,
+fn page(s: &Rc<Store>, bud: Bud, budgets: &BTreeMap<String, f64>, drafts: Option<BTreeMap<String, String>>, note: Option<(bool, String)>,
         st: &MonthStatus) -> Vec<AnyElement> {
     let today = crate::store::today();
     let editing = drafts.is_some();
@@ -193,9 +197,15 @@ fn page(s: &Rc<Store>, bud: Bud, budgets: &BTreeMap<String, f64>, drafts: Option
             .child(ui::caption(format!("day {} of {} · the tick on each bar is today", st.day, st.days))))
         .child(actions);
     let mut out: Vec<AnyElement> = vec![head.into_element()];
-    if let Some(n) = note {
+    let (sent, said) = match note {
+        Some((true, t)) => (Some(t), None),
+        Some((false, t)) => (None, Some(t)),
+        None => (None, None),
+    };
+    if let Some(n) = said {
         out.push(ui::caption_wrap(n).into_element());
     }
+    out.push(crate::saving::line("budgets", sent, None));
 
     if budgets.is_empty() && !editing {
         let (s1, s2) = (s.clone(), s.clone());
