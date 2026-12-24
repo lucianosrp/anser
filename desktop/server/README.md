@@ -475,7 +475,7 @@ In the user's anser.db (no secrets, safe to replicate): `profile`
 (base_currency, home_country, home_city, name, aliases, benchmark,
 timezone, onboarding_step, avatar_kind, avatar_email, avatar_initials,
 avatar_color, avatar_updated) and `user_settings` (`budgets`, `calendar`,
-`filters`, `accounts`, `home`, `invest` as JSON). Both ride in the bundle (`profile`,
+`filters`, `accounts`, `home`, `invest`, `closed` as JSON). Both ride in the bundle (`profile`,
 `user_settings`, written per request, uncached). `GET|PUT /api/profile`,
 `PUT /api/settings/{key}` (a device). A profile PUT changes the fields it
 sends; one it leaves out keeps its value (send `""` to clear one). A name
@@ -496,6 +496,11 @@ In scripts name a user by id (`--user 2`): the id never changes.
   rest none), and `null` means none: its rows are placed by their currency.
   Only set entries ride in the bundle, so an untouched tree's bundle is
   unchanged.
+- `user_settings.closed` is `{account key: "YYYY-MM-DD"}`: bank accounts the
+  user closed (Banks page, *It's closed*), by their key in
+  `net_worth.by_source`. Nothing is left in one after its rows up to that day,
+  so it no longer counts in net worth; the months before stay, and a later row
+  counts again. A connected bank's own balance goes first.
 - `user_settings.invest` is the Investments page's targets and assumptions:
   `return_pct`, `buffer_months`, `contribution` (numbers or `null`),
   `include_bank_cash` (boolean or `null`), and `plan`, `mix`, `weights`

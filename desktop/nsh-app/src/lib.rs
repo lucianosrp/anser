@@ -885,7 +885,7 @@ fn main(ui: Ui) -> View {
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
-                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload))),
+                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload)), std::rc::Rc::new(move || ui.sync_now())),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
                 Page::Settings => settings_page(ui, Some(s)),
                 Page::Doctor => doctor_page(ui),

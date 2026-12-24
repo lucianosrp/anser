@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike, NaiveDate};
-use anser_core::Bundle;
+use anser_core::{Bundle, user_settings};
 use nsh_base::theme;
 use nsh_core::prelude::*;
 use serde_json::Value;
@@ -19,10 +19,13 @@ use crate::{fmt, logo};
 const STALE_DAYS: i64 = 45;
 /// No movement for this long: a dead bank, shown apart.
 const INACTIVE_DAYS: i64 = 365;
+/// The accounts the user closed, a setting on the server: {account key: day}.
+const CLOSED_KEY: &str = "closed";
 /// A pocket untouched this long gets a quiet "idle since" note.
 const IDLE_DAYS: i64 = 90;
 
 struct Account {
+    key: String,
     group: String,
     name: String,
     currency: String,
@@ -86,6 +89,7 @@ fn groups(b: &Bundle, today: NaiveDate) -> (Vec<Group>, Vec<Account>) {
             None => (label.to_owned(), String::new()),
         };
         let acc = Account {
+            key: key.to_owned(),
             group,
             name,
             currency: s.get("currency").and_then(Value::as_str).unwrap_or("").to_owned(),
@@ -108,7 +112,8 @@ fn groups(b: &Bundle, today: NaiveDate) -> (Vec<Group>, Vec<Account>) {
     (live, dead.into_iter().flat_map(|g| g.accounts).collect())
 }
 
-pub fn render(b: &Bundle, upload: std::rc::Rc<dyn Fn()>) -> Vec<AnyElement> {
+/// `changed` runs once the server has a change made here (the app syncs).
+pub fn render(b: &Bundle, upload: std::rc::Rc<dyn Fn()>, changed: std::rc::Rc<dyn Fn()>) -> Vec<AnyElement> {
     let today = crate::store::today();
     let this_month = today.format("%Y-%m").to_string();
     let (groups, inactive) = groups(b, today);
@@ -185,14 +190,7 @@ pub fn render(b: &Bundle, upload: std::rc::Rc<dyn Fn()>) -> Vec<AnyElement> {
     // ---- accounts, and the currency mix ----
     let accounts = ui::card().gap(px(0.0))
         .children(groups.iter().enumerate().map(|(i, g)| group_block(g, today, share(g.base()), &share, i + 1 == groups.len())))
-        .when(!inactive.is_empty(), |d| {
-            let what = inactive.iter().map(|a| {
-                let name = if a.name.is_empty() { a.group.clone() } else { format!("{} {}", a.group, a.name) };
-                let since = a.last.map(|d| format!(", last activity {}", short_day(d))).unwrap_or_default();
-                format!("{name}: {}{since}", fmt::amount_in(&a.currency, a.native))
-            }).collect::<Vec<_>>().join(" · ");
-            d.child(ui::caption_wrap(format!("Inactive, no activity for over a year ({} still counted in Cash): {what}", fmt::money(inactive_sum))).pt(px(8.0)))
-        });
+        .when(!inactive.is_empty(), |d| d.child(inactive_block(&inactive, inactive_sum, changed)));
 
     let mut by_ccy: BTreeMap<&str, f64> = BTreeMap::new();
     for a in groups.iter().flat_map(|g| g.accounts.iter()).chain(inactive.iter()) {
@@ -253,6 +251,48 @@ pub fn render(b: &Bundle, upload: std::rc::Rc<dyn Fn()>) -> Vec<AnyElement> {
 /// A number column of a fixed width.
 fn num(s: String, w: f32) -> Text {
     text(s).w(px(w)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)
+}
+
+/// The banks with no activity for a year. What their last export left in them
+/// still counts, until the user says the account is closed.
+fn inactive_block(inactive: &[Account], sum: f64, changed: std::rc::Rc<dyn Fn()>) -> View {
+    let closed = user_settings::get(CLOSED_KEY).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+    let counted = if sum.abs() >= 0.5 { format!(" · {} still counted in Cash", fmt::money(sum)) } else { String::new() };
+    view().pt(px(12.0)).gap(px(4.0))
+        .child(ui::caption_wrap(format!("Inactive for over a year{counted}")))
+        .children(inactive.iter().map(|a| {
+            let name = if a.name.is_empty() { a.group.clone() } else { format!("{} {}", a.group, a.name) };
+            let shut = closed.contains_key(&a.key);
+            let since = match (shut, a.last) {
+                (true, _) => "closed, counts as empty".to_owned(),
+                (false, Some(d)) => format!("last activity {}", short_day(d)),
+                (false, None) => String::new(),
+            };
+            let day = a.last.map(|d| d.to_string()).filter(|_| user_settings::server_side() && (shut || a.native.abs() >= 0.005));
+            let (key, changed) = (a.key.clone(), changed.clone());
+            view().flex_row().items_center().gap(px(12.0)).py(px(3.0))
+                .child(view().flex_1().min_w(px(0.0))
+                    .child(text(name).text_size(px(ts::BODY)).number_of_lines(1u32))
+                    .child(ui::caption(since)))
+                .child(text(fmt::amount_in(&a.currency, a.native)).flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
+                .when_some(day, |d, day| d.child(ui::button(if shut { "Undo" } else { "It's closed" }, None, Btn::Outline, move || {
+                    let mut all = user_settings::get(CLOSED_KEY).and_then(|v| v.as_object().cloned()).unwrap_or_default();
+                    if shut {
+                        all.remove(&key);
+                    } else {
+                        all.insert(key.clone(), Value::from(day.clone()));
+                    }
+                    if let Some(write) = user_settings::put(CLOSED_KEY, Value::Object(all)) {
+                        crate::saving::sent();
+                        let changed = changed.clone();
+                        ui::task(async move {
+                            let _ = write.await;
+                            changed();
+                        });
+                    }
+                })))
+        }))
+        .child(crate::saving::line(CLOSED_KEY, None, None))
 }
 
 /// One bank: logo, name, export freshness, total and share, its bar, then

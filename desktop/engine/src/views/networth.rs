@@ -368,6 +368,44 @@ mod tests {
     }
 
     #[test]
+    fn a_closed_account_is_empty_from_its_last_row_on() {
+        let c = crate::db::memory().unwrap();
+        c.execute_batch(
+            "INSERT INTO bank_transactions(source, account, currency, txn_date, amount, balance, description, raw_hash, source_file, ingested_at) VALUES
+               ('hsbc', '', 'HKD', '2021-04-10', 500, 500, 'a', 'a', 'f', 0), ('hsbc', '', 'HKD', '2021-06-22', 200, 700, 'b', 'b', 'f', 0),
+               ('n26', 'Main Account', 'HKD', '2021-04-10', 50, NULL, 'c', 'c', 'f', 0), ('n26', 'Main Account', 'HKD', '2021-05-10', 30, NULL, 'd', 'd', 'f', 0);",
+        )
+        .unwrap();
+        // the balance per month of the two: one reports it, one is summed up
+        let months = |c: &rusqlite::Connection| {
+            let ctx = Ctx::offline(c);
+            let per = |source: &str| {
+                let l = ctx.ledgers().iter().find(|l| l.source == source).unwrap().clone();
+                monthly_balance(&l, balance_method(source)).into_iter().map(|(_, b)| b.unwrap()).collect::<Vec<_>>()
+            };
+            (per("hsbc"), per("n26"))
+        };
+        assert_eq!(months(&c), (vec![500.0, 700.0], vec![50.0, 80.0]));
+        crate::profile::put_setting(&c, "closed", &json!({"hsbc": "2021-06-22", "n26_Main Account": "2021-05-10"})).unwrap();
+        assert_eq!(months(&c), (vec![500.0, 0.0], vec![50.0, 0.0]), "the months before stay");
+        let w = worth(&c);
+        assert_eq!(w["banks_hkd"], json!(0.0));
+        assert_eq!(w["by_source"].as_array().unwrap().iter().filter(|s| s["kind"] == "bank").count(), 2, "still listed");
+        // it is used after all: only what came since counts
+        c.execute_batch(
+            "INSERT INTO bank_transactions(source, account, currency, txn_date, amount, balance, description, raw_hash, source_file, ingested_at) VALUES
+               ('hsbc', '', 'HKD', '2021-08-01', 10, 710, 'e', 'e', 'f', 0), ('n26', 'Main Account', 'HKD', '2021-08-01', 10, NULL, 'g', 'g', 'f', 0);",
+        )
+        .unwrap();
+        assert_eq!(months(&c), (vec![500.0, 0.0, 710.0], vec![50.0, 0.0, 10.0]));
+        crate::profile::put_setting(&c, "closed", &json!({})).unwrap();
+        assert_eq!(months(&c), (vec![500.0, 700.0, 710.0], vec![50.0, 80.0, 90.0]), "and back");
+        for bad in [json!([]), json!({"hsbc": "yesterday"}), json!({"hsbc": null}), json!({"": "2021-06-22"})] {
+            assert!(crate::profile::put_setting(&c, "closed", &bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
     fn a_mortgage_adds_a_liability_and_the_home() {
         let c = crate::db::memory().unwrap();
         let plain = worth(&c);

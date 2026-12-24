@@ -159,20 +159,22 @@ pub struct Ledger {
     pub rows: Vec<LedgerRow>,
     /// what the bank itself says is in it, after the rows up to a day
     pub anchor: Option<(String, f64)>,
+    /// the day the user says it was closed (a connected bank knows better)
+    pub closed: Option<String>,
 }
 
 /// Every ledger, in SELECT DISTINCT source, account order (SQLite's: it
 /// walks an index, so it is not first appearance in the table).
 pub fn load_ledgers(conn: &Connection, bank: &[super::store::BankRow]) -> Vec<Ledger> {
     let mut out: Vec<Ledger> =
-        bank_pairs(conn).into_iter().map(|(source, account)| Ledger { source, account, rows: vec![], anchor: None }).collect();
+        bank_pairs(conn).into_iter().map(|(source, account)| Ledger { source, account, rows: vec![], anchor: None, closed: None }).collect();
     let mut closed: Vec<(usize, LedgerRow)> = Vec::new();
     for a in crate::bankfeed::merge::anchors(conn) {
         let at = match out.iter().position(|l| l.source == a.source && l.account == a.account) {
             Some(i) => i,
             // money that never moved, as far back as the bank tells
             None if a.balance != 0.0 => {
-                out.push(Ledger { source: a.source, account: a.account, rows: vec![], anchor: None });
+                out.push(Ledger { source: a.source, account: a.account, rows: vec![], anchor: None, closed: None });
                 out.len() - 1
             }
             None => continue,
@@ -193,7 +195,9 @@ pub fn load_ledgers(conn: &Connection, bank: &[super::store::BankRow]) -> Vec<Le
         rows[i].iter_mut().filter(|x| x.0 >= r.0).for_each(|x| x.2 = r.2);
         rows[i].push(r);
     }
+    let mut shut = crate::profile::closed_accounts(conn);
     for (l, mut r) in out.iter_mut().zip(rows) {
+        l.closed = shut.remove(&bank_key(&l.source, &l.account)).filter(|_| l.anchor.is_none());
         // stable by date (ties in rowid order)
         r.sort_by(|a, b| a.0.cmp(&b.0));
         l.rows = r;
@@ -208,6 +212,8 @@ pub fn load_ledgers(conn: &Connection, bank: &[super::store::BankRow]) -> Vec<Le
 ///   reported -> the ledger's own balance column
 /// A connected bank says what is in it: then that is the balance, by either
 /// method, and the rows only say how it got there ([`anchored`]).
+/// In an account the user closed nothing is left after its rows up to that
+/// day; later ones start from there.
 pub fn monthly_balance(ledger: &Ledger, method: &str) -> Vec<(NaiveDate, Option<f64>)> {
     let rows = &ledger.rows;
     if rows.is_empty() {
@@ -232,6 +238,13 @@ pub fn monthly_balance(ledger: &Ledger, method: &str) -> Vec<(NaiveDate, Option<
         }
     } else {
         bal = rows.iter().map(|r| r.2).collect();
+    }
+    let shut = ledger.closed.as_ref().map_or(0, |day| rows.partition_point(|r| r.0 <= *day));
+    if shut > 0 {
+        let left = bal[shut - 1].replace(0.0).unwrap_or(0.0);
+        if method == "cumsum" {
+            bal[shut..].iter_mut().flatten().for_each(|b| *b -= left);
+        }
     }
     let mut out: Vec<(NaiveDate, Option<f64>)> = Vec::new();
     for ((d, _, _), b) in rows.iter().zip(bal) {

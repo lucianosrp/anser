@@ -102,7 +102,9 @@ cargo test --locked
 - **Banks:** the tiles, a banner when an export is stale, each bank's
   accounts and pockets, the currency mix, cash over time, net cashflow per
   month (in up, out down), and what you're owed (deposits, the partner,
-  reimbursements; the same card Overview's tile opens).
+  reimbursements; the same card Overview's tile opens). An account with no
+  activity for a year can be marked closed: what its last export left in it
+  then no longer counts (`user_settings.closed`; Undo brings it back).
 - **Investments, with Broker folded in**. An account picker (All, Broker, FlexInvest,
   Crypto, Revolut) over six tabs, every tab reading the picked account; the
   Broker key opens it on the broker. Overview: everything against the
