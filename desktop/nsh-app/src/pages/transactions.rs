@@ -79,6 +79,23 @@ impl Txn {
         self.detail.set(Some(ix));
     }
 
+    /// A new copy (`new`, over `old`) is about to show: the open sheet stays
+    /// on its transaction, or closes when that one is gone. The row menu
+    /// closes.
+    pub fn carry(self, old: &Ledger, new: &Ledger) {
+        if self.menu.get_untracked().is_some() {
+            self.menu.set(None);
+        }
+        if let Some(ix) = self.detail.get_untracked() {
+            self.detail.set(find_row(old, ix, new));
+        }
+    }
+
+    /// Whether the sheet or the row menu is open.
+    pub fn is_open(self) -> bool {
+        self.detail.get_untracked().is_some() || self.menu.get_untracked().is_some()
+    }
+
     /// Close the sheet and the menu (leaving the page).
     pub fn close(self) {
         if self.detail.get_untracked().is_some() {
@@ -88,6 +105,24 @@ impl Txn {
             self.menu.set(None);
         }
     }
+}
+
+/// Row `ix` of `old` in `new`, another copy of the ledger, which numbers its
+/// rows anew. A bank or card row has a key of its own; any other is told by
+/// what it says, and by which of several identical rows it is.
+pub fn find_row(old: &Ledger, ix: usize, new: &Ledger) -> Option<usize> {
+    let was = old.entries.get(ix)?;
+    let same = |e: &Entry| {
+        if matches!(was.kind, Kind::Bank | Kind::Card) && !was.raw_hash.is_empty() {
+            e.source == was.source && e.raw_hash == was.raw_hash
+        } else {
+            (e.kind, &e.date, &e.source, &e.account, &e.description, &e.currency)
+                == (was.kind, &was.date, &was.source, &was.account, &was.description, &was.currency)
+                && e.amount == was.amount
+        }
+    };
+    let nth = old.entries[..ix].iter().filter(|e| same(e)).count();
+    new.entries.iter().enumerate().filter(|(_, e)| same(e)).nth(nth).map(|(i, _)| i)
 }
 
 /// One run of the search: the ledger rows, in the table's order.
@@ -115,6 +150,7 @@ fn run(s: &Store, q: &str, sort: Option<&DataTableSort>) -> Results {
 }
 
 /// The GPUI table's sorts: date, the base-currency amount, the native amount.
+/// By the base amount, rows that couldn't be converted come last either way.
 fn sort_rows(l: &Ledger, rows: &mut [usize], sort: &DataTableSort) {
     let e = &l.entries;
     let asc = sort.direction == DataTableSortDirection::Ascending;
@@ -124,11 +160,9 @@ fn sort_rows(l: &Ledger, rows: &mut [usize], sort: &DataTableSort) {
         key => {
             let native = key == "native";
             let v = |i: &usize| if native { e[*i].amount } else { e[*i].hkd.unwrap_or(0.) };
-            if asc {
-                rows.sort_by(|a, b| v(a).total_cmp(&v(b)));
-            } else {
-                rows.sort_by(|a, b| v(b).total_cmp(&v(a)));
-            }
+            let unconverted = |i: &usize| !native && e[*i].hkd.is_none();
+            rows.sort_by(|a, b| unconverted(a).cmp(&unconverted(b))
+                .then_with(|| if asc { v(a).total_cmp(&v(b)) } else { v(b).total_cmp(&v(a)) }));
         }
     }
 }
@@ -341,13 +375,12 @@ fn cell(e: &Entry, key: &str) -> View {
         "date" => base.child(body(e.date.clone()).tabular_nums().text_color(theme().muted_foreground)),
         "desc" if crate::shell::compact() => base.child(logo::tile(logo::for_entry(e), 22.0)).child(
             view().flex_1().min_w(px(0.0))
-                .child(body(e.description.clone()))
+                .child(body(fmt::description(e)))
                 .child(ui::caption(e.date.clone()).tabular_nums())),
-        "desc" => base.child(logo::tile(logo::for_entry(e), 18.0)).child(body(e.description.clone()).flex_1().min_w(px(0.0))),
+        "desc" => base.child(logo::tile(logo::for_entry(e), 18.0)).child(body(fmt::description(e)).flex_1().min_w(px(0.0))),
         "amt" => {
-            let h = e.hkd.unwrap_or(0.);
             let mine = if e.share < 1. { format!(" · {:.0}%", e.share * 100.) } else { String::new() };
-            let shown = if h > 0.5 { format!("+{}", fmt::int(h)) } else { fmt::int(h) };
+            let (h, shown) = fmt::entry_amount(e, 1., true, |h| if h > 0.5 { format!("+{}", fmt::int(h)) } else { fmt::int(h) });
             base.justify_end().child(body(format!("{shown}{mine}")).tabular_nums().text_color(ui::signed_color(h)))
         }
         "cat" => base.child(category::label(&e.category)),
@@ -531,15 +564,14 @@ fn value(s: impl Into<SharedString>) -> Text {
 }
 
 fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
-    let mine = drill::my_hkd(e);
-    let headline = mine.unwrap_or(e.amount);
+    let (headline, headline_text) = fmt::entry_amount(e, e.share, true, fmt::signed_money);
     let key = drill::merchant_key(&e.description);
     let same = drill::same_merchant(l, ix);
     let stats = drill::merchant_stats(l, &same);
 
     let mut fields = view()
         .child(field("Date", value(e.date.clone()).tabular_nums()))
-        .child(field("Description", value(e.description.clone())))
+        .child(field("Description", value(fmt::description(e))))
         .child(field("Category", category::label(&e.category)))
         .child(field("Source", value(format!("{} · {}", e.kind.label(), e.source))));
     if !e.account.is_empty() {
@@ -553,7 +585,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
         fields = fields.child(field("Your share", value(format!(
             "{:.0}% = {}. A shared row: only your part counts in spending and savings.",
             e.share * 100.,
-            mine.map(|m| fmt::money(m.abs())).unwrap_or_default()
+            fmt::entry_amount(e, e.share, false, |v| fmt::money(v.abs())).1
         ))));
     }
     if e.amount < 0. && matches!(e.kind, Kind::Bank | Kind::Card) && !drill::is_spending(e) {
@@ -569,7 +601,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
         let shown = same.len().min(SAME_SHOWN);
         let rows = same.iter().take(SAME_SHOWN).filter_map(|&i| {
             let x = l.entries.get(i)?;
-            let v = drill::my_hkd(x).unwrap_or(x.amount);
+            let (v, amount) = fmt::entry_amount(x, x.share, true, fmt::signed_money);
             let me = i == ix;
             Some(
                 view()
@@ -578,8 +610,8 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
                     .gap(px(12.0))
                     .py(px(3.0))
                     .child(ui::caption(x.date.clone()).w(px(84.0)).tabular_nums())
-                    .child(ui::caption(x.description.clone()).flex_1().min_w(px(0.0)))
-                    .child(text(fmt::signed_money(v)).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)
+                    .child(ui::caption(fmt::description(x)).flex_1().min_w(px(0.0)))
+                    .child(text(amount).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)
                         .font_weight(if me { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                         .text_color(ui::signed_color(v))),
             )
@@ -619,9 +651,9 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
     view()
         .p(px(sp::XL))
         .gap(px(sp::L))
-        .child(ui::title(e.description.clone()).number_of_lines(2u32))
+        .child(ui::title(fmt::description(e)).number_of_lines(2u32))
         .child(view().gap(px(4.0))
-            .child(text(fmt::signed_money(headline)).text_size(px(30.0)).font_weight(FontWeight::BOLD).tabular_nums()
+            .child(text(headline_text).text_size(px(30.0)).font_weight(FontWeight::BOLD).tabular_nums()
                 .text_color(ui::signed_color(headline)))
             .child(view().flex_row().items_center().gap(px(8.0))
                 .child(ui::caption(e.date.clone()))
@@ -636,6 +668,41 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn entry(kind: Kind, description: &str, amount: f64, raw_hash: &str) -> Entry {
+        Entry {
+            kind, date: "2026-03-01".into(), source: "s".into(), account: String::new(), description: description.into(),
+            category: String::new(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1., haystack: String::new(),
+            raw_hash: raw_hash.into(),
+        }
+    }
+
+    fn ledger(entries: Vec<Entry>) -> Ledger {
+        let mut l = Ledger::default();
+        l.entries = entries;
+        l
+    }
+
+    #[test]
+    fn a_bank_row_is_found_by_its_key_in_a_new_copy() {
+        let old = ledger(vec![entry(Kind::Card, "coffee", -5., "a"), entry(Kind::Card, "coffee", -5., "b")]);
+        // a newer row on top, and b's description and category tidied
+        let new = ledger(vec![entry(Kind::Card, "rent", -900., "c"), entry(Kind::Card, "Coffee Co", -5., "b"), entry(Kind::Card, "coffee", -5., "a")]);
+        assert_eq!(find_row(&old, 0, &new), Some(2));
+        assert_eq!(find_row(&old, 1, &new), Some(1));
+        assert_eq!(find_row(&old, 1, &ledger(vec![entry(Kind::Card, "coffee", -5., "a")])), None);
+        assert_eq!(find_row(&old, 9, &new), None);
+    }
+
+    #[test]
+    fn another_row_is_found_by_what_it_says_and_which_of_the_same_it_is() {
+        let buy = || entry(Kind::Crypto, "auto-invest", 0.001, "");
+        let old = ledger(vec![buy(), buy()]);
+        let new = ledger(vec![entry(Kind::Crypto, "auto-invest", 0.002, ""), buy(), buy()]);
+        assert_eq!(find_row(&old, 0, &new), Some(1));
+        assert_eq!(find_row(&old, 1, &new), Some(2));
+        assert_eq!(find_row(&old, 1, &ledger(vec![buy()])), None);
+    }
 
     #[test]
     fn sorts_like_the_gpui_table() {
@@ -656,5 +723,13 @@ mod tests {
         by.direction = DataTableSortDirection::Descending;
         sort_rows(&l, &mut rows, &by);
         assert_eq!(rows, [1, 0, 2]);
+
+        // an unconverted row sits at the end both ways, not among the small ones
+        l.entries[0].hkd = None;
+        sort_rows(&l, &mut rows, &by);
+        assert_eq!(rows, [1, 2, 0]);
+        by.direction = DataTableSortDirection::Ascending;
+        sort_rows(&l, &mut rows, &by);
+        assert_eq!(rows, [2, 1, 0]);
     }
 }

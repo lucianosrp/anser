@@ -124,9 +124,13 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
                 if p.cost_usd() >= 0. { "cost" } else { "saved" }, usd(p.cost_usd().abs()))))
         })
         .child(note(if from_file {
-            "The plan is from invest.toml.".to_string()
+            "The plan is from your saved settings.".to_string()
         } else {
-            format!("No plan set, so the usual pace is each account's median of its last 3 complete months. Set a plan in invest.toml ([plan], one line per account, in {} a month).", fmt::base_ccy())
+            // a server that keeps settings has its own copy: the file's [plan] isn't read
+            let how = if anser_core::user_settings::server_side() { String::new() } else {
+                format!(" Set a plan in invest.toml ([plan], one line per account, in {} a month).", fmt::base_ccy())
+            };
+            format!("No plan set, so the usual pace is each account's median of its last 3 complete months.{how}")
         }));
 
     view().gap(px(sp::GRID))
@@ -155,13 +159,21 @@ fn breakdown(parts: &[Part], money_in: f64, value: f64) -> View {
     let max = parts.iter().map(|p| p.v.abs()).fold(1e-9, f64::max);
     let row = |label: &str, what: &str, amount: String, bar: Option<(f64, AdaptiveColor)>, strong: bool| {
         let weight = if strong { FontWeight::SEMIBOLD } else { FontWeight::NORMAL };
+        let name = view().child(text(label.to_string()).text_size(px(ts::BODY)).font_weight(weight))
+            .when(!what.is_empty(), |v| v.child(ui::caption_wrap(what.to_string())));
+        let track = view().h(px(8.0)).rounded_full().bg(theme().muted.opacity(0.6))
+            .when_some(bar, |v, (frac, c)| v.child(view().h_full().rounded_full().bg(c).w(relative(frac.clamp(0.01, 1.) as f32))));
+        let amount = text(amount).flex_shrink_0().text_right().text_size(px(ts::BODY)).font_weight(weight).tabular_nums().number_of_lines(1u32);
+        // on the phone the bar goes under the words and the amount
+        if crate::shell::compact() {
+            return view().py(px(6.0)).gap(px(4.0))
+                .child(view().flex_row().items_center().gap(px(12.0)).child(name.flex_1().min_w(px(0.0))).child(amount))
+                .child(track);
+        }
         view().flex_row().items_center().gap(px(12.0)).py(px(6.0))
-            .child(view().w(px(180.0)).flex_shrink_0()
-                .child(text(label.to_string()).text_size(px(ts::BODY)).font_weight(weight))
-                .when(!what.is_empty(), |v| v.child(ui::caption_wrap(what.to_string()))))
-            .child(view().flex_1().min_w(px(60.0)).h(px(8.0)).rounded_full().bg(theme().muted.opacity(0.6))
-                .when_some(bar, |v, (frac, c)| v.child(view().h_full().rounded_full().bg(c).w(relative(frac.clamp(0.01, 1.) as f32)))))
-            .child(text(amount).w(px(120.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).font_weight(weight).tabular_nums().number_of_lines(1u32))
+            .child(name.w(px(180.0)).flex_shrink_0())
+            .child(track.flex_1().min_w(px(60.0)))
+            .child(amount.w(px(120.0)))
     };
     ui::card().gap(px(0.0))
         .child(row("Money in", "deposits minus withdrawals", fmt::money(money_in), None, false))
@@ -306,7 +318,9 @@ fn by_holding(m: &Model, scope: Option<Account>) -> View {
     if let Some(a) = broker {
         let rest = a.gain() - in_broker(&|h| Some(h.gain_hkd()));
         if rest.abs() >= 1. {
-            since.push(("Broker cash, fees".into(), rest, theme().muted_foreground));
+            // what selling shares earned is the account's, not a holding's
+            let sold = m.p.plans.iter().any(|p| p.dca.sold_qty > 0.);
+            since.push((if sold { "Broker sales, cash, fees" } else { "Broker cash, fees" }.into(), rest, theme().muted_foreground));
         }
         if let Some(rest) = a.gain_ytd.map(|g| g - in_broker(&|h| h.gain_ytd_hkd)).filter(|r| r.abs() >= 1.) {
             ytd.push(("Broker cash, fees".into(), rest, theme().muted_foreground));
@@ -333,7 +347,7 @@ fn by_holding(m: &Model, scope: Option<Account>) -> View {
     };
     view().gap(px(sp::GRID))
         .child(head("By holding", "each holding's share of the gain, since the start and this year",
-            "Since the start: each holding's value minus what went into it. This year: the market result since 1 January (units held × each day's or week's price move), so money put in during the year never counts as gain. The broker's account result also includes its cash, commissions and currency moves on cash, shown as their own row.",
+            "Since the start: each holding's value minus its cost (a broker holding: what the shares still held cost; a coin: the net money put in). What selling shares earned is in the broker's row. This year: the market result since 1 January (units held × each day's or week's price move), so money put in during the year never counts as gain. The broker's account result also includes its cash, commissions and currency moves on cash, shown as their own row.",
             line))
         .child(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
             .child(block("Since the start", &since, total_since, None))

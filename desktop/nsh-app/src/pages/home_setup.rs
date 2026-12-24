@@ -83,6 +83,8 @@ pub struct Home {
     busy: Signal<bool>,
     /// (ok, text)
     note: Signal<Option<(bool, String)>>,
+    /// the last save didn't get through: the line says where it stands
+    unsaved: Signal<bool>,
 }
 
 /// A field the suggestions can fill.
@@ -180,6 +182,7 @@ impl Home {
             filled: signal(false),
             busy: signal(false),
             note: signal(None),
+            unsaved: signal(false),
         }
     }
 
@@ -418,12 +421,19 @@ impl Home {
         };
         self.busy.set(true);
         self.note.set(None);
+        self.unsaved.set(false);
         ui::task(async move {
-            let saved = json_of(write.await).map_err(|e| user_settings::last_error().unwrap_or(e));
+            let saved = json_of(write.await);
+            if saved.is_err() {
+                // the line under the button says why, with Retry
+                self.busy.set(false);
+                self.unsaved.set(true);
+                return;
+            }
             let mut rule_made = false;
             let outcome = match (saved, plan) {
                 (Err(e), _) => Err(e),
-                (Ok(_), None) => Ok("Saved.".to_string()),
+                (Ok(_), None) => Ok("Saved to the server.".to_string()),
                 (Ok(_), Some((create, draft))) => {
                     let made = match create {
                         Some(body) => json_of(cats::create_category(body).await).map(|_| ()),
@@ -488,10 +498,11 @@ fn rule_plan(store: &Store, text: &str, category: &str) -> Option<(Option<Value>
     Some((create, RuleDraft { pattern: text.to_string(), direction: Some("out".into()), category: category.into(), ..Default::default() }))
 }
 
-/// An input bound to a getter and a setter (a signal, or a row's cell).
-fn bound(ph: String, get: impl Fn() -> String + 'static, set: impl Fn(String) + 'static) -> View {
+/// An input bound to a getter and a setter (a signal, or a row's cell);
+/// `amount`: money, shown as dots in privacy mode.
+fn bound(amount: bool, ph: String, get: impl Fn() -> String + 'static, set: impl Fn(String) + 'static) -> View {
     view().h(px(30.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(nsh_base::theme().input)
-        .child(input().w_full().text_size(px(ts::BODY)).placeholder(ph)
+        .child(input().w_full().text_size(px(ts::BODY)).placeholder(ph).masked(amount && fmt::private())
             .value(move || get())
             .on_change(move |v: &str| set(v.to_owned())))
 }
@@ -502,7 +513,11 @@ fn labelled(label: &str, w: f32, inner: View) -> View {
 }
 
 fn sig_field(label: &str, w: f32, sig: Signal<String>, ph: impl Into<String>) -> View {
-    labelled(label, w, bound(ph.into(), move || sig.get(), move |v| sig.set(v)))
+    labelled(label, w, bound(false, ph.into(), move || sig.get(), move |v| sig.set(v)))
+}
+
+fn amount_field(label: &str, w: f32, sig: Signal<String>, ph: impl Into<String>) -> View {
+    labelled(label, w, bound(true, ph.into(), move || sig.get(), move |v| sig.set(v)))
 }
 
 /// A list row's cell.
@@ -512,15 +527,19 @@ fn cell(label: &str, w: f32, h: Home, which: List, i: usize, col: u8, ph: &str) 
     let set = move |s: String| list.update(|v| if let Some(l) = v.get_mut(i) {
         match col { 0 => l.a = s, 1 => l.b = s, _ => l.c = s }
     });
-    labelled(label, w, bound(ph.to_string(), get, set))
+    // a one-off cost's amount, an overpayment's (a rate change's is a rate)
+    let amount = matches!((which, col), (List::Costs, 0) | (List::Overs, 1));
+    labelled(label, w, bound(amount, ph.to_string(), get, set))
 }
 
 pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
     h.fill();
     let sug = Rc::new(anser_core::home::suggest(&store.ledger, &crate::store::today().format("%Y-%m-%d").to_string()));
     let store = store.clone();
+    let (retry_store, retry_changed) = (store.clone(), changed.clone());
     let body = dynamic(move || {
         let (mode, _, busy, note) = (h.mode.get(), h.shape.get(), h.busy.get(), h.note.get());
+        let unsaved = h.unsaved.get() && !busy;
         let sug = sug.clone();
         let rent = mode == "rent";
         let mortgage = mode == "mortgage";
@@ -565,7 +584,7 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
         let mut card = ui::card().gap(px(4.0))
             .child(row("Mode", modes))
             .child(row("Currency", view().gap(px(4.0))
-                .child(view().w(px(90.0)).child(bound(ph(&sug.currency, &fmt::base_ccy()), move || h.currency.get(), move |v| h.currency.set(v))))
+                .child(view().w(px(90.0)).child(bound(false, ph(&sug.currency, &fmt::base_ccy()), move || h.currency.get(), move |v| h.currency.set(v))))
                 .child(hint(Target::Currency))));
 
         if rent {
@@ -579,7 +598,7 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
             });
             card = card
                 .child(row("Monthly rent", view().gap(px(4.0))
-                    .child(view().max_w(px(220.0)).child(bound(sug.rent_monthly.as_ref().map(|m| number(m.value)).unwrap_or_else(|| "e.g. 1250".into()), move || h.monthly.get(), move |v| h.monthly.set(v))))
+                    .child(view().max_w(px(220.0)).child(bound(true, sug.rent_monthly.as_ref().map(|m| fmt::held(number(m.value))).unwrap_or_else(|| "e.g. 1250".into()), move || h.monthly.get(), move |v| h.monthly.set(v))))
                     .child(hint(Target::Monthly))))
                 .child(row("Lease", view().gap(px(4.0))
                     .child(view().flex_row().flex_wrap().gap(px(8.0))
@@ -587,7 +606,7 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
                         .child(sig_field("End", 130.0, h.lease_end, ph(&sug.lease_end, "YYYY-MM-DD"))))
                     .child(hint(Target::LeaseStart)).child(hint(Target::LeaseEnd))))
                 .child(row("Landlord", view().gap(px(4.0))
-                    .child(bound(ph(&sug.landlord, "Text on the landlord's payments"), move || h.landlord.get(), move |v| h.landlord.set(v)))
+                    .child(bound(false, ph(&sug.landlord, "Text on the landlord's payments"), move || h.landlord.get(), move |v| h.landlord.set(v)))
                     .child(hint(Target::Landlord))
                     .child(rule("Rent"))));
         }
@@ -605,7 +624,7 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
             card = card
                 .child(row("Loan", view().gap(px(4.0))
                     .child(view().flex_row().flex_wrap().gap(px(8.0))
-                        .child(sig_field("Borrowed", 110.0, h.principal, "Amount borrowed"))
+                        .child(amount_field("Borrowed", 110.0, h.principal, "Amount borrowed"))
                         .child(sig_field("Rate % a year", 90.0, h.rate, "Yearly rate, %"))
                         .child(sig_field("Term, months", 90.0, h.term, "e.g. 300")))
                     .child(hint(Target::Principal)).child(hint(Target::Rate)).child(hint(Target::Term))))
@@ -615,10 +634,10 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
                         .child(sig_field("Payment day", 90.0, h.pay_day, "1-28, optional")))
                     .child(hint(Target::LoanStart))))
                 .child(row("Home value", view().flex_row().flex_wrap().gap(px(8.0))
-                    .child(sig_field("Value", 110.0, h.home_value, "Optional"))
+                    .child(amount_field("Value", 110.0, h.home_value, "Optional"))
                     .child(sig_field("As of", 130.0, h.home_value_date, "YYYY-MM-DD"))))
                 .child(row("Lender", view().gap(px(4.0))
-                    .child(bound(ph(&sug.lender, "Text on the lender's payments"), move || h.lender.get(), move |v| h.lender.set(v)))
+                    .child(bound(false, ph(&sug.lender, "Text on the lender's payments"), move || h.lender.get(), move |v| h.lender.set(v)))
                     .child(hint(Target::Lender))
                     .child(dynamic(move || {
                         let t = Home::text(h.lender);
@@ -657,7 +676,7 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
                 let plan = h.plan(&sug);
                 (!plan.oneoffs.is_empty()).then(|| view().gap(px(2.0))
                     .child(ui::caption("From your Deposit, Agency fee and Stamp duty rows:"))
-                    .children(plan.oneoffs.iter().map(|(o, why)| ui::caption_wrap(format!("{} {} ({why})", kind_label(&o.kind), number(o.amount))))))
+                    .children(plan.oneoffs.iter().map(|(o, why)| ui::caption_wrap(format!("{} {} ({why})", kind_label(&o.kind), fmt::held(number(o.amount)))))))
             }
         });
         let store = store.clone();
@@ -670,7 +689,12 @@ pub fn render(h: Home, store: &Rc<Store>, changed: Rc<dyn Fn()>) -> View {
             .child(view().flex_row().child(ui::button("Add a cost", Some("plus"), Btn::Outline, move || h.add(List::Costs))))
             .child(view().flex_row().flex_wrap().items_center().gap(px(8.0)).pt(px(8.0))
                 .child(ui::button(if busy { "Saving…" } else { "Save" }, None, Btn::Primary, move || h.save(&store, changed.clone())))
-                .when_some(note, |d, (ok, t)| d.child(ui::caption_wrap(t).text_color(if ok { ui::money_in() } else { ui::money_out() }))));
+                .when_some(note, |d, (ok, t)| d.child(ui::caption_wrap(t).text_color(if ok { ui::money_in() } else { ui::money_out() })))
+                .when(unsaved, |d| {
+                    // Retry is Save again, so the rule is made too
+                    let (store, changed) = (retry_store.clone(), retry_changed.clone());
+                    d.child(crate::saving::line(home::SETTING_KEY, Some(String::new()), Some(Rc::new(move || h.save(&store, changed.clone())))))
+                }));
 
         view().gap(px(sp::M)).max_w(px(760.0))
             .child(ui::section("Home", "rent or mortgage, and what moving in cost"))

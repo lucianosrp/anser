@@ -18,7 +18,8 @@ use crate::zoom::px;
 use std::rc::Rc;
 
 use anser_core::filter::{Dim, Filter};
-use anser_core::{Bundle, Entry, Ledger, drill, recurring};
+use anser_core::recurring::{self, Commitment};
+use anser_core::{Bundle, Entry, Ledger, drill};
 use nsh_base::{
     plot::{RowClass, SankeyLinkClass, SankeyLinks, SankeyValueLabel, plot, sankey},
     theme,
@@ -126,9 +127,6 @@ pub fn step_month(months: &[String], from: &str, step: i32) -> Option<String> {
     months.get(j as usize).cloned()
 }
 
-/// (merchant, category, monthly average, last paid)
-type Commitment = (String, String, f64, String);
-
 /// What one filter gives: the trend and categories, and the commitments.
 struct Figures {
     trend: Vec<Value>,
@@ -181,26 +179,15 @@ fn figures(s: &Store, query: &str) -> Figures {
     Figures { trend, cats, active, ended }
 }
 
-/// The commitments: when was each last seen in the ledger? (the server picks
-/// the merchants; "ended" is the rule the Subscriptions page uses too)
+/// The commitments: the server picks the merchants, the ledger says when each
+/// was last paid (and "ended" is the rule the Subscriptions page uses too).
 fn commitments(b: &Bundle, ledger: &Ledger, pass: &dyn Fn(usize, &Entry) -> bool) -> (Vec<Commitment>, Vec<Commitment>) {
-    let newest = ledger.entries.first().map(|e| e.date.clone()).unwrap_or_default();
-    let mut active = Vec::new();
-    let mut ended = Vec::new();
-    for fm in b.arr(&["spending", "fixed_merchants"]) {
-        let Some(name) = fm.get("merchant").and_then(|x| x.as_str()) else { continue };
-        let key = name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-        let mut paid = ledger.entries.iter().enumerate().filter(|(_, e)| e.amount < 0. && e.description.to_lowercase().starts_with(&key)).peekable();
-        let seen = paid.peek().is_some();
-        let last = paid.find(|(i, e)| pass(*i, e)).map(|(_, e)| e.date.clone());
-        if seen && last.is_none() {
-            continue; // paid only from accounts (or as categories) the filter leaves out
-        }
-        let row = (name.to_string(), fm.get("category").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-                   num(fm, "avg_hkd"), last.unwrap_or_default());
-        if recurring::is_ended(&row.3, &newest, recurring::Cadence::Monthly.days()) { ended.push(row) } else { active.push(row) }
-    }
-    (active, ended)
+    let merchants: Vec<(String, String, f64)> = b.arr(&["spending", "fixed_merchants"]).iter().filter_map(|fm| {
+        let name = fm.get("merchant")?.as_str()?;
+        let category = fm.get("category").and_then(|x| x.as_str()).unwrap_or("");
+        Some((name.to_string(), category.to_string(), num(fm, "avg_hkd")))
+    }).collect();
+    recurring::commitments(&merchants, ledger, pass)
 }
 
 pub fn render(s: &Rc<Store>, sp: Spend, txn: Txn) -> Vec<AnyElement> {
@@ -427,7 +414,7 @@ fn bar_row(c: &str, v: f64, max: f64) -> View {
 
 /// One of the month's biggest outflows.
 fn big_row(e: &Entry) -> View {
-    let mine = drill::my_hkd(e).unwrap_or(e.amount);
+    let (_, amount) = fmt::entry_amount(e, e.share, true, |v| fmt::signed_money(-v.abs()));
     let cat = if e.share < 1. { format!("{} · your {:.0}%", e.category, e.share * 100.) } else { e.category.clone() };
     view()
         .flex_row()
@@ -441,11 +428,11 @@ fn big_row(e: &Entry) -> View {
         .child(ui::caption(e.date.get(5..).unwrap_or("").to_string()).w(px(40.0)).tabular_nums())
         .child(logo::tile(logo::for_entry(e), 26.0))
         .child(view().flex_1().min_w(px(0.0)).gap(px(1.0))
-            .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+            .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(view().flex_row().items_center().gap(px(5.0))
                 .child(crate::icon::icon(&category::icon(&e.category), 11.0).text_color(theme().muted_foreground))
                 .child(ui::caption(cat))))
-        .child(text(fmt::signed_money(-mine.abs())).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32).text_color(ui::money_out()))
+        .child(text(amount).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32).text_color(ui::money_out()))
 }
 
 /// Fixed vs variable: the committed part of each month (rent, loans, bills,

@@ -66,7 +66,8 @@ pub struct Cf {
     draft: Signal<Draft>,
     /// the threshold field, as typed
     low: Signal<String>,
-    note: Signal<Option<String>>,
+    /// (sent to the server, what was done or what is wrong)
+    note: Signal<Option<(bool, String)>>,
 }
 
 impl Cf {
@@ -94,8 +95,9 @@ impl Cf {
         let mut cal = self.cal.get_untracked();
         edit(&mut cal);
         self.note.set(Some(match save(&cal) {
-            Ok(place) => format!("{what}. Saved to {place}."),
-            Err(e) => format!("Could not save: {e:#}"),
+            Ok(None) => (true, format!("{what}.")),
+            Ok(Some(place)) => (false, format!("{what}. Saved to {place}.")),
+            Err(e) => (false, format!("Could not save: {e:#}")),
         }));
         self.cal.set(cal);
     }
@@ -103,7 +105,7 @@ impl Cf {
     fn set_low(self) {
         match super::budgets::parse_amount(&self.low.get_untracked()) {
             Some(v) => self.change(format!("Threshold set to {}", fmt::money(v)), |c| c.low_balance = v),
-            None => self.note.set(Some(format!("The threshold must be a number of {}", fmt::sym()))),
+            None => self.note.set(Some((false, format!("The threshold must be a number of {}", fmt::sym())))),
         }
     }
 
@@ -132,7 +134,7 @@ impl Cf {
             None
         };
         if let Some(e) = err {
-            self.note.set(Some(e.into()));
+            self.note.set(Some((false, e.into())));
             return;
         }
         let sign = if self.money_in.get_untracked() { 1. } else { -1. };
@@ -166,8 +168,9 @@ impl Default for Cf {
     }
 }
 
-/// To the server when it keeps settings, else calendar.toml. Says where.
-fn save(cal: &Calendar) -> anyhow::Result<String> {
+/// To the server when it keeps settings, else calendar.toml. Says where;
+/// None: the server.
+fn save(cal: &Calendar) -> anyhow::Result<Option<String>> {
     let file = store::setting_file("ANSER_DESKTOP_CALENDAR", store::calendar_path());
     store::keep_setting("calendar", serde_json::to_value(cal)?, file, || Ok(format!("{HEADER}{}", toml::to_string(cal)?)))
 }
@@ -205,7 +208,7 @@ pub fn render(s: &Rc<Store>, cf: Cf, txn: Txn) -> Vec<AnyElement> {
     vec![view().gap(px(sp::SECTION)).child(body).into_element(), transactions::detail(s, txn).into_element()]
 }
 
-fn page(s: &Store, cal: &Calendar, month: i32, form_open: bool, note: Option<String>, cf: Cf, txn: Txn) -> Vec<AnyElement> {
+fn page(s: &Store, cal: &Calendar, month: i32, form_open: bool, note: Option<(bool, String)>, cf: Cf, txn: Txn) -> Vec<AnyElement> {
     let today = store::today();
     let start = recurring::add_months(today, month, 1);
     let end = recurring::add_months(start, 1, 1) - Duration::days(1);
@@ -461,7 +464,7 @@ fn upcoming_row(p: &Planned, s: &Store, row: Option<usize>, txn: Txn) -> View {
 }
 
 /// The user's own entries, and the form that adds one.
-fn entries(cal: &Calendar, series: &[recurring::Series], form_open: bool, note: Option<String>, cf: Cf) -> View {
+fn entries(cal: &Calendar, series: &[recurring::Series], form_open: bool, note: Option<(bool, String)>, cf: Cf) -> View {
     let rows = cal.entries.iter().enumerate().map(|(i, m)| {
         let when = if m.once() {
             format!("once, {} {}", m.day, m.from.clone().unwrap_or_default())
@@ -486,14 +489,19 @@ fn entries(cal: &Calendar, series: &[recurring::Series], form_open: bool, note: 
         } else {
             view().flex_row().child(ui::button("Add a commitment", Some("plus"), Btn::Ghost, move || cf.form_open.set(true)))
         })
-        .when_some(note, |d, n| d.child(ui::caption_wrap(n)))
+        .map(|d| match note {
+            Some((true, t)) => d.child(crate::saving::line("calendar", Some(t), None)),
+            Some((false, t)) => d.child(ui::caption_wrap(t)).child(crate::saving::line("calendar", None, None)),
+            None => d.child(crate::saving::line("calendar", None, None)),
+        })
 }
 
 /// A text field bound to a signal; Enter submits.
 fn field(sig: Signal<String>, placeholder: &str, min_w: f32, set: impl Fn(String) + 'static, submit: impl Fn() + 'static) -> View {
     view().w(px(min_w)).h(px(30.0)).px(px(8.0)).justify_center()
         .rounded(ui::r(6.0)).border_1().border_color(theme().input)
-        .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned())
+        // its one user is the threshold, a saved amount: dots in privacy mode
+        .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned()).masked(fmt::private())
             .value(move || sig.get())
             .on_change(move |v: &str| set(v.to_owned()))
             .on_submit(move |_: &str| submit()))

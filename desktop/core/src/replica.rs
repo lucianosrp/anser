@@ -78,6 +78,36 @@ fn set_key(k: Option<Key>) {
     *KEY.lock().unwrap_or_else(|e| e.into_inner()) = k;
 }
 
+// ---------- a signed-out account's folder ----------
+
+/// Folders whose account was signed out while this program runs: deleted,
+/// and nothing is written into them again (a sync may still be out).
+static LET_GO: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Delete `dir` and refuse further writes into it, after any write under way.
+pub fn let_go(dir: &Path) -> Result<()> {
+    let mut gone = LET_GO.lock().unwrap_or_else(|e| e.into_inner());
+    gone.push(dir.to_path_buf());
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).with_context(|| format!("removing {}", dir.display())),
+        _ => Ok(()),
+    }
+}
+
+/// Signed in again: copies may be kept again.
+pub fn take_back() {
+    LET_GO.lock().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// Run `write`, which puts files into `dir`, unless that folder was let go.
+pub fn keeping<T>(dir: &Path, write: impl FnOnce() -> Result<T>) -> Result<T> {
+    let gone = LET_GO.lock().unwrap_or_else(|e| e.into_inner());
+    if gone.iter().any(|d| d == dir) {
+        bail!("this account is signed out: nothing is kept on this computer");
+    }
+    write()
+}
+
 // ---------- sealing ----------
 
 fn aad(name: &str) -> Vec<u8> {
@@ -246,6 +276,10 @@ impl Vault {
     }
 
     fn publish(&self, db: Option<&[u8]>, bundle: &[u8], key: Option<&Key>) -> Result<()> {
+        keeping(&self.dir, || self.publish_now(db, bundle, key))
+    }
+
+    fn publish_now(&self, db: Option<&[u8]>, bundle: &[u8], key: Option<&Key>) -> Result<()> {
         let _lock = self.begin_update()?;
         let stage = self.dir.join(".sync-stage");
         std::fs::create_dir(&stage)?;
@@ -347,13 +381,15 @@ impl Vault {
     /// Write `name` in the dir: sealed when on (no plaintext on disk).
     pub fn write(&self, name: &str, bytes: &[u8], key: Option<&Key>) -> Result<()> {
         let p = self.dir.join(name);
-        if self.encrypted() {
-            let key = key.context("the local copy is encrypted and locked: unlock it to sync")?;
-            write_atomic(&enc_path(&p), &seal(key, name, bytes)?)?;
-            remove(&p)
-        } else {
-            write_atomic(&p, bytes)
-        }
+        keeping(&self.dir, || {
+            if self.encrypted() {
+                let key = key.context("the local copy is encrypted and locked: unlock it to sync")?;
+                write_atomic(&enc_path(&p), &seal(key, name, bytes)?)?;
+                remove(&p)
+            } else {
+                write_atomic(&p, bytes)
+            }
+        })
     }
 }
 

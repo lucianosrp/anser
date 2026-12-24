@@ -50,6 +50,10 @@ impl Add {
     pub fn new() -> Self {
         Add { open: signal(false), url: signal(anser_core::cache::server_url()), note: signal(None) }
     }
+
+    pub(crate) fn is_open(self) -> bool {
+        self.open.get_untracked()
+    }
 }
 
 impl Default for Add {

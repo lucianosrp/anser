@@ -243,6 +243,32 @@ fn trezor_rows_booked_as_btc_are_replaced() {
     assert_eq!(rows(&dbp, "SELECT ts, asset, delta, usd, kind, detail FROM crypto_events ORDER BY ts"), good);
 }
 
+/// Revolut's fee, in its own column, is part of what left the account. Rows
+/// stored without it are corrected in place, whichever file is read first,
+/// and keep their hash (the hand-made categories hang on it).
+#[test]
+fn revolut_fees_join_the_amount() {
+    let tx = tmp_dir("dd-fees").join("tx");
+    let r = |d: &str, what: &str, amt: &str, fee: &str, bal: &str| format!("Transfer,Current,{d} 23:30:00,{d} 23:30:00,{what},{amt},{fee},GBP,COMPLETED,{bal}\n");
+    let loan = r("2026-05-24", "To Loans", "-306.00", "0.92", "234.92");
+    write(&tx, "account-statement_1.csv", &format!("{REVH}{loan}{}", r("2026-05-25", "Shop", "-4.00", "0.00", "230.92")));
+    // the same transfer, a day later by another clock
+    write(&tx, "account-statement_0.csv", &format!("{REVH}{}", r("2026-05-25", "To Loans", "-306.00", "0.92", "234.92")));
+    let dbp = tx.with_file_name("anser.db");
+    assert_eq!(ingest(&dbp, &tx), 2);
+    let sql = "SELECT txn_date, amount, balance, description, raw_hash FROM bank_transactions";
+    let good = rows(&dbp, sql);
+    assert!(good.iter().any(|r| r.contains("Real(-306.92)")), "{good:?}");
+    assert!(good.iter().any(|r| r.contains("Real(-4.0)")), "{good:?}");
+
+    // a tree from before it: the same rows, one without its fee
+    let conn = db::connect(&dbp).unwrap();
+    conn.execute_batch("UPDATE bank_transactions SET amount=-306.0 WHERE description='To Loans'; UPDATE ingested_files SET reading=0;").unwrap();
+    let s = ingest::run_ingest_dir(&conn, &tx).unwrap();
+    assert_eq!((s[0].1.files_new, s[0].1.rows_added), (2, 0));
+    assert_eq!(rows(&dbp, sql), good);
+}
+
 /// Money that arrives and leaves again, twice in one week: the second time
 /// has the amount and the balance of the first, but no file holds both.
 #[test]

@@ -503,6 +503,7 @@ impl FormatDef {
                     amount: amt,
                     balance: num(balance, "balance")?,
                     description,
+                    fee: 0.0,
                     dedup: dedup.iter().map(|&ix| cell(ix).text()).collect::<Vec<_>>().join("|"),
                 })
             })();

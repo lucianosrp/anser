@@ -59,8 +59,15 @@ pub struct YearReturn {
 /// ([`crate::invest::all_split`]: value and money in to date). None
 /// without a month-end in the year.
 pub fn year_return(split: &[crate::invest::MonthSplit], year: i32) -> Option<YearReturn> {
+    year_return_through(split, year, 12)
+}
+
+/// [`year_return`] up to the month `last` (1-12) at the latest: two years
+/// set against each other over the same months.
+pub fn year_return_through(split: &[crate::invest::MonthSplit], year: i32, last: u32) -> Option<YearReturn> {
     let (y, start_key) = (format!("{year:04}"), format!("{:04}-12", year - 1));
-    let end = split.iter().filter(|m| m.month.starts_with(&y)).max_by(|a, b| a.month.cmp(&b.month))?;
+    let last_key = format!("{year:04}-{last:02}");
+    let end = split.iter().filter(|m| m.month.starts_with(&y) && m.month <= last_key).max_by(|a, b| a.month.cmp(&b.month))?;
     let (start, start_in) = split.iter().find(|m| m.month == start_key).map_or((0., 0.), |m| (m.value, m.money_in));
     let added = end.money_in - start_in;
     let gain = end.value - start - added;
@@ -72,6 +79,8 @@ pub fn year_return(split: &[crate::invest::MonthSplit], year: i32) -> Option<Yea
 pub struct CategoryRow {
     pub category: String,
     pub hkd: f64,
+    /// `hkd` over the compared (complete) months only
+    pub compared: f64,
     /// the same months of the year before
     pub prev: Option<f64>,
 }
@@ -108,6 +117,13 @@ pub struct Review {
     pub months: Vec<MonthRow>,
     pub income: f64,
     pub spending: f64,
+    /// The last month set against the year before (1-12): 12 for a complete
+    /// year, the last complete one of the running year, 0 in its January.
+    pub compare_through: u32,
+    /// this year's spending and income over those months (the running month
+    /// is in `spending` and `income`, never in a comparison)
+    pub compared_spending: f64,
+    pub compared_income: f64,
     /// spending over the same months of the year before
     pub prev_spending: Option<f64>,
     pub prev_income: Option<f64>,
@@ -143,6 +159,19 @@ impl Review {
     pub fn savings_rate(&self) -> Option<f64> {
         (self.income > 0.).then(|| self.saved() / self.income * 100.)
     }
+    /// The rate over the compared months, to set against [`Self::prev_savings_rate`].
+    pub fn compared_savings_rate(&self) -> Option<f64> {
+        (self.compared_income > 0.).then(|| (self.compared_income - self.compared_spending) / self.compared_income * 100.)
+    }
+    /// "Jan–Nov": the months compared.
+    pub fn compared_months(&self) -> Option<String> {
+        const M: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        match self.compare_through {
+            0 => None,
+            1 => Some(M[0].to_string()),
+            n => Some(format!("{}–{}", M[0], M.get(n as usize - 1)?)),
+        }
+    }
     /// The year before's rate over the same months, when comparable.
     pub fn prev_savings_rate(&self) -> Option<f64> {
         let (i, s) = (self.prev_income?, self.prev_spending?);
@@ -168,8 +197,7 @@ impl Review {
     }
     /// completed months only: a running month would always be the cheapest
     fn complete_months(&self) -> impl Iterator<Item = &MonthRow> {
-        let running = self.ytd.then(|| self.months.last().map(|m| m.month.clone())).flatten();
-        self.months.iter().filter(move |m| Some(&m.month) != running.as_ref())
+        self.months.iter().filter(|m| !self.ytd || month_no(&m.month) <= self.compare_through)
     }
     pub fn priciest_month(&self) -> Option<&MonthRow> {
         self.complete_months().max_by(|a, b| a.spend.total_cmp(&b.spend))
@@ -193,6 +221,11 @@ fn n(v: &Value, k: &str) -> f64 {
 
 fn year_of(date: &str) -> i32 {
     date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
+}
+
+/// "2026-03" -> 3
+fn month_no(ym: &str) -> u32 {
+    ym.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(0)
 }
 
 /// Years with spending data, newest first.
@@ -249,12 +282,17 @@ pub fn build(b: &Bundle, ledger: &Ledger, trips: &[Trip], year: i32, today: Naiv
         month: s(t, "month").to_string(), income: n(t, "income"), spend: n(t, "spend"),
         invested: n(t, "invested") + n(t, "invested_crypto"),
     }).collect();
-    // the year before, over the same months (all of it for a complete year)
-    let last_mm = if ytd { months.last().and_then(|m| m.month.get(5..7)).unwrap_or("12") } else { "12" }.to_string();
-    let in_prev = |m: &str| m.starts_with(&py) && m.get(5..7).is_some_and(|mm| mm <= last_mm.as_str());
+    // the year before, over the same complete months (all of it for a
+    // complete year); the running month would be set against a whole one
+    let running = today.format("%Y-%m").to_string();
+    let compare_through = if ytd { months.iter().filter(|m| m.month < running).map(|m| month_no(&m.month)).max().unwrap_or(0) } else { 12 };
+    let compared: Vec<&MonthRow> = months.iter().filter(|m| month_no(&m.month) <= compare_through).collect();
+    let compared_spending = compared.iter().map(|m| m.spend).sum();
+    let compared_income = compared.iter().map(|m| m.income).sum();
+    let in_prev = |m: &str| m.starts_with(&py) && month_no(m) <= compare_through;
     let prev: Vec<&Value> = trend.iter().filter(|t| in_prev(s(t, "month"))).collect();
     // a year before with fewer months (the ledger starting mid-year) isn't comparable
-    let (prev_spending, prev_income) = if prev.is_empty() || prev.len() < months.len() {
+    let (prev_spending, prev_income) = if prev.is_empty() || prev.len() < compared.len() {
         (None, None)
     } else {
         (Some(prev.iter().map(|t| n(t, "spend")).sum()), Some(prev.iter().map(|t| n(t, "income")).sum()))
@@ -266,16 +304,25 @@ pub fn build(b: &Bundle, ledger: &Ledger, trips: &[Trip], year: i32, today: Naiv
     // ---- categories against the year before ----
     let mut cur: HashMap<String, f64> = HashMap::new();
     let mut before: HashMap<String, f64> = HashMap::new();
+    let mut cur_compared: HashMap<String, f64> = HashMap::new();
     for c in b.arr(&["spending", "by_category"]) {
         let m = s(c, "month");
         if m.starts_with(&y) {
+            if month_no(m) <= compare_through {
+                *cur_compared.entry(s(c, "category").to_string()).or_default() += n(c, "hkd");
+            }
             *cur.entry(s(c, "category").to_string()).or_default() += n(c, "hkd");
         } else if in_prev(m) && prev_spending.is_some() {
             *before.entry(s(c, "category").to_string()).or_default() += n(c, "hkd");
         }
     }
     let mut categories: Vec<CategoryRow> = cur.into_iter().filter(|(_, v)| *v > 0.5)
-        .map(|(c, v)| CategoryRow { prev: before.get(&c).copied().or(prev_spending.map(|_| 0.)), category: c, hkd: v })
+        .map(|(c, v)| CategoryRow {
+            prev: before.get(&c).copied().or(prev_spending.map(|_| 0.)),
+            compared: cur_compared.get(&c).copied().unwrap_or(0.),
+            category: c,
+            hkd: v,
+        })
         .collect();
     categories.sort_by(|a, b| b.hkd.total_cmp(&a.hkd));
     categories.truncate(TOP_CATEGORIES);
@@ -372,7 +419,7 @@ pub fn build(b: &Bundle, ledger: &Ledger, trips: &[Trip], year: i32, today: Naiv
         .unwrap_or_default();
 
     Review {
-        year, ytd, months, income, spending, prev_spending, prev_income, net_worth, categories,
+        year, ytd, months, income, spending, compare_through, compared_spending, compared_income, prev_spending, prev_income, net_worth, categories,
         merchants: merchant_rows, biggest, trips: trip_ix, trip_days, travel_hkd, funds_hkd, broker_hkd,
         crypto_hkd, btc, coffee_count, coffee_hkd, txn_count, spending_count, most_visited, no_spend, through,
     }
@@ -403,7 +450,7 @@ mod tests {
     fn the_savings_rate_runs_through_the_year() {
         let row = |m: &str, i: f64, s: f64| MonthRow { month: m.into(), income: i, spend: s, invested: 0. };
         let r = Review { months: vec![row("2026-01", 100., 50.), row("2026-02", 0., 30.), row("2026-03", 100., 120.)],
-            income: 200., spending: 200., prev_income: Some(100.), prev_spending: Some(75.), ..Default::default() };
+            income: 200., spending: 200., compared_income: 200., compared_spending: 200., prev_income: Some(100.), prev_spending: Some(75.), ..Default::default() };
         let t = r.savings_rate_trend();
         assert_eq!((t[0].1, t[0].2), (Some(50.), Some(50.)));
         assert_eq!((t[1].1, t[1].2), (None, Some(20.)));
@@ -467,7 +514,7 @@ mod tests {
         assert_eq!((r.income, r.spending, r.saved()), (400., 180., 220.));
         assert_eq!(r.prev_spending, Some(130.));
         assert_eq!(r.net_worth_change(), Some((1000., 1250.)));
-        assert_eq!(r.categories[0], CategoryRow { category: "Dining".into(), hkd: 70., prev: Some(40.) });
+        assert_eq!(r.categories[0], CategoryRow { category: "Dining".into(), hkd: 70., compared: 70., prev: Some(40.) });
         assert_eq!(r.categories[1].prev, Some(0.), "new this year");
         assert_eq!(r.priciest_month().map(|m| m.month.as_str()), Some("2025-01"));
         assert_eq!(r.cheapest_month().map(|m| m.month.as_str()), Some("2025-02"));
@@ -491,6 +538,40 @@ mod tests {
         // the running month is never the cheapest
         assert_eq!(r.cheapest_month().map(|m| m.month.as_str()), Some("2025-01"));
         assert_eq!(r.coffee_count, 0, "after today");
+    }
+
+    #[test]
+    fn the_running_month_is_not_compared() {
+        let month = |m: &str, spend: f64| serde_json::json!({"month": m, "income": 100.0, "spend": spend});
+        let cat = |m: &str, c: &str, hkd: f64| serde_json::json!({"month": m, "category": c, "hkd": hkd});
+        let b = Bundle(serde_json::json!({"spending": {
+            "trend": [month("2025-01", 40.), month("2025-02", 50.), month("2025-03", 60.),
+                      month("2026-01", 70.), month("2026-02", 80.), month("2026-03", 5.)],
+            "by_category": [cat("2025-01", "Dining", 20.), cat("2025-03", "Dining", 30.),
+                            cat("2026-02", "Dining", 25.), cat("2026-03", "Dining", 5.)],
+        }}));
+        let at = |m: u32| build(&b, &ledger(), &[], 2026, NaiveDate::from_ymd_opt(2026, m, 10).unwrap());
+        let r = at(3);
+        assert_eq!((r.compare_through, r.compared_months().as_deref()), (2, Some("Jan–Feb")));
+        // the totals keep March, the comparison doesn't, on either side
+        assert_eq!((r.spending, r.compared_spending, r.prev_spending), (155., 150., Some(90.)));
+        assert_eq!((r.income, r.compared_income, r.prev_income), (300., 200., Some(200.)));
+        assert_eq!(r.compared_savings_rate(), Some(25.));
+        assert_eq!(r.categories[0], CategoryRow { category: "Dining".into(), hkd: 30., compared: 25., prev: Some(20.) });
+        assert_eq!(r.priciest_month().map(|m| m.month.as_str()), Some("2026-02"));
+        // January: nothing to compare yet
+        let jan = build(&b, &ledger(), &[], 2026, NaiveDate::from_ymd_opt(2026, 1, 20).unwrap());
+        assert_eq!((jan.compare_through, jan.compared_months(), jan.prev_spending, jan.prev_income), (0, None, None, None));
+        assert_eq!(jan.categories[0].prev, None);
+        // a finished month without the running one in the trend still counts
+        assert_eq!(at(4).compare_through, 3);
+    }
+
+    #[test]
+    fn a_return_is_compared_over_the_same_months() {
+        let split = [ms("2025-12", 1000., 1000.), ms("2026-02", 1100., 1000.), ms("2026-03", 1300., 1000.)];
+        assert_eq!(year_return_through(&split, 2026, 2).map(|r| (r.through, r.gain)), Some(("2026-02".to_string(), 100.)));
+        assert!(year_return_through(&split, 2026, 0).is_none());
     }
 
     #[test]

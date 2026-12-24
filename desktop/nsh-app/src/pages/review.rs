@@ -189,14 +189,14 @@ fn savings_card(r: &review::Review, year: i32) -> Option<View> {
         .child(view().flex_row().flex_wrap().items_center().gap(px(10.0))
             .child(text(pct_label(rate)).text_size(px(30.0)).line_height(px(36.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums()
                 .text_color(ui::signed_color(rate)))
-            .when_some(points_chip(rate, r.prev_savings_rate(), year), |d, c| d.child(c)))
+            .when_some(r.compared_savings_rate().and_then(|now| points_chip(now, r.prev_savings_rate(), year)), |d, c| d.child(c)))
         .child(ui::caption_wrap(sub))
         .when_some(chart, |d, c| d.child(c)))
 }
 
 /// What the investments made in the year: the gain with the money put in
 /// taken out, and as a % of the money at work.
-fn return_card(y: &review::YearReturn, prev_pct: Option<f64>, year: i32, ytd: bool) -> View {
+fn return_card(y: &review::YearReturn, vs: String, year: i32, ytd: bool) -> View {
     let made = if y.gain >= 0. { "made" } else { "lost" };
     let when = if ytd { format!("in {year} so far") } else { format!("in {year}") };
     let headline = format!("Your investments {made} {} {when}", fmt::money(y.gain.abs()));
@@ -204,10 +204,6 @@ fn return_card(y: &review::YearReturn, prev_pct: Option<f64>, year: i32, ytd: bo
         let color = if p >= 0. { ui::money_in() } else { ui::money_out() };
         ui::chip(format!("{}{:.1}%", if p >= 0. { "▲ " } else { "▼ " }, p.abs()), color)
     });
-    let vs = match (y.pct, prev_pct) {
-        (Some(_), Some(p)) => format!(" · {} was {}{p:.1}%", year - 1, if p >= 0. { "+" } else { "" }),
-        _ => String::new(),
-    };
     // start + put in + gain = end, one line each
     let line = |label: String, value: String, tone: Option<AdaptiveColor>, strong: bool| {
         let v = text(value).text_size(px(ts::BODY)).tabular_nums();
@@ -233,6 +229,19 @@ fn return_card(y: &review::YearReturn, prev_pct: Option<f64>, year: i32, ytd: bo
         .child(text(headline).text_size(px(ts::BODY)))
         .child(breakdown)
         .child(ui::caption_wrap(format!("The gain leaves out the money you put in; the % is on the money at work on average{vs}.")))
+}
+
+/// The return against the year before's: whole years, or the running one and
+/// the year before over the same complete months.
+fn return_vs(split: &[anser_core::invest::MonthSplit], r: &Review) -> String {
+    let signed = |p: f64| format!("{}{p:.1}%", if p >= 0. { "+" } else { "" });
+    let pct = |year: i32| review::year_return_through(split, year, r.compare_through).and_then(|y| y.pct);
+    let Some(before) = pct(r.year - 1) else { return String::new() };
+    match (pct(r.year), r.compared_months()) {
+        (Some(now), Some(months)) if r.ytd => format!(" · {months}: {} against {} in {}", signed(now), signed(before), r.year - 1),
+        (Some(_), _) if !r.ytd => format!(" · {} was {}", r.year - 1, signed(before)),
+        _ => String::new(),
+    }
 }
 
 /// A list row: a press does `on`.
@@ -277,10 +286,12 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
         .child(card_head("calendar-range", theme().primary, &format!("{year} in review")))
         .child(text(sentence).text_size(px(18.0)).line_height(px(26.0)).max_w(px(760.0)))
         .child(view().flex_row().flex_wrap().gap(px(sp::XL)).items_start()
-            .child(big("Earned", fmt::inflow(r.income), String::new(), ui::money_in(), change_chip(r.income, r.prev_income, true, year)))
+            .child(big("Earned", fmt::inflow(r.income), String::new(), ui::money_in(), change_chip(r.compared_income, r.prev_income, true, year)))
             .child(big("Spent", fmt::outflow(r.spending), format!("{} a month on average", fmt::money(r.avg_month_spend())), ui::money_out(),
-                change_chip(r.spending, r.prev_spending, false, year)))
-            .child(big("Saved", fmt::signed_money(r.saved()), format!("{rate:.0}% savings rate"), ui::signed_color(r.saved()), None)));
+                change_chip(r.compared_spending, r.prev_spending, false, year)))
+            .child(big("Saved", fmt::signed_money(r.saved()), format!("{rate:.0}% savings rate"), ui::signed_color(r.saved()), None)))
+        .when_some(r.compared_months().filter(|_| r.ytd && r.prev_spending.is_some()), |d, m|
+            d.child(ui::caption_wrap(format!("Changes compare {m} against {m} {}: the month still running is in the totals only.", year - 1))));
 
     // ---- net worth ----
     let nw = r.net_worth_change().map(|(a, b)| {
@@ -303,7 +314,7 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
 
     // ---- savings rate over the year, investments' return ----
     let rate_card = savings_card(&r, year);
-    let return_card = review::year_return(&s.invest.split, year).map(|y| return_card(&y, review::year_return(&s.invest.split, year - 1).and_then(|p| p.pct), year, r.ytd));
+    let return_card = review::year_return(&s.invest.split, year).map(|y| return_card(&y, return_vs(&s.invest.split, &r), year, r.ytd));
 
     // ---- categories ----
     let cmax = r.categories.first().map(|c| c.hkd).unwrap_or(1.).max(1.);
@@ -312,9 +323,12 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
         let share = if r.spending > 0. { c.hkd / r.spending * 100. } else { 0. };
         let change = c.prev.and_then(|p| {
             if p < 1. {
+                if c.compared < 1. {
+                    return None; // only in the month still running
+                }
                 return Some(ui::chip("new", theme().muted_foreground));
             }
-            let pc = (c.hkd - p) / p * 100.;
+            let pc = (c.compared - p) / p * 100.;
             (pc.abs() >= 0.5).then(|| ui::chip(match pc { x if x >= 200. => change_txt(x), x if x >= 0. => format!("+{}", change_txt(x)), x => format!("−{}", change_txt(x)) },
                 if pc > 0. { ui::money_out() } else { ui::money_in() }))
         });
@@ -371,14 +385,14 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
     // ---- the biggest single purchases ----
     let biggest = view().children(one_offs(s, year).into_iter().filter_map(|i| {
         let e = s.ledger.entries.get(i)?;
-        let v = -drill::my_hkd(e).unwrap_or(e.amount);
+        let (_, amount) = fmt::entry_amount(e, e.share, true, fmt::outflow);
         Some(press_row(move || txn.open(i))
             .child(ui::caption(day(&e.date)).w(px(46.0)).flex_shrink_0())
             .child(category::tile(&e.category, 24.0))
             .child(view().flex_1().min_w(px(0.0))
-                .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+                .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
                 .child(ui::caption(e.category.clone()).number_of_lines(1u32)))
-            .child(text(fmt::outflow(v)).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
+            .child(text(amount).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
     }));
 
     // ---- away, invested, BTC ----
@@ -401,7 +415,7 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
     let btc = &r.btc;
     let btc_card = (btc.buys > 0).then(|| ui::card().flex_1().min_w(px(260.0)).gap(px(8.0))
         .child(card_head("bitcoin", ui::tok("chart-5"), "Bitcoin bought"))
-        .child(text(format!("₿ {:.5}", btc.btc)).text_size(px(30.0)).line_height(px(36.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums())
+        .child(text(format!("₿ {}", fmt::held(format!("{:.5}", btc.btc)))).text_size(px(30.0)).line_height(px(36.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums())
         .child(ui::caption(format!("{} · US$ {} · average US$ {}", plural(btc.buys, "buy"), fmt::int(btc.usd), fmt::int(btc.usd / btc.btc.max(1e-12))))));
 
     // ---- fun facts ----

@@ -248,7 +248,7 @@ complete months.
 | `breakdown` | totals by `category`, `merchant`, `account` or `currency`, for spending or income: share, count and the change against the previous period of equal length; top N and the rest as Other |
 | `transactions` | bank and card rows, filtered (text, account, category, dates, absolute amount, direction), newest or largest first, paged by `next_cursor`; the matching total |
 | `recurring` | subscriptions, bills and other recurring charges (core `recurring::detect`): cadence, typical amount, monthly cost, last and next date, price changes, and the monthly total |
-| `holdings` | positions across every broker, fund and exchange: quantity, price, value, cost, unrealised gain, weight; filter by account or asset class, or group by account, asset class or currency |
+| `holdings` | positions across every broker, fund and exchange: quantity, price, value, cost (of what is still held, at average cost), unrealised gain, weight; filter by account or asset class, or group by account, asset class or currency |
 | `performance` | value per month, contributions and gain, time-weighted and money-weighted return, the benchmark, income received, fees and cash drag; for the whole portfolio or one account; approximations are labelled in `notes` |
 | `activity` | the investment ledger, newest first: buys, sells, deposits, withdrawals, dividends, interest, fees, taxes, crypto rewards; with a symbol, the DCA summary (core `dca`) |
 
@@ -401,7 +401,7 @@ In the user's anser.db (no secrets, safe to replicate): `profile`
 (base_currency, home_country, home_city, name, aliases, benchmark,
 timezone, onboarding_step, avatar_kind, avatar_email, avatar_initials,
 avatar_color, avatar_updated) and `user_settings` (`budgets`, `calendar`,
-`filters`, `accounts`, `home` as JSON). Both ride in the bundle (`profile`,
+`filters`, `accounts`, `home`, `invest` as JSON). Both ride in the bundle (`profile`,
 `user_settings`, written per request, uncached). `GET|PUT /api/profile`,
 `PUT /api/settings/{key}` (a device). A profile PUT changes the fields it
 sends; one it leaves out keeps its value (send `""` to clear one). A name
@@ -422,6 +422,10 @@ In scripts name a user by id (`--user 2`): the id never changes.
   rest none), and `null` means none: its rows are placed by their currency.
   Only set entries ride in the bundle, so an untouched tree's bundle is
   unchanged.
+- `user_settings.invest` is the Investments page's targets and assumptions:
+  `return_pct`, `buffer_months`, `contribution` (numbers or `null`),
+  `include_bank_cash` (boolean or `null`), and `plan`, `mix`, `weights`
+  (name to number, at most 200 entries). Other fields are refused.
 - `user_settings.home` is the home setup (Settings → Home):
   `{"mode": "rent" | "none", "currency", "rent": {"monthly", "landlord_match",
   "lease": {"start", "end"}}, "oneoffs": [{"kind": "deposit" | "agency_fee" |

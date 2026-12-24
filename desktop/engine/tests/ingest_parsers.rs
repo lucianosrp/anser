@@ -22,6 +22,7 @@ fn row(date: &str, amount: Option<f64>, balance: Option<f64>, desc: &str) -> Ban
         amount,
         balance,
         description: desc.into(),
+        fee: 0.0,
         dedup: String::new(),
     }
 }

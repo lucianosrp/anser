@@ -206,6 +206,14 @@ impl Acct {
         self.ask.set(Some(Ask::SignOut { good: false }));
     }
 
+    /// The setup wizard signed in (perhaps with the code still on this tab).
+    pub(crate) fn signed_in_again(self) {
+        if matches!(self.exit.get_untracked(), Exit::Code(_)) {
+            self.exit.set(Exit::Idle);
+        }
+        self.refresh();
+    }
+
     /// Signed in as an admin of the server (the Admin tab shows then).
     pub(super) fn admin(self) -> bool {
         self.who().is_some_and(|w| w.admin())
@@ -306,7 +314,12 @@ impl Acct {
                     let stamp = self.spec().updated.unwrap_or(0);
                     let file = anser_core::cache::dir().join(format!("avatar-{stamp}.png"));
                     let out = file.clone();
-                    let saved = blocking(move || std::fs::create_dir_all(out.parent().unwrap_or(std::path::Path::new("."))).and_then(|_| std::fs::write(&out, &r.body))).await;
+                    let saved = blocking(move || {
+                        let dir = out.parent().unwrap_or(std::path::Path::new("."));
+                        anser_core::replica::keeping(dir, || Ok(std::fs::create_dir_all(dir).and_then(|_| std::fs::write(&out, &r.body))?))
+                            .map_err(|e| e.to_string())
+                    })
+                    .await;
                     if matches!(saved, Ok(Ok(()))) {
                         self.av_pic.set(Some(file.display().to_string()));
                     }
@@ -529,9 +542,22 @@ impl Acct {
                     .map(|v| v["reconnect_code"].as_str().filter(|c| !c.is_empty()).map(String::from)))
             };
             #[cfg(not(target_family = "wasm"))]
-            let r = blocking(move || anser_core::auth::logout(&server, !good).map_err(|e| format!("{e:#}"))).await;
+            let r = blocking(move || {
+                let code = anser_core::auth::logout(&server, !good).map_err(|e| format!("{e:#}"))?;
+                // the token and the copy go now: the window may close on the code
+                if code.is_some() {
+                    if let Err(e) = anser_core::profiles::sign_out_active() {
+                        log::warn!("sign out: {e:#}");
+                    }
+                }
+                Ok::<_, String>(code)
+            })
+            .await;
             match r {
                 Ok(Ok(Some(code))) => {
+                    // its file went with the copy
+                    #[cfg(not(target_family = "wasm"))]
+                    self.av_pic.set(None);
                     self.copied.set(false);
                     self.exit.set(Exit::Code(code));
                 }

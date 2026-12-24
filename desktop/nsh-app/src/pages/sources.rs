@@ -365,6 +365,7 @@ fn accounts(src: Src, changed: Rc<dyn Fn()>) -> Option<View> {
             .child(text(f["label"].as_str().unwrap_or(&key).to_string()).flex_1().text_size(px(ts::BODY)))
             .child(m));
     }
+    card = card.child(crate::saving::line("accounts", Some(String::new()), None));
     Some(card.child(ui::caption_wrap("Where each account is: its rows place you there, so trips are told from home. By currency: a JPY account was spent in Japan.").pt(px(4.0))))
 }
 

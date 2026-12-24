@@ -21,6 +21,10 @@ impl Add {
     pub fn new() -> Self {
         Add
     }
+
+    pub(crate) fn is_open(self) -> bool {
+        false
+    }
 }
 
 impl Default for Add {

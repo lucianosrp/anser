@@ -79,6 +79,11 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, Fetch> {
     }
 }
 
+/// Whether the tab is out of sight.
+pub fn hidden() -> bool {
+    web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.hidden())
+}
+
 /// Whether the server has another version of the app than this page runs
 /// (its page starts another program). False when that can't be told.
 pub async fn outdated() -> bool {
@@ -220,7 +225,9 @@ pub fn take_link_code() -> Option<String> {
     let w = web_sys::window()?;
     let code = anser_core::signin::code_in_fragment(&w.location().hash().ok()?)?;
     let url = format!("{}{}", w.location().pathname().ok()?, w.location().search().ok()?);
-    let _ = w.history().ok()?.replace_state_with_url(&JsValue::NULL, "", Some(&url));
+    let h = w.history().ok()?;
+    // keeping the entry's place in the history (history.rs)
+    let _ = h.replace_state_with_url(&h.state().unwrap_or(JsValue::NULL), "", Some(&url));
     Some(code)
 }
 

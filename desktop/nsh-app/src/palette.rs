@@ -25,6 +25,9 @@ use nsh_core::element::input;
 use nsh_core::prelude::*;
 
 use crate::pages::Page;
+use crate::pages::transactions::find_row;
+use crate::pages::travel::find_trip;
+use crate::store::Store;
 use crate::theme::PALETTES;
 use crate::ui::{self, ts};
 use crate::zoom::px;
@@ -152,6 +155,21 @@ impl Pal {
         Pal { open: signal(false), query: signal(String::new()), sel: signal(0), res: signal(Rc::new(Results::default())), row: element_ref() }
     }
 
+    pub(crate) fn is_open(self) -> bool {
+        self.open.get_untracked()
+    }
+
+    /// On screen (tracked): the browser's Back closes it.
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn shown(self) -> bool {
+        self.open.get()
+    }
+
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn set_open(self, on: bool) {
+        self.open.set(on);
+    }
+
     /// Ctrl+K: open, or close when open.
     pub(crate) fn toggle(self, ui: Ui) {
         if self.open.get_untracked() {
@@ -162,6 +180,26 @@ impl Pal {
             self.res.set(Rc::new(run(ui, "")));
             self.open.set(true);
         }
+    }
+
+    /// A new copy shows: its hits and trips are numbered anew, so search
+    /// again and keep the highlight on the one it was on.
+    pub(crate) fn carry(self, ui: Ui, old: &Store, new: &Store) {
+        if !self.open.get_untracked() {
+            return;
+        }
+        let at = self.sel.get_untracked();
+        let was = self.res.with_untracked(|r| r.flat().get(at).map(|e| (*e).clone()));
+        let now = match was {
+            Some(Entry::Hit(i)) => find_row(&old.ledger, i, &new.ledger).map(Entry::Hit),
+            Some(Entry::Trip(i)) => find_trip(&old.trip_list, i, &new.trip_list).map(Entry::Trip),
+            e => e,
+        };
+        let res = run(ui, &self.query.get_untracked());
+        let flat = res.flat();
+        let sel = flat.iter().position(|e| Some(*e) == now.as_ref()).unwrap_or(at.min(flat.len().saturating_sub(1)));
+        self.sel.set(sel);
+        self.res.set(Rc::new(res));
     }
 
     fn search(self, ui: Ui, q: &str) {
@@ -200,7 +238,7 @@ impl Pal {
             }
             Entry::Hit(i) => {
                 let desc = ui.store.with_untracked(|s| match s {
-                    Some(Ok(s)) => s.ledger.entries.get(i).map(|e| e.description.clone()),
+                    Some(Ok(s)) => s.ledger.entries.get(i).map(crate::fmt::description_query),
                     _ => None,
                 });
                 if let Some(d) = desc {
@@ -373,13 +411,13 @@ impl Pal {
             Entry::Hit(i) => ui.store.with_untracked(|s| match s {
                 Some(Ok(s)) => match s.ledger.entries.get(*i) {
                     Some(en) => {
-                        let hkd = en.hkd.unwrap_or(en.amount);
+                        let (hkd, amount) = crate::fmt::entry_amount(en, 1., true, fmt::signed_money);
                         view().flex_row().items_center().gap(px(10.0)).flex_1().min_w(px(0.0))
                             .child(ui::caption(en.date.clone()).w(px(82.0)).flex_shrink_0().tabular_nums())
                             .child(crate::logo::tile(crate::logo::for_entry(en), 20.0))
-                            .child(name(en.description.clone()))
+                            .child(name(crate::fmt::description(en)))
                             .when(!crate::shell::compact(), |d| d.child(view().max_w(px(150.0)).child(crate::category::label(&en.category))))
-                            .child(text(fmt::signed_money(hkd)).w(px(110.0)).text_right().flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().text_color(ui::signed_color(hkd)))
+                            .child(text(amount).w(px(110.0)).text_right().flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().text_color(ui::signed_color(hkd)))
                     }
                     None => view(),
                 },

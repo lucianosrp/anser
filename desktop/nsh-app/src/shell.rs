@@ -99,6 +99,11 @@ impl Shell {
         Shell { rail: signal(rail), compact, more: signal(false), add: crate::accounts_menu::Add::new() }
     }
 
+    /// Whether "More" or the add-an-account sheet is open.
+    pub fn sheet_open(self) -> bool {
+        self.more.get_untracked() || self.add.is_open()
+    }
+
     /// Ctrl+B
     pub fn toggle_rail(self) {
         let on = !self.rail.get_untracked();

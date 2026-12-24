@@ -140,7 +140,9 @@ pub fn bars_with_line(labels: Vec<String>, series: Vec<(&'static str, Vec<f64>, 
     };
     view()
         .gap(px(6.0))
-        .child(ui::caption(move || -> SharedString { readout(hovered.get().map(|i| i as usize)).into() }).tabular_nums())
+        .child(ui::caption(move || -> SharedString { readout(hovered.get().map(|i| i as usize)).into() }).tabular_nums()
+            // the phone wraps a long one rather than cut it
+            .when(crate::shell::compact(), |t| t.number_of_lines(3u32)))
         .child(view().pl(px(40.0)).pb(px(22.0)).child(measured(draw)))
 }
 
@@ -258,7 +260,9 @@ pub fn lines(labels: Vec<String>, lines: Vec<Line>, dots: Option<(Vec<f64>, Vec<
     };
     view()
         .gap(px(6.0))
-        .child(ui::caption(move || -> SharedString { readout(hovered.get().map(|i| i as usize).unwrap_or(n - 1)).into() }).tabular_nums())
+        .child(ui::caption(move || -> SharedString { readout(hovered.get().map(|i| i as usize).unwrap_or(n - 1)).into() }).tabular_nums()
+            // the phone wraps a long one rather than cut it
+            .when(crate::shell::compact(), |t| t.number_of_lines(3u32)))
         .child(view().pl(px(44.0)).pb(px(22.0)).child(measured(draw)))
 }
 

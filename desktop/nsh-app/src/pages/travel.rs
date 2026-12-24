@@ -6,7 +6,6 @@
 
 use std::rc::Rc;
 
-use anser_core::drill;
 use anser_core::travel::{self, Atlas, Mode, Route, Trip};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -33,6 +32,13 @@ impl Trav {
     pub fn new() -> Self {
         Trav { open: signal(None), year: signal(None) }
     }
+
+    /// A new copy is about to show: the open trip stays open.
+    pub fn carry(self, old: &[Trip], new: &[Trip]) {
+        if let Some(i) = self.open.get_untracked() {
+            self.open.set(find_trip(old, i, new));
+        }
+    }
 }
 
 impl Default for Trav {
@@ -58,6 +64,13 @@ fn span(t: &Trip) -> String {
         ([d1, m1, y1], [_, _, y2]) if y1 == y2 => format!("{d1} {m1} → {b}"),
         _ => format!("{a} → {b}"),
     }
+}
+
+/// Trip `i` of `old` in `new`: a new copy can add trips before it, or move
+/// one of its ends.
+pub fn find_trip(old: &[Trip], i: usize, new: &[Trip]) -> Option<usize> {
+    let was = old.get(i)?;
+    new.iter().position(|t| t.start == was.start).or_else(|| new.iter().position(|t| t.end == was.end))
 }
 
 /// "12 Jun", "24 → 29 May": a stop's days, year left out.
@@ -308,7 +321,7 @@ fn card(s: &Store, tr: Trav, txn: Txn, i: usize, t: &Trip, expanded: bool) -> Vi
 }
 
 /// A row of a trip: date, mark, what, amount; a press opens the detail.
-fn row(date: String, mark: View, title: String, sub: String, amount: f64, txn: Txn, ix: usize) -> View {
+fn row(date: String, mark: View, title: String, sub: String, amount: String, txn: Txn, ix: usize) -> View {
     view().flex_row().items_center().gap(px(12.0)).py(px(5.0)).px(px(4.0)).rounded(ui::r(5.0))
         .cursor(Cursor::Pointer).hover(|s| s.bg(theme().muted)).on_press(move |_: &PressEvent| txn.open(ix))
         .child(ui::caption(date).w(px(84.0)).flex_shrink_0())
@@ -316,7 +329,7 @@ fn row(date: String, mark: View, title: String, sub: String, amount: f64, txn: T
         .child(view().flex_1().min_w(px(0.0))
             .child(text(title).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(ui::caption(sub).number_of_lines(1u32)))
-        .child(text(fmt::outflow(amount)).w(px(104.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out()))
+        .child(text(amount).w(px(104.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out()))
 }
 
 /// Inside an open trip: the route, and the transport and stays by mode.
@@ -345,7 +358,7 @@ fn transport(s: &Store, r: &Route, txn: Txn) -> View {
         let e = s.ledger.entries.get(x.row)?;
         Some(row(e.date.get(..10).unwrap_or(&e.date).to_string(),
             view().w(px(22.0)).items_center().child(crate::icon::icon(mode_icon(x.mode), 14.0).text_color(theme().muted_foreground)),
-            e.description.clone(), x.mode.label().to_string(), x.hkd, txn, x.row))
+            fmt::description(e), x.mode.label().to_string(), fmt::entry_amount(e, e.share, true, |_| fmt::outflow(x.hkd)).1, txn, x.row))
     }))
 }
 
@@ -357,9 +370,9 @@ fn rows(s: &Store, t: &Trip, txn: Txn) -> View {
     view().children(idx.into_iter().filter_map(|i| {
         let e = ledger.entries.get(i)?;
         let booked = t.booked_rows.contains(&i);
-        let mine = drill::my_hkd(e).unwrap_or(e.amount);
-        Some(row(e.date.clone(), logo::tile(logo::for_entry(e), 22.0), e.description.clone(),
-            format!("{} · {}{}", e.category, e.currency, if booked { " · booked ahead" } else { "" }), -mine, txn, i))
+        let (_, amount) = fmt::entry_amount(e, e.share, true, fmt::outflow);
+        Some(row(e.date.clone(), logo::tile(logo::for_entry(e), 22.0), fmt::description(e),
+            format!("{} · {}{}", e.category, e.currency, if booked { " · booked ahead" } else { "" }), amount, txn, i))
     }))
 }
 
@@ -379,5 +392,14 @@ mod tests {
         assert_eq!(span(&trip("2025-12-23", "2026-01-04")), "23 Dec 2025 → 4 Jan 2026");
         assert_eq!(span(&trip("2025-06-29", "2025-06-29")), "29 Jun 2025");
         assert_eq!(short_span("2026-06-28", "2026-07-01"), "28 Jun → 1 Jul");
+    }
+
+    #[test]
+    fn a_trip_is_found_again_by_an_end() {
+        let old = [trip("2025-06-01", "2025-06-12")];
+        let new = [trip("2024-03-01", "2024-03-09"), trip("2025-06-01", "2025-06-14")];
+        assert_eq!(find_trip(&old, 0, &new), Some(1));
+        assert_eq!(find_trip(&old, 0, &[trip("2025-05-30", "2025-06-12")]), Some(0));
+        assert_eq!(find_trip(&old, 0, &new[..1]), None);
     }
 }

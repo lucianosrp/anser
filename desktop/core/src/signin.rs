@@ -88,8 +88,10 @@ pub fn needed() -> bool {
     with(|g| g.blocked())
 }
 
-/// Signed in now (a code or a new account worked): the data may be fetched.
+/// Signed in now (a code or a new account worked): the data may be fetched,
+/// and settings the account before didn't get through aren't this one's.
 pub fn signed_in() {
+    crate::user_settings::signed_in();
     note_status(200);
 }
 

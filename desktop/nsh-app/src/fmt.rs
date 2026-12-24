@@ -4,6 +4,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use anser_core::{Entry, Kind};
+
 fn group(int: u64) -> String {
     let s = int.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
@@ -27,6 +29,91 @@ pub fn private() -> bool {
 
 pub fn set_private(on: bool) {
     PRIVATE.store(on, Ordering::Relaxed);
+}
+
+/// A figure that says how much someone has without being money (coins,
+/// shares, a suggested rent): masked like an amount.
+pub fn held(s: String) -> String {
+    if private() { MASK.into() } else { s }
+}
+
+/// A ledger row's description as every page draws it: in privacy mode its
+/// quantities are masked, as Holdings masks a buy's units and price. A
+/// bank's text stays.
+pub fn description(e: &Entry) -> String {
+    if private() { redact(e.kind, &e.description, MASK) } else { e.description.clone() }
+}
+
+/// The description without its quantities: what the search box is filled
+/// with to show a row, so no amount is left standing in it.
+pub fn description_query(e: &Entry) -> String {
+    redact(e.kind, &e.description, "")
+}
+
+/// `desc` with its quantities replaced by `with` (empty: taken out, with the
+/// "@"): a broker trade's "Buy 10 X @ 150.00 USD", and a coin buy's fee and
+/// what it paid, "… Fee: 0.00001 BTC | exchange_out=GBP 50.00".
+fn redact(kind: Kind, desc: &str, with: &str) -> String {
+    let join = |words: Vec<&str>| words.into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let number = |w: &str| w.chars().any(|c| c.is_ascii_digit());
+    match kind {
+        Kind::Broker => {
+            let mut words: Vec<&str> = desc.split(' ').collect();
+            // by place, not by shape: a symbol may be digits too
+            let Some(at) = words.iter().position(|w| *w == "@").filter(|at| *at >= 3 && at + 1 < words.len()) else { return desc.to_string() };
+            words[1] = with;
+            words[at + 1] = with;
+            if with.is_empty() {
+                words[at] = with;
+            }
+            join(words)
+        }
+        // after "Fee:" and "exchange_out="; the rate before them is the market's
+        Kind::Crypto => {
+            let mut amount = false;
+            join(desc.split(' ').map(|w| {
+                let hide = amount && number(w);
+                amount = w == "Fee:" || w.starts_with("exchange_out=");
+                if hide { with } else { w }
+            }).collect())
+        }
+        Kind::Bank | Kind::Card => desc.to_string(),
+    }
+}
+
+/// What a ledger row came to (`share` of it) and how it reads: the base
+/// currency through `show` when the row was converted, else its own amount
+/// with its own currency code, never under the base's sign. `signed`: a
+/// plus on money in (money out always has its minus when unconverted).
+pub fn entry_amount(e: &Entry, share: f64, signed: bool, show: impl FnOnce(f64) -> String) -> (f64, String) {
+    match e.hkd {
+        Some(h) => (h * share, show(h * share)),
+        None => {
+            let v = e.amount * share;
+            let n = if private() { MASK.into() } else { unconverted(e.kind, v.abs()) };
+            (v, native_label(v, n, &e.currency, signed))
+        }
+    }
+}
+
+/// An unconverted amount's digits: money to the cent, a coin with every
+/// decimal it has (up to 8).
+fn unconverted(kind: Kind, a: f64) -> String {
+    if kind != Kind::Crypto {
+        let cents = (a * 100.).round() as u64;
+        return format!("{}.{:02}", group(cents / 100), cents % 100);
+    }
+    let s = format!("{a:.8}");
+    let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
+    let frac = frac.trim_end_matches('0');
+    let int = group(int.parse().unwrap_or(0));
+    if frac.is_empty() { int } else { format!("{int}.{frac}") }
+}
+
+/// "+1,000 USDC", "−50.00 CHF"
+fn native_label(v: f64, digits: String, ccy: &str, signed: bool) -> String {
+    let sign = if !signed || v == 0. { "" } else if v > 0. { "+" } else { "−" };
+    format!("{sign}{digits} {ccy}")
 }
 
 /// A count of things (rows, files): never masked.
@@ -157,5 +244,38 @@ mod tests {
         assert_eq!(compact(12345.), "12.3k");
         assert_eq!(compact(-2_500_000.), "−2.50M");
         assert_eq!(month_label("2026-09"), "Sep 26");
+    }
+
+    #[test]
+    fn unconverted_amounts_keep_their_own_currency() {
+        let row = |kind, amount, currency: &str, hkd| Entry {
+            kind, date: String::new(), source: String::new(), account: String::new(), description: String::new(),
+            category: String::new(), amount, currency: currency.into(), hkd, share: 0.5, haystack: String::new(), raw_hash: String::new(),
+        };
+        let show = |v: f64| format!("base {v}");
+        let usdc = row(Kind::Crypto, 1000., "USDC", None);
+        assert_eq!(entry_amount(&usdc, 1., true, show), (1000., "+1,000 USDC".into()));
+        assert_eq!(entry_amount(&usdc, 1., false, show).1, "1,000 USDC");
+        assert_eq!(entry_amount(&row(Kind::Crypto, -0.012345, "BTC", None), 1., true, show).1, "−0.012345 BTC");
+        assert_eq!(entry_amount(&row(Kind::Card, -100., "CHF", None), 0.5, true, show), (-50., "−50.00 CHF".into()));
+        assert_eq!(entry_amount(&row(Kind::Card, -100., "CHF", Some(-800.)), 0.5, true, show), (-400., "base -400".into()));
+    }
+
+    #[test]
+    fn descriptions_lose_their_quantities() {
+        let trade = "Buy 10 VWRA @ 150.00 USD";
+        assert_eq!(redact(Kind::Broker, trade, MASK), "Buy ••••• VWRA @ ••••• USD");
+        assert_eq!(redact(Kind::Broker, trade, ""), "Buy VWRA USD");
+        // a numbered symbol and one with a space stay
+        assert_eq!(redact(Kind::Broker, "Sell 500 700 @ 320.00 HKD", MASK), "Sell ••••• 700 @ ••••• HKD");
+        assert_eq!(redact(Kind::Broker, "Buy 3 BRK B @ 400.00 USD", MASK), "Buy ••••• BRK B @ ••••• USD");
+        let coin = "revolut-btc · Exchanged | exchange_out=GBP 1,050.00";
+        assert_eq!(redact(Kind::Crypto, coin, MASK), "revolut-btc · Exchanged | exchange_out=GBP •••••");
+        assert_eq!(redact(Kind::Crypto, coin, ""), "revolut-btc · Exchanged | exchange_out=GBP");
+        // the fee is a share of the buy, so it says its size; the rate doesn't
+        let fee = "revolut-btc · Bought BTC with GBP FX Rate 1 BTC = £30,000.00, Fee: 0.00001234 BTC | exchange_out=GBP 50.00";
+        assert_eq!(redact(Kind::Crypto, fee, MASK), "revolut-btc · Bought BTC with GBP FX Rate 1 BTC = £30,000.00, Fee: ••••• BTC | exchange_out=GBP •••••");
+        assert_eq!(redact(Kind::Crypto, "trezor-tx · SENT txid=ab12", MASK), "trezor-tx · SENT txid=ab12");
+        assert_eq!(redact(Kind::Card, "BBMSL*042 SHOP 17 @ 3", MASK), "BBMSL*042 SHOP 17 @ 3");
     }
 }

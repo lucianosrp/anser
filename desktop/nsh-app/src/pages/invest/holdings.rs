@@ -48,6 +48,8 @@ fn summary(b: &Bundle, m: &Model, scope: Option<Account>, rows: &[&Holding]) -> 
     let on = |a: f64, b: f64| if b.abs() > 1e-9 { a / b * 100. } else { 0. };
     let broker = scope == Some(Account::Ibkr);
     let fees = m.p.plans.iter().filter(|p| p.dca.position_qty() > 1e-9).fold(0., |a, p| a + p.fees_hkd());
+    // commissions are set against everything bought, sold units included
+    let bought: f64 = rows.iter().map(|h| m.p.plans.iter().find(|p| p.symbol == h.symbol).map_or(h.cost_hkd, |p| p.cost_hkd())).sum();
     let fee_yr = rows.iter().filter_map(|h| ter(b, &h.symbol).and_then(|t| t.1)).fold(0., |a, v| a + v);
     let tiles = view().flex_row().flex_wrap().gap(px(sp::GRID))
         .child(Tile::explained("Market value", "Every holding at today's prices: the broker's marks, the coins' last price, the fund's units × NAV.", fmt::money(value))
@@ -57,7 +59,7 @@ fn summary(b: &Bundle, m: &Model, scope: Option<Account>, rows: &[&Holding]) -> 
             .tone(ui::signed_color(gain)).sub(format!("{} on cost", pct(on(gain, cost)))).min_w(150.).render())
         .when(broker, |v| v
             .child(Tile::explained("Commissions paid", "Every IBKR commission on these holdings. Small orders hit the per-order minimum, so fewer, larger buys cost less.", fmt::money(fees))
-                .sub(format!("{:.2}% of cost", on(fees, cost))).min_w(150.).render())
+                .sub(format!("{:.2}% of buys", on(fees, bought))).min_w(150.).render())
             .child(Tile::explained("Fund fees / yr", "Each fund's yearly fee (TER) at today's value. It is taken inside the fund price, so it never shows as a transaction.", format!("{}/yr", fmt::money(fee_yr)))
                 .sub(format!("{:.2}% of value", on(fee_yr, value))).min_w(150.).render())
             .child(Tile::explained("Uninvested cash", "Cash in the broker account, not in any position.", fmt::money(m.broker_cash))
@@ -89,6 +91,40 @@ fn sorted<'a>(rows: &[&'a Holding], (sort, desc): (Sort, bool)) -> Vec<&'a Holdi
         v.reverse();
     }
     v
+}
+
+/// The mark, the name (tagged when it has the buys analysis) and what it is.
+fn name_cell(m: &Model, h: &Holding, has_plan: bool) -> View {
+    let proxy = h.proxy.as_deref().map(|p| if p == "held at cost" { format!(" · {p}") } else { format!(" · returns via {p}") }).unwrap_or_default();
+    view().flex_row().flex_1().min_w(px(120.0)).items_center().gap(px(8.0))
+        .child(mark(m, h, 22.0))
+        .child(view().flex_1().min_w(px(0.0))
+            .child(view().flex_row().items_center().gap(px(6.0))
+                .child(text(short(h)).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).number_of_lines(1u32))
+                .when(has_plan, |v| v.child(ui::tag("buys"))))
+            .child(ui::caption_wrap(format!("{}{proxy}", subtitle(m, h)))))
+}
+
+/// A holding on the phone: name and value, then gain, weight and returns.
+fn compact_row(m: &Model, h: &Holding, weight: f64, has_plan: bool, token: &'static str) -> View {
+    let figure = |label: &str, value: String, color: AdaptiveColor| view().flex_row().gap(px(3.0))
+        .child(ui::caption(label.to_string()))
+        .child(text(value).text_size(px(ts::CAPTION)).tabular_nums().text_color(color));
+    view().gap(px(4.0)).py(px(8.0)).px(px(4.0)).rounded(ui::r(6.0)).border_t_1().border_color(theme().border)
+        .cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent))
+        .child(view().flex_row().items_center().gap(px(8.0))
+            .child(name_cell(m, h, has_plan))
+            .child(view().flex_shrink_0().items_end()
+                .child(text(fmt::compact(h.value_hkd)).text_size(px(ts::BODY)).tabular_nums())
+                .child(text(format!("{} {}", fmt::compact(h.gain_hkd()), pct_opt(h.gain_pct()))).text_size(px(ts::CAPTION)).tabular_nums()
+                    .text_color(ui::signed_color(h.gain_hkd())))))
+        .child(view().flex_row().items_center().gap(px(10.0)).pl(px(30.0))
+            .child(figure("weight", format!("{weight:.1}%"), theme().foreground))
+            .child(figure("1M", pct_opt(h.ret_1m), tone_opt(h.ret_1m)))
+            .child(figure("YTD", pct_opt(h.ret_ytd), tone_opt(h.ret_ytd)))
+            .child(view().flex_1())
+            .child(view().w(px(56.0)).h(px(18.0)).flex_shrink(1.0)
+                .when(h.spark.len() >= 2, |v| v.child(ui::sparkline(&h.spark, token, 18.0)))))
 }
 
 fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
@@ -127,29 +163,35 @@ fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
         }
     };
     let num = |s: String, w: f32| text(s).w(px(w)).flex_shrink(1.0).min_w(px(w * 0.75)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32);
-    let header = view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
+    let compact = crate::shell::compact();
+    // the phone has no columns to head: the sorts are a line of their own
+    let header = if compact {
+        let sorts = [("Name", Sort::Name), ("Value", Sort::Value), ("Gain", Sort::Gain), ("1M", Sort::M1), ("YTD", Sort::Ytd)];
+        view().flex_row().flex_wrap().pb(px(2.0)).children(sorts.map(|(l, s)| {
+            head_cell(l, Some(s), Some(58.)).h(px(crate::shell::TOUCH)).justify_center().items_center()
+        }))
+    } else {
+        view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
         .child(head_cell("Holding", Some(Sort::Name), None))
         .child(head_cell("Value", Some(Sort::Value), Some(90.)))
         .child(head_cell("Weight", None, Some(56.)))
         .child(head_cell("Gain", Some(Sort::Gain), Some(130.)))
         .child(head_cell("1M", Some(Sort::M1), Some(60.)))
         .child(head_cell("YTD", Some(Sort::Ytd), Some(60.)))
-        .child(head_cell("3 months", None, Some(76.)));
+        .child(head_cell("3 months", None, Some(76.)))
+    };
     let body = sorted(rows, order).into_iter().map(|h| {
         let k = key(h);
         let has_plan = m.dca_of(h).is_some();
         let token = h.account.map(super::account_token).unwrap_or("primary");
+        if compact {
+            return compact_row(m, h, weight(h), has_plan, token)
+                .on_press(move |_: &PressEvent| inv.holding.set(Some(k.clone())));
+        }
         view().flex_row().items_center().gap(px(10.0)).py(px(7.0)).px(px(4.0)).rounded(ui::r(6.0)).border_t_1().border_color(theme().border)
             .cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent))
             .on_press(move |_: &PressEvent| inv.holding.set(Some(k.clone())))
-            .child(view().flex_row().flex_1().min_w(px(120.0)).items_center().gap(px(8.0))
-                .child(mark(m, h, 22.0))
-                .child(view().flex_1().min_w(px(0.0))
-                    .child(view().flex_row().items_center().gap(px(6.0))
-                        .child(text(short(h)).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).number_of_lines(1u32))
-                        .when(has_plan, |v| v.child(ui::tag("buys"))))
-                    .child(ui::caption(format!("{}{}", subtitle(m, h),
-                        h.proxy.as_deref().map(|p| if p == "held at cost" { format!(" · {p}") } else { format!(" · returns via {p}") }).unwrap_or_default())))))
+            .child(name_cell(m, h, has_plan))
             .child(num(fmt::compact(h.value_hkd), 90.))
             .child(num(format!("{:.1}%", weight(h)), 56.).text_color(theme().muted_foreground))
             .child(num(format!("{} {}", fmt::compact(h.gain_hkd()), pct_opt(h.gain_pct())), 130.).text_color(ui::signed_color(h.gain_hkd())))
@@ -160,7 +202,7 @@ fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
     }).collect::<Vec<_>>();
     view().gap(px(sp::GRID))
         .child(head("Holdings", "every fund, ETF, stock and coin · a row opens it",
-            &format!("Value at today's prices ({}). Gain = value minus what went in, each buy at its own exchange rate. 1M and YTD are price returns of each holding's own listing{}.{} Click a column to sort; \"buys\" marks the holdings with the regular-buying analysis.",
+            &format!("Value at today's prices ({}). Gain = value minus cost, each buy at its own exchange rate; a broker holding's cost is what the shares still held cost, on average, so what selling earned is in the account's gain, not here. 1M and YTD are price returns of each holding's own listing{}.{} Click a column to sort; \"buys\" marks the holdings with the regular-buying analysis.",
                 words(&m.mine(&[(Account::Ibkr, "the broker's marks"), (Account::Crypto, "the coins' last price"), (Account::FlexInvest, "FlexInvest units × NAV")]), "and"),
                 if m.has(Account::FlexInvest) { ": the FlexInvest fund through MSCI World (URTH), its proxy" } else { "" },
                 if m.has(Account::Crypto) { " The coins are split to add up to the server's crypto total." } else { "" }),
@@ -221,12 +263,22 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
     let figure = |label: &str, v: String, tone: AdaptiveColor| view().gap(px(2.0)).items_end()
         .child(text(v).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().number_of_lines(1u32).text_color(tone))
         .child(ui::caption(label.to_owned()));
-    out.push(view().gap(px(8.0)).child(view().flex_row().child(back)).child(ui::card().p(px(20.0)).flex_row().flex_wrap().items_center().gap(px(sp::XL))
+    // BTC's page has two scopes, so each block says its own
+    let is_btc = h.account == Some(Account::Crypto) && h.symbol == "BTC";
+    let heading = |title: &str, scope: String| view().gap(px(2.0)).child(ui::section(title, "")).child(ui::caption_wrap(scope));
+    out.push(view().gap(px(8.0)).child(view().flex_row().child(back))
+        .when(is_btc, |v| v.child(heading("All your BTC",
+            format!("Every BTC you hold, however you got it · today's value · {}", fmt::base_ccy()))))
+        .child(ui::card().p(px(20.0)).flex_row().flex_wrap().items_center().gap(px(sp::XL))
         .child(view().flex_row().flex_1().min_w(px(240.0)).items_center().gap(px(12.0))
             .child(mark(m, h, 36.0))
             .child(view().flex_1().min_w(px(0.0)).gap(px(2.0))
                 .child(text(short(h)).text_size(px(ts::TITLE + 2.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
-                .child(ui::caption(if short(h) == h.name { subtitle(m, h) } else { format!("{} · {}", h.name, subtitle(m, h)) }))))
+                .child({
+                    let about = if short(h) == h.name { subtitle(m, h) } else { format!("{} · {}", h.name, subtitle(m, h)) };
+                    // the phone wraps a fund's long name
+                    if crate::shell::compact() { ui::caption_wrap(about) } else { ui::caption(about) }
+                })))
         .child(figure("value", fmt::money(h.value_hkd), theme().foreground))
         .child(figure(&format!("gain {}", pct_opt(h.gain_pct())), fmt::signed_money(h.gain_hkd()), ui::signed_color(h.gain_hkd())))
         .child(figure("of everything", format!("{:.1}%", if total > 0. { h.value_hkd / total * 100. } else { 0. }), theme().foreground))
@@ -236,16 +288,21 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
 
     // BTC: the current plan or every BTC buy ever (mixing eras makes the
     // lump-sum comparison meaningless, so the plan is the default)
-    let btc = (h.account == Some(Account::Crypto) && h.symbol == "BTC").then(|| {
+    let btc = is_btc.then(|| {
         let scope = inv.btc_scope.get();
         let live = s.bundle.f64(&["crypto", "assets", "BTC", "price"]).or_else(|| s.bundle.f64(&["crypto", "price", "BTC"]));
         (scope, anser_core::dca::analyze(&s.ledger, live, scope))
     });
-    if let Some((scope, _)) = &btc {
+    if let Some((scope, d)) = &btc {
         use anser_core::dca::Scope;
-        out.push(view().flex_row().items_center().gap(px(12.0))
-            .child(ui::segmented(&[(Scope::Plan.label(), Scope::Plan), (Scope::All.label(), Scope::All)], *scope, move |v| inv.btc_scope.set(v)))
-            .child(ui::caption("priced in USD on BTC's weekly candles")).into_element());
+        let title = match scope {
+            Scope::Plan => "The current plan",
+            Scope::All => "All BTC buys",
+        };
+        out.push(view().gap(px(8.0))
+            .child(heading(title, btc_caption(*scope, d.as_ref().map(|d| d.buys.as_slice()))))
+            .child(view().flex_row().child(ui::segmented(&[(Scope::Plan.label(), Scope::Plan), (Scope::All.label(), Scope::All)], *scope, move |v| inv.btc_scope.set(v))))
+            .into_element());
     }
     let plan = match &btc {
         Some((_, d)) => d.as_ref().map(|d| (d, "USD".to_string())),
@@ -278,6 +335,19 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
     out
 }
 
+/// What the BTC analysis under the switch covers: which coins, since when,
+/// in which currency (`dca::analyze`: what was bought, on the exchanges).
+fn btc_caption(scope: anser_core::dca::Scope, buys: Option<&[anser_core::dca::Buy]>) -> String {
+    let Some(buys) = buys.filter(|b| !b.is_empty()) else { return "No BTC buys with prices in the local copy.".into() };
+    // without a recurring buy the current plan is every buy
+    let start = buys.iter().find(|b| b.kind == "auto-invest").filter(|_| scope == anser_core::dca::Scope::Plan);
+    let which = match start {
+        Some(b) => format!("Only BTC bought since the recurring buys began on {}", crate::store::date_label(&b.date)),
+        None => format!("Every BTC buy since {}", crate::store::date_label(&buys[0].date)),
+    };
+    format!("{which} (sales and rewards since then count) · USD, on weekly candles")
+}
+
 /// A broker holding's costs (commissions, the fund's yearly fee) and its
 /// risk from the daily closes.
 fn costs_and_risk(s: &Store, h: &Holding, d: &anser_core::dca::Dca) -> View {
@@ -303,4 +373,21 @@ fn costs_and_risk(s: &Store, h: &Holding, d: &anser_core::dca::Dca) -> View {
                     .sub(format!("{} → {}{}", mon(&r.dd_all_from), mon(&r.dd_all_to), r.dd_since_buy.map(|x| format!(" · {x:.0}% since you bought")).unwrap_or_default())).min_w(170.).render(),
                 Tile::new("vs its high", format!("{:.1}%", r.from_high)).sub(format!("prices from {}", mon(&r.first_bar))).min_w(170.).render(),
             ]).into_iter().flatten()))
+}
+
+#[cfg(test)]
+mod tests {
+    use anser_core::dca::{Buy, Scope};
+
+    #[test]
+    fn the_btc_analysis_says_what_it_covers() {
+        let buy = |date: &str, kind: &str| Buy { date: date.into(), kind: kind.into(), ..Default::default() };
+        let buys = [buy("2024-02-01", "spot-buy"), buy("2025-03-04", "auto-invest")];
+        let says = |scope, b: &[Buy]| super::btc_caption(scope, Some(b));
+        assert!(says(Scope::All, &buys).starts_with("Every BTC buy since 1 Feb 2024"));
+        assert!(says(Scope::Plan, &buys).starts_with("Only BTC bought since the recurring buys began on 4 Mar 2025"));
+        assert!(says(Scope::Plan, &buys).ends_with("· USD, on weekly candles"));
+        // no recurring buy: the plan is every buy
+        assert!(says(Scope::Plan, &buys[..1]).starts_with("Every BTC buy since 1 Feb 2024"));
+    }
 }

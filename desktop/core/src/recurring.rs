@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Datelike, Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 
+use crate::coverage::ACTIVE_DAYS;
 use crate::drill;
 use crate::ledger::{Entry, Kind, Ledger};
 
@@ -324,8 +325,100 @@ fn within(x: f64, of: f64, tol: f64) -> bool {
     of.abs() > 1e-9 && ((x - of) / of).abs() <= tol
 }
 
+/// The date a source's commitments are measured against. Bank files are
+/// uploaded by hand and lag the daily exchange and broker rows, so it is the
+/// newest row of the source that pays; a source quiet for more than
+/// [`ACTIVE_DAYS`] is closed, not late, and is measured against the ledger's
+/// newest row. The Spending page uses this too.
+pub struct AsOf<'a> {
+    ledger: &'a str,
+    sources: HashMap<&'a str, &'a str>,
+}
+
+impl<'a> AsOf<'a> {
+    pub fn new(ledger: &'a Ledger) -> Self {
+        let (mut newest, mut sources) = ("", HashMap::<&str, &str>::new());
+        for e in &ledger.entries {
+            newest = newest.max(e.date.as_str());
+            if matches!(e.kind, Kind::Bank | Kind::Card) {
+                let d = sources.entry(e.source.as_str()).or_default();
+                *d = (*d).max(e.date.as_str());
+            }
+        }
+        AsOf { ledger: newest, sources }
+    }
+
+    pub fn source(&self, source: &str) -> &'a str {
+        let quiet = |d: &str| day(self.ledger).zip(day(d)).is_none_or(|(n, d)| (n - d).num_days() > ACTIVE_DAYS);
+        self.sources.get(source).copied().filter(|d| !quiet(d)).unwrap_or(self.ledger)
+    }
+}
+
+/// (merchant, category, monthly average, last paid)
+pub type Commitment = (String, String, f64, String);
+
+/// A description without the words that carry a number (a reference that
+/// changes from payment to payment), so one merchant reads the same.
+fn without_refs(desc: &str) -> String {
+    let text = drill::merchant_text(desc);
+    if text.is_empty() { desc.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase() } else { text }
+}
+
+/// The server's fixed merchants (name, category, monthly average) as the
+/// commitments still paid and the ended ones. A name is one payment's
+/// description, so rows also match it without their references, and names
+/// that only differ by one are one commitment. `pass` is the page's filter.
+pub fn commitments(merchants: &[(String, String, f64)], ledger: &Ledger, pass: &dyn Fn(usize, &Entry) -> bool) -> (Vec<Commitment>, Vec<Commitment>) {
+    let as_of = AsOf::new(ledger);
+    let rows: Vec<(usize, &Entry, String, String)> = ledger.entries.iter().enumerate()
+        .filter(|(_, e)| matches!(e.kind, Kind::Bank | Kind::Card) && e.amount < 0.)
+        .map(|(i, e)| (i, e, e.description.to_lowercase(), without_refs(&e.description)))
+        .collect();
+    // one per merchant: (reference-free name, [(name, category, average, last paid under that name)], last row)
+    type Variant<'a> = (&'a str, &'a str, f64, &'a str);
+    let mut merged: Vec<(String, Vec<Variant>, Option<&Entry>)> = Vec::new();
+    for (name, category, avg) in merchants {
+        let exact = name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        // the server cuts names at 40 characters: the last word may be half a reference
+        let cut = name.chars().count() >= 39;
+        let whole = if cut { name.rsplit_once(' ').map_or(name.as_str(), |x| x.0) } else { name };
+        let key = without_refs(whole);
+        let prefix = format!("{key} ");
+        let paid: Vec<_> = rows.iter().filter(|r| r.2.starts_with(&exact) || r.3 == key || (cut && r.3.starts_with(&prefix))).collect();
+        let shown: Vec<_> = paid.iter().filter(|r| pass(r.0, r.1)).collect();
+        if !paid.is_empty() && shown.is_empty() {
+            continue; // paid only from accounts (or as categories) the filter leaves out
+        }
+        let last = shown.iter().map(|r| r.1).max_by(|a, b| a.date.cmp(&b.date));
+        let own = shown.iter().filter(|r| r.2.starts_with(&exact)).map(|r| r.1.date.as_str()).max().unwrap_or("");
+        let variant = (name.as_str(), category.as_str(), *avg, own);
+        match merged.iter_mut().find(|m| m.0 == key) {
+            Some(m) => {
+                m.1.push(variant);
+                if last.map(|e| &e.date) > m.2.map(|e| &e.date) {
+                    m.2 = last;
+                }
+            }
+            None => merged.push((key, vec![variant], last)),
+        }
+    }
+    let (mut active, mut ended) = (Vec::new(), Vec::new());
+    for (_, variants, last) in merged {
+        // the name paid most recently speaks for the merchant; names paid in
+        // that same month run side by side, so their amounts add up
+        let Some(newest) = variants.iter().rev().max_by(|a, b| a.3.cmp(b.3)) else { continue };
+        let month = last.and_then(|e| e.date.get(..7)).unwrap_or("-");
+        let together: f64 = variants.iter().filter(|v| v.3.starts_with(month)).map(|v| v.2).sum();
+        let avg = if together > 0. { together } else { newest.2 };
+        let row = (newest.0.to_string(), newest.1.to_string(), avg, last.map(|e| e.date.clone()).unwrap_or_default());
+        let gone = last.is_none_or(|e| is_ended(&e.date, as_of.source(&e.source), Cadence::Monthly.days()));
+        if gone { ended.push(row) } else { active.push(row) }
+    }
+    (active, ended)
+}
+
 /// True when a commitment last seen on `last` has stopped, as of `newest`
-/// (the newest row in the ledger). The Spending page uses this too.
+/// (see [`AsOf`]).
 pub fn is_ended(last: &str, newest: &str, period_days: f64) -> bool {
     match (day(last), day(newest)) {
         (Some(l), Some(n)) => (n - l).num_days() > ended_after(period_days),
@@ -563,7 +656,7 @@ fn price_change(amts: &[f64], need: usize) -> Option<(usize, f64, f64)> {
 }
 
 /// Build a series from chronological rows, or None if they aren't one.
-fn series(ledger: &Ledger, rows: &[usize], flow: Flow, hint: Hint, newest: &str) -> Option<Series> {
+fn series(ledger: &Ledger, rows: &[usize], flow: Flow, hint: Hint, as_of: &AsOf) -> Option<Series> {
     let es: Vec<&Entry> = rows.iter().map(|&i| &ledger.entries[i]).collect();
     let dates: Vec<NaiveDate> = es.iter().filter_map(|e| day(&e.date)).collect();
     if dates.len() != es.len() || es.len() < 2 {
@@ -643,7 +736,7 @@ fn series(ledger: &Ledger, rows: &[usize], flow: Flow, hint: Hint, newest: &str)
         source: last.source.clone(),
         account: last.account.clone(),
         rows: rows.iter().rev().copied().collect(),
-        active: !is_ended(&last.date, newest, period_days),
+        active: !is_ended(&last.date, as_of.source(&last.source), period_days),
         varies: varies_by_nature || cadence == Cadence::Irregular || jitter > NEUTRAL.jitter,
         change: change.map(|(j, from, to)| PriceChange {
             date: es[j].date.clone(),
@@ -661,7 +754,7 @@ fn series(ledger: &Ledger, rows: &[usize], flow: Flow, hint: Hint, newest: &str)
 /// Every recurring series in the ledger: active ones first, then by yearly
 /// cost (owner's share), biggest first.
 pub fn detect(ledger: &Ledger) -> Vec<Series> {
-    let newest = ledger.entries.iter().map(|e| e.date.as_str()).max().unwrap_or("").to_string();
+    let as_of = AsOf::new(ledger);
     // (flow, merchant key, currency, hint) -> rows
     let mut groups: HashMap<(Flow, String, String, Hint), Vec<usize>> = HashMap::new();
     for (i, e) in ledger.entries.iter().enumerate() {
@@ -681,7 +774,7 @@ pub fn detect(ledger: &Ledger) -> Vec<Series> {
         let parts = if hint == Hint::Strong || amounts_vary(flow, &category) { vec![rows] } else { clusters(ledger, &rows) };
         for part in parts {
             for seg in segments(ledger, &part) {
-                if let Some(s) = series(ledger, &seg, flow, hint, &newest) {
+                if let Some(s) = series(ledger, &seg, flow, hint, &as_of) {
                     out.push(s);
                 }
             }
@@ -1140,6 +1233,55 @@ mod tests {
         assert_eq!(ended_after(30.44), ENDED_AFTER_DAYS);
         assert_eq!(ended_after(365.25), 548);
         assert!(is_ended("", "2026-10-02", 30.));
+    }
+
+    #[test]
+    fn a_lagging_bank_keeps_its_subscriptions() {
+        let subs = |exchange_until: &str| {
+            let mut v = Vec::new();
+            monthly(&mut v, 2026, 1, 6, 5, "NETFLIX.COM", "Subscriptions", |_| -93., "HKD", 1., "hsbc_card", "");
+            let mut other = entry(exchange_until, "buy BTC", "", -1., "BTC", 1., "okx", "");
+            other.kind = Kind::Crypto;
+            v.push(other);
+            ledger(v)
+        };
+        // the card file ends in June; the exchange is in August
+        assert!(detect(&subs("2026-08-30"))[0].active);
+        // the card has been quiet for more than ACTIVE_DAYS: closed
+        assert!(!detect(&subs("2026-10-30"))[0].active);
+        // its own newer rows end a subscription as before
+        let mut v = subs("2026-08-30").entries;
+        v.push(entry("2026-09-20", "WELLCOME", "Groceries", -50., "HKD", 1., "hsbc_card", ""));
+        assert!(!detect(&ledger(v))[0].active);
+    }
+
+    #[test]
+    fn a_changing_reference_is_one_commitment() {
+        let mut v = Vec::new();
+        for (date, reference) in [("2026-01-03", "A1B2C"), ("2026-02-03", "D3E4F"), ("2026-08-03", "G5H6I")] {
+            v.push(entry(date, &format!("ACME INSURANCE REF {reference}"), "Insurance", -100., "HKD", 1., "hsbc", ""));
+        }
+        monthly(&mut v, 2025, 1, 3, 9, "OLD GYM 123", "Gym", |_| -50., "HKD", 1., "hsbc", "");
+        v.push(entry("2026-08-20", "WELLCOME", "Groceries", -50., "HKD", 1., "hsbc", ""));
+        let l = ledger(v);
+        let merchant = |n: &str, avg: f64| (n.to_string(), "Insurance".to_string(), avg);
+        // the server named it after an old payment
+        let (active, ended) = commitments(&[merchant("ACME INSURANCE REF A1B2C", 100.), merchant("OLD GYM 123", 50.)], &l, &|_, _| true);
+        assert_eq!(active.iter().map(|c| (c.0.as_str(), c.2, c.3.as_str())).collect::<Vec<_>>(), vec![("ACME INSURANCE REF A1B2C", 100., "2026-08-03")]);
+        assert_eq!(ended.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), vec!["OLD GYM 123"]);
+        // or listed each reference: still one, with the latest one's amount
+        let (active, ended) = commitments(&[merchant("ACME INSURANCE REF A1B2C", 90.), merchant("ACME INSURANCE REF G5H6I", 100.)], &l, &|_, _| true);
+        assert_eq!(active.iter().map(|c| (c.0.as_str(), c.2)).collect::<Vec<_>>(), vec![("ACME INSURANCE REF G5H6I", 100.)]);
+        assert!(ended.is_empty());
+        // without its number a name must still be the whole of another: a bare
+        // transfer's "CR TO" isn't every transfer to anyone
+        let l2 = ledger(vec![entry("2026-01-05", "CR TO 123-456", "Rent", -900., "HKD", 1., "hsbc", ""),
+                             entry("2026-08-05", "CR TO A FRIEND", "Other", -20., "HKD", 1., "hsbc", "")]);
+        let (active, ended) = commitments(&[merchant("CR TO 123-456", 900.)], &l2, &|_, _| true);
+        assert!(active.is_empty() && ended[0].3 == "2026-01-05");
+        // a filter that leaves the rows out leaves the commitment out
+        let none = commitments(&[merchant("ACME INSURANCE REF A1B2C", 90.)], &l, &|_, _| false);
+        assert!(none.0.is_empty() && none.1.is_empty());
     }
 
     #[test]

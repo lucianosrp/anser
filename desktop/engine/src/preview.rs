@@ -181,6 +181,7 @@ mod tests {
             amount: Some(1.),
             balance: None,
             description: "x".into(),
+            fee: 0.0,
             dedup: String::new(),
         };
         let p = Parsed::Bank(vec![row("2026-03-02"), row(""), row("2025-12-31"), row("2026-01-15")]);

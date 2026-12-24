@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS profile (
   updated_at     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_settings (
-  key        TEXT PRIMARY KEY,                  -- budgets, calendar, filters, accounts, home
+  key        TEXT PRIMARY KEY,                  -- budgets, calendar, filters, accounts, home, invest
   value      TEXT NOT NULL,                     -- JSON
   updated_at INTEGER NOT NULL
 );
@@ -54,7 +54,27 @@ const LATER_COLUMNS: [(&str, &str); 5] =
 pub const AVATAR_KINDS: [&str; 3] = ["upload", "gravatar", "initials"];
 
 /// The settings a client may write (PUT /api/settings/{key}).
-pub const SETTING_KEYS: [&str; 5] = ["budgets", "calendar", "filters", "accounts", "home"];
+pub const SETTING_KEYS: [&str; 6] = ["budgets", "calendar", "filters", "accounts", "home", "invest"];
+
+/// `invest`: the Investments page's targets and assumptions (the app's
+/// invest.toml), nothing else.
+fn check_invest(v: &Value) -> Result<()> {
+    let Some(m) = v.as_object() else { bail!("invest is an object") };
+    for (key, x) in m {
+        let ok = match key.as_str() {
+            "return_pct" | "buffer_months" | "contribution" => x.is_null() || x.is_number(),
+            "include_bank_cash" => x.is_null() || x.is_boolean(),
+            "plan" | "mix" | "weights" => x.as_object().is_some_and(|m| {
+                m.len() <= 200 && m.iter().all(|(k, n)| !k.is_empty() && k.len() <= 40 && n.is_number())
+            }),
+            _ => bail!("invest has no {key:?}"),
+        };
+        if !ok {
+            bail!("invest's {key} isn't valid");
+        }
+    }
+    Ok(())
+}
 
 /// `accounts`: {source: {"country": "XX" or null}}, nothing else.
 fn check_accounts(v: &Value) -> Result<()> {
@@ -343,6 +363,7 @@ pub fn put_setting(conn: &Connection, key: &str, value: &Value) -> Result<()> {
     match key {
         "accounts" => check_accounts(value)?,
         "home" => check_home(value)?,
+        "invest" => check_invest(value)?,
         _ => {}
     }
     let raw = serde_json::to_string(value)?;
@@ -436,6 +457,20 @@ mod tests {
         assert!(err(json!({"mode": "rent", "rent": {"lease": {"end": "soon"}}})).contains("lease end"));
         assert!(err(json!({"mode": "rent", "oneoffs": [{"kind": "tip", "amount": 1}]})).contains("kind"));
         assert_eq!(setting(&c, "home").unwrap(), Some(loan), "a refused write changes nothing");
+    }
+
+    #[test]
+    fn the_invest_setting_is_checked() {
+        let c = crate::db::memory().unwrap();
+        let ok = json!({"return_pct": 5.0, "buffer_months": null, "include_bank_cash": true, "plan": {"flexinvest": 10000.0},
+            "mix": {"equity": 80.0}, "contribution": null, "weights": {"VWRA": 60.0}});
+        put_setting(&c, "invest", &ok).unwrap();
+        assert_eq!(bundle_settings(&c)["invest"], ok);
+        for bad in [json!([]), json!({"return_pct": "5"}), json!({"mix": {"equity": "80"}}), json!({"weights": {"": 1}}),
+                    json!({"weights": {"X".repeat(41): 1}}), json!({"other": 1})] {
+            assert!(put_setting(&c, "invest", &bad).is_err(), "{bad}");
+        }
+        assert_eq!(setting(&c, "invest").unwrap(), Some(ok), "a refused write changes nothing");
     }
 
     #[test]

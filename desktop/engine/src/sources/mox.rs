@@ -136,6 +136,7 @@ fn with_dedup(rows: Vec<Raw>) -> Vec<BankRow> {
                 amount: Some(r.amount),
                 balance: Some(r.balance),
                 description: r.description,
+                fee: 0.0,
                 dedup: format!("{}|{n}", r.settle.format("%Y-%m-%d")),
             }
         })
