@@ -79,6 +79,41 @@ fn redact(kind: Kind, desc: &str, with: &str) -> String {
     }
 }
 
+/// What a ledger row came to (`share` of it) and how it reads: the base
+/// currency through `show` when the row was converted, else its own amount
+/// with its own currency code, never under the base's sign. `signed`: a
+/// plus on money in (money out always has its minus when unconverted).
+pub fn entry_amount(e: &Entry, share: f64, signed: bool, show: impl FnOnce(f64) -> String) -> (f64, String) {
+    match e.hkd {
+        Some(h) => (h * share, show(h * share)),
+        None => {
+            let v = e.amount * share;
+            let n = if private() { MASK.into() } else { unconverted(e.kind, v.abs()) };
+            (v, native_label(v, n, &e.currency, signed))
+        }
+    }
+}
+
+/// An unconverted amount's digits: money to the cent, a coin with every
+/// decimal it has (up to 8).
+fn unconverted(kind: Kind, a: f64) -> String {
+    if kind != Kind::Crypto {
+        let cents = (a * 100.).round() as u64;
+        return format!("{}.{:02}", group(cents / 100), cents % 100);
+    }
+    let s = format!("{a:.8}");
+    let (int, frac) = s.split_once('.').unwrap_or((&s, ""));
+    let frac = frac.trim_end_matches('0');
+    let int = group(int.parse().unwrap_or(0));
+    if frac.is_empty() { int } else { format!("{int}.{frac}") }
+}
+
+/// "+1,000 USDC", "−50.00 CHF"
+fn native_label(v: f64, digits: String, ccy: &str, signed: bool) -> String {
+    let sign = if !signed || v == 0. { "" } else if v > 0. { "+" } else { "−" };
+    format!("{sign}{digits} {ccy}")
+}
+
 /// A count of things (rows, files): never masked.
 pub fn count(v: f64) -> String {
     let s = group(v.abs().round() as u64);
@@ -207,6 +242,21 @@ mod tests {
         assert_eq!(compact(12345.), "12.3k");
         assert_eq!(compact(-2_500_000.), "−2.50M");
         assert_eq!(month_label("2026-09"), "Sep 26");
+    }
+
+    #[test]
+    fn unconverted_amounts_keep_their_own_currency() {
+        let row = |kind, amount, currency: &str, hkd| Entry {
+            kind, date: String::new(), source: String::new(), account: String::new(), description: String::new(),
+            category: String::new(), amount, currency: currency.into(), hkd, share: 0.5, haystack: String::new(), raw_hash: String::new(),
+        };
+        let show = |v: f64| format!("base {v}");
+        let usdc = row(Kind::Crypto, 1000., "USDC", None);
+        assert_eq!(entry_amount(&usdc, 1., true, show), (1000., "+1,000 USDC".into()));
+        assert_eq!(entry_amount(&usdc, 1., false, show).1, "1,000 USDC");
+        assert_eq!(entry_amount(&row(Kind::Crypto, -0.012345, "BTC", None), 1., true, show).1, "−0.012345 BTC");
+        assert_eq!(entry_amount(&row(Kind::Card, -100., "CHF", None), 0.5, true, show), (-50., "−50.00 CHF".into()));
+        assert_eq!(entry_amount(&row(Kind::Card, -100., "CHF", Some(-800.)), 0.5, true, show), (-400., "base -400".into()));
     }
 
     #[test]

@@ -44,6 +44,9 @@ cargo test --locked
   Budgets / Next 30 days, the year in review card, the projection (its three
   growth choices, milestones and chart) and the latest activity with the
   bundled logos.
+- **Amounts with no rate:** a row that couldn't be converted shows its own
+  amount and currency code ("+1,000 USDC"), stays out of the totals and sorts
+  after the converted ones.
 - **Transactions:** the search box (the whole query language, the same
   `anser_core::search`), the filter bar (chips that remove or flip, "Clear
   all", pickers for account, category, merchant, currency and trip with row

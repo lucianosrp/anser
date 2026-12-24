@@ -391,13 +391,13 @@ fn trades(ledger: &Ledger) -> View {
     let rows = list.iter().map(|e| {
         let buy = e.description.starts_with("Buy");
         let desc = fmt::description(e);
-        let amount = e.hkd.unwrap_or(e.amount).abs();
+        let (_, amount) = fmt::entry_amount(e, 1., false, |v| fmt::money(v.abs()));
         view().flex_row().items_center().gap(px(12.0)).py(px(6.0)).border_t_1().border_color(theme().border)
             .child(ui::caption(crate::store::day_label(&e.date)).w(px(56.0)).flex_shrink_0())
             .child(view().w(px(44.0)).flex_shrink_0().child(ui::chip(if buy { "Buy" } else { "Sell" }, if buy { ui::money_in() } else { ui::money_out() })))
             .child(logo::tile(logo::for_entry(e), 20.0))
             .child(text(desc.split_once(' ').map(|x| x.1).unwrap_or(&desc).to_string()).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
-            .child(text(fmt::money(amount)).w(px(110.0)).flex_shrink(1.0).min_w(px(80.0)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
+            .child(text(amount).w(px(110.0)).flex_shrink(1.0).min_w(px(80.0)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
     }).collect::<Vec<_>>();
     view().gap(px(8.0))
         .child(ui::section("Recent trades", if fx_hidden > 0 { "newest first · currency conversions hidden" } else { "newest first" }))

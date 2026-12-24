@@ -371,14 +371,14 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
     // ---- the biggest single purchases ----
     let biggest = view().children(one_offs(s, year).into_iter().filter_map(|i| {
         let e = s.ledger.entries.get(i)?;
-        let v = -drill::my_hkd(e).unwrap_or(e.amount);
+        let (_, amount) = fmt::entry_amount(e, e.share, true, fmt::outflow);
         Some(press_row(move || txn.open(i))
             .child(ui::caption(day(&e.date)).w(px(46.0)).flex_shrink_0())
             .child(category::tile(&e.category, 24.0))
             .child(view().flex_1().min_w(px(0.0))
                 .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
                 .child(ui::caption(e.category.clone()).number_of_lines(1u32)))
-            .child(text(fmt::outflow(v)).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
+            .child(text(amount).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
     }));
 
     // ---- away, invested, BTC ----

@@ -308,7 +308,7 @@ fn latest(s: &Store, go: impl Fn(Page) + 'static) -> View {
 
 /// One movement: its mark, description over category · source, amount.
 fn activity_row(e: &Entry) -> View {
-    let amount = e.hkd.unwrap_or(e.amount);
+    let (amount, label) = fmt::entry_amount(e, 1., true, fmt::signed_money);
     view()
         .flex_row()
         .items_center()
@@ -320,5 +320,5 @@ fn activity_row(e: &Entry) -> View {
         .child(view().flex_1().min_w(px(0.0))
             .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(ui::caption(format!("{} · {}", e.category, e.source))))
-        .child(text(fmt::signed_money(amount)).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(ui::signed_color(amount)))
+        .child(text(label).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(ui::signed_color(amount)))
 }

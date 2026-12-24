@@ -6,7 +6,6 @@
 
 use std::rc::Rc;
 
-use anser_core::drill;
 use anser_core::travel::{self, Atlas, Mode, Route, Trip};
 use nsh_base::theme;
 use nsh_core::prelude::*;
@@ -308,7 +307,7 @@ fn card(s: &Store, tr: Trav, txn: Txn, i: usize, t: &Trip, expanded: bool) -> Vi
 }
 
 /// A row of a trip: date, mark, what, amount; a press opens the detail.
-fn row(date: String, mark: View, title: String, sub: String, amount: f64, txn: Txn, ix: usize) -> View {
+fn row(date: String, mark: View, title: String, sub: String, amount: String, txn: Txn, ix: usize) -> View {
     view().flex_row().items_center().gap(px(12.0)).py(px(5.0)).px(px(4.0)).rounded(ui::r(5.0))
         .cursor(Cursor::Pointer).hover(|s| s.bg(theme().muted)).on_press(move |_: &PressEvent| txn.open(ix))
         .child(ui::caption(date).w(px(84.0)).flex_shrink_0())
@@ -316,7 +315,7 @@ fn row(date: String, mark: View, title: String, sub: String, amount: f64, txn: T
         .child(view().flex_1().min_w(px(0.0))
             .child(text(title).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(ui::caption(sub).number_of_lines(1u32)))
-        .child(text(fmt::outflow(amount)).w(px(104.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out()))
+        .child(text(amount).w(px(104.0)).flex_shrink_0().text_right().text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out()))
 }
 
 /// Inside an open trip: the route, and the transport and stays by mode.
@@ -345,7 +344,7 @@ fn transport(s: &Store, r: &Route, txn: Txn) -> View {
         let e = s.ledger.entries.get(x.row)?;
         Some(row(e.date.get(..10).unwrap_or(&e.date).to_string(),
             view().w(px(22.0)).items_center().child(crate::icon::icon(mode_icon(x.mode), 14.0).text_color(theme().muted_foreground)),
-            fmt::description(e), x.mode.label().to_string(), x.hkd, txn, x.row))
+            fmt::description(e), x.mode.label().to_string(), fmt::entry_amount(e, e.share, true, |_| fmt::outflow(x.hkd)).1, txn, x.row))
     }))
 }
 
@@ -357,9 +356,9 @@ fn rows(s: &Store, t: &Trip, txn: Txn) -> View {
     view().children(idx.into_iter().filter_map(|i| {
         let e = ledger.entries.get(i)?;
         let booked = t.booked_rows.contains(&i);
-        let mine = drill::my_hkd(e).unwrap_or(e.amount);
+        let (_, amount) = fmt::entry_amount(e, e.share, true, fmt::outflow);
         Some(row(e.date.clone(), logo::tile(logo::for_entry(e), 22.0), fmt::description(e),
-            format!("{} · {}{}", e.category, e.currency, if booked { " · booked ahead" } else { "" }), -mine, txn, i))
+            format!("{} · {}{}", e.category, e.currency, if booked { " · booked ahead" } else { "" }), amount, txn, i))
     }))
 }
 
