@@ -247,7 +247,7 @@ impl Default for Cats {
 }
 
 /// The JSON of a 2xx reply, else its error in words.
-fn reply_json(r: Reply) -> Result<Value, String> {
+pub(crate) fn reply_json(r: Reply) -> Result<Value, String> {
     match r {
         Ok(resp) if resp.ok() => Ok(resp.json()),
         Ok(resp) if resp.status == 401 => Err("this device isn't signed in to the server: sign in under Settings, Account".into()),
@@ -298,7 +298,7 @@ fn rules_now(s: &Store, c: Cats) -> Vec<Rule> {
     })
 }
 
-fn picker_names(s: &Store, table: &[Category]) -> Vec<String> {
+pub(crate) fn picker_names(s: &Store, table: &[Category]) -> Vec<String> {
     names_of(table, || {
         s.ledger.entries.iter()
             .filter(|e| matches!(e.kind, anser_core::Kind::Bank | anser_core::Kind::Card))
@@ -378,7 +378,7 @@ fn tip(s: &str) -> impl nsh_core::element::IntoTooltip {
 }
 
 /// A small icon button; a disabled one is dimmed and presses nothing.
-fn icon_btn(name: &str, tip_text: &str, enabled: bool, press: impl Fn() + 'static) -> View {
+pub(crate) fn icon_btn(name: &str, tip_text: &str, enabled: bool, press: impl Fn() + 'static) -> View {
     let b = view().w(px(24.0)).h(px(24.0)).flex_shrink_0().rounded(ui::r(6.0)).items_center().justify_center()
         .child(crate::icon::icon(name, 14.0).text_color(theme().muted_foreground));
     if enabled {
@@ -389,7 +389,7 @@ fn icon_btn(name: &str, tip_text: &str, enabled: bool, press: impl Fn() + 'stati
 }
 
 /// A drop-down's face: the label and a chevron.
-fn dropdown(label: &str, outline: bool) -> View {
+pub(crate) fn dropdown(label: &str, outline: bool) -> View {
     view().flex_row().flex_shrink_0().items_center().gap(px(4.0)).h(px(26.0)).px(px(8.0)).rounded(ui::r(6.0)).cursor(Cursor::Pointer)
         .border_1().border_color(if outline { theme().border } else { theme().border.opacity(0.0) })
         .hover(|s| s.bg(theme().accent))
@@ -408,7 +408,7 @@ fn switch(on: bool, press: impl Fn() + 'static) -> View {
 }
 
 /// A text field bound to `sig`; Enter calls `submit`.
-fn field(sig: Signal<String>, placeholder: &str, w: Option<f32>, submit: impl Fn() + 'static) -> View {
+pub(crate) fn field(sig: Signal<String>, placeholder: &str, w: Option<f32>, submit: impl Fn() + 'static) -> View {
     let f = view().h(px(28.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
         .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned())
             .value(move || sig.get())
@@ -421,27 +421,42 @@ fn field(sig: Signal<String>, placeholder: &str, w: Option<f32>, submit: impl Fn
 }
 
 /// A searchable list of categories under `trigger`. `first` is an extra
-/// choice on top, (value, label). A pick closes the list.
-fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
+/// choice on top, (value, label). A pick closes the list; Enter picks the
+/// first of what was searched for.
+pub(crate) fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
+    chooser_at(nsh_core::overlay::Align::End, trigger, names, first, on_pick)
+}
+
+/// [`chooser`], its list's `align` edge on the trigger's.
+pub(crate) fn chooser_at(align: nsh_core::overlay::Align, trigger: View, names: Vec<String>, first: Option<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
     let open = signal(false);
     let needle = signal(String::new());
+    let choices: Rc<Vec<(String, String)>> = Rc::new(first.into_iter().chain(names.into_iter().map(|n| (n.clone(), n))).collect());
+    let enter = {
+        let (choices, pick) = (choices.clone(), on_pick.clone());
+        move || {
+            let n = needle.get_untracked();
+            if let Some((value, _)) = found(&choices, &n).next().filter(|_| !n.trim().is_empty()) {
+                open.set(false);
+                needle.set(String::new());
+                pick(value.clone());
+            }
+        }
+    };
     let content = dynamic(move || {
         if !open.get() {
             return vec![];
         }
-        let n = needle.get().to_lowercase();
-        let mut rows: Vec<(String, String, String)> = Vec::new();
-        if let Some((v, l)) = &first {
-            rows.push((v.clone(), l.clone(), v.clone()));
-        }
-        rows.extend(names.iter().map(|n| (n.clone(), n.clone(), n.clone())));
+        let n = needle.get();
         let mut out: Vec<AnyElement> = Vec::new();
-        for (value, label, icon_of) in rows.into_iter().filter(|(_, l, _)| n.is_empty() || l.to_lowercase().contains(&n)) {
+        for (value, label) in found(&choices, &n).cloned() {
             let pick = on_pick.clone();
+            let icon_of = value.clone();
             out.push(view().flex_row().items_center().gap(px(8.0)).h(px(28.0)).px(px(8.0)).rounded(ui::r(6.0)).cursor(Cursor::Pointer)
                 .hover(|s| s.bg(theme().accent))
                 .on_press(move |_: &PressEvent| {
                     open.set(false);
+                    needle.set(String::new());
                     pick(value.clone());
                 })
                 .child(crate::icon::icon(&crate::category::icon(&icon_of), 14.0).text_color(theme().muted_foreground))
@@ -455,7 +470,7 @@ fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, o
     });
     popover()
         .placement(nsh_core::overlay::Placement::Bottom)
-        .align(nsh_core::overlay::Align::End)
+        .align(align)
         .popup_class(POPUP)
         .open(move || Some(open.get()))
         .on_open_change(move |e: &nsh_base::PopoverEvent| {
@@ -470,8 +485,15 @@ fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, o
             .child(input().h(px(30.0)).px(px(8.0)).mb(px(4.0)).rounded(ui::r(6.0)).border_1().border_color(theme().input)
                 .text_size(px(ts::BODY)).placeholder("Search categories…").auto_focus(true)
                 .value(move || needle.get())
-                .on_change(move |v: &str| needle.set(v.to_owned())))
+                .on_change(move |v: &str| needle.set(v.to_owned()))
+                .on_submit(move |_: &str| enter()))
             .child(scroll().max_h(px(320.0)).child(view().child(content))))
+}
+
+/// The choices whose label has `needle` in it (all of them for none).
+fn found<'a>(choices: &'a [(String, String)], needle: &str) -> impl Iterator<Item = &'a (String, String)> {
+    let n = needle.trim().to_lowercase();
+    choices.iter().filter(move |(_, label)| label.to_lowercase().contains(&n))
 }
 
 fn error_line(e: String) -> View {
@@ -532,6 +554,15 @@ mod tests {
 
     fn rule() -> Rule {
         Rule { id: 7, priority: 50, pattern: "sushiro".into(), category: "Dining".into(), direction: None, share: None, enabled: true, ..Default::default() }
+    }
+
+    #[test]
+    fn the_list_is_searched_by_label_and_none_asks_for_all() {
+        let c: Vec<(String, String)> = [("", "Other (no category)"), ("Deposit", "Deposit"), ("Dining", "Dining")].map(|(v, l)| (v.into(), l.into())).into();
+        let hits = |n: &str| found(&c, n).map(|x| x.0.as_str()).collect::<Vec<_>>();
+        assert_eq!(hits(""), ["", "Deposit", "Dining"]);
+        assert_eq!(hits(" DEP "), ["Deposit"]);
+        assert!(hits("xyz").is_empty());
     }
 
     #[test]

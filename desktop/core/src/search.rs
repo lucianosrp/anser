@@ -105,7 +105,7 @@ mod tests {
             kind: crate::ledger::Kind::Card, date: "2026-01-01".into(), source: "card".into(),
             account: String::new(), description: desc.into(), category: "Dining".into(),
             amount: -10.0, currency: "HKD".into(), hkd: Some(-10.0), share: 1.0,
-            haystack: desc.to_lowercase(), raw_hash: String::new(),
+            haystack: desc.to_lowercase(), raw_hash: String::new(), part: 0, detail: String::new(),
         }
     }
 

@@ -67,6 +67,8 @@ fn data(ctx: &Ctx) -> anyhow::Result<Value> {
                 span(ctx, "SELECT COUNT(*), MIN(trade_date), MAX(trade_date) FROM fund_subscriptions WHERE ? <> ''", spec.key)),
             Kind::CryptoWallet => ("crypto_wallet", "crypto",
                 span_ms(ctx, "SELECT COUNT(*), MIN(ts), MAX(ts) FROM crypto_events WHERE exchange = ?", spec.key)),
+            // names for another source's payments: not an account
+            Kind::Details => continue,
         };
         // a format definition (built in or installed) is a source only once
         // it has rows: an unused one is a parser, not an account

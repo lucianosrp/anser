@@ -159,7 +159,7 @@ fn code_howto(key: &str) -> Option<Howto> {
                 "Keep the file name HSBC gives it (TransactionHistory...) and upload it here.",
             ],
             None,
-            "The current account, in HKD, with its balance column. Overlapping exports are de-duplicated.",
+            "The current account, in HKD, with its balance column. Overlapping exports are de-duplicated. HSBC's separate list of FPS transfers (Transaction date, Description, Billing amount, Billing currency) is read too, for the full names of those payments only: it books nothing.",
         ),
         "hsbc_card" => (
             "CSV or monthly PDF",
@@ -245,6 +245,8 @@ const GENERIC_HOW: &[&str] = &["Export the account's transactions as CSV from th
 pub fn files() -> Vec<FileEntry> {
     sources::file_sources()
         .iter()
+        // a list that only names another source's payments is told under it
+        .filter(|s| s.spec().kind != Kind::Details)
         .map(|s| {
             let spec = s.spec();
             let kind = match spec.kind {
@@ -252,6 +254,7 @@ pub fn files() -> Vec<FileEntry> {
                 Kind::Bank => "bank",
                 Kind::FundUnits => "fund_units",
                 Kind::CryptoWallet => "crypto_wallet",
+                Kind::Details => unreachable!("filtered out above"),
             };
             let own = sources::format::get(spec.key).and_then(|f| f.def.export.clone());
             let (format, how, docs_url, notes) = match (own, code_howto(spec.key)) {
@@ -342,7 +345,9 @@ mod tests {
         let keys: Vec<&str> = api().iter().flat_map(|a| a.fields.iter().map(|f| f.key).collect::<Vec<_>>()).collect();
         // the banks' key has its own guide (core::banklink), not a form here
         assert_eq!(keys.len() + 2, crate::secrets::SECRET_KEYS.len());
-        assert_eq!(files().len(), sources::file_sources().len());
+        // the FPS list is told under the current account, not on its own
+        assert_eq!(files().len() + 1, sources::file_sources().len());
+        assert!(files().iter().all(|f| f.key != "hsbc_fps") && files().iter().any(|f| f.notes.contains("FPS")));
         assert!(files().iter().all(|f| !f.instructions.is_empty()));
     }
 

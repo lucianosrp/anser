@@ -705,7 +705,7 @@ mod tests {
     fn e(kind: Kind, date: &str, source: &str, account: &str, desc: &str, cat: &str, amount: f64, ccy: &str) -> Entry {
         Entry {
             kind, date: date.into(), source: source.into(), account: account.into(), description: desc.into(),
-            category: cat.into(), amount, currency: ccy.into(), hkd: Some(amount), share: 1.0, haystack: desc.to_lowercase(), raw_hash: String::new(),
+            category: cat.into(), amount, currency: ccy.into(), hkd: Some(amount), share: 1.0, haystack: desc.to_lowercase(), raw_hash: String::new(), part: 0, detail: String::new(),
         }
     }
 

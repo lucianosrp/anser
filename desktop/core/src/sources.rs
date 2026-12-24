@@ -8,6 +8,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::fees::PlanGuess;
 
+/// What the upload page says of a list of names for payments (HSBC's FPS list): "HSBC FPS list: full names for 8
+/// payments you already have" and, when some have none yet, the second part.
+pub fn told(label: &str, matched: usize) -> String {
+    match matched {
+        0 => format!("{label}: no payment to name yet"),
+        1 => format!("{label}: the full name of 1 payment you already have"),
+        n => format!("{label}: full names for {n} payments you already have"),
+    }
+}
+
+/// "2 wait for the current account's file" (one waits).
+pub fn waiting_line(waiting: usize) -> String {
+    format!("{waiting} {} for the current account's file", if waiting == 1 { "waits" } else { "wait" })
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sources {
     /// the server's clock (unix ms), so ages don't depend on this machine's

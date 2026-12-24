@@ -256,6 +256,10 @@ fn apply_scope(conn: &Connection, scope: &Scope) -> Result<()> {
         if !list.iter().any(|s| s == "hsbc_sms") {
             conn.execute_batch("DELETE FROM fund_subscriptions")?;
         }
+        // names of a payment go with the payment's source
+        if has_table(conn, "main", "txn_details") {
+            conn.execute_batch(&format!("DELETE FROM txn_details WHERE source NOT IN ({inl})"))?;
+        }
     }
     if scope.dated() {
         let from = scope.from.as_deref().unwrap_or("0000-01-01");
@@ -278,6 +282,9 @@ fn apply_scope(conn: &Connection, scope: &Scope) -> Result<()> {
             conn.execute(&format!("DELETE FROM ibkr_income WHERE {}", d("date")), [])?;
         }
         conn.execute(&format!("DELETE FROM fund_subscriptions WHERE {}", d("trade_date")), [])?;
+        if has_table(conn, "main", "txn_details") {
+            conn.execute(&format!("DELETE FROM txn_details WHERE {}", d("date")), [])?;
+        }
         crate::bankfeed::merge::cut(conn, None, Some((from, to)))?;
         // the originals don't come along (they hold rows outside the range):
         // a stale ingest record would keep them from ever being ingested
@@ -946,6 +953,9 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
     if has_table(&conn, "src", "ibkr_income") {
         conn.execute_batch(db::IBKR_INCOME_SCHEMA)?;
     }
+    if has_table(&conn, "src", "txn_details") {
+        conn.execute_batch(crate::details::SCHEMA)?;
+    }
 
     let tx = conn.transaction()?;
     let c: &Connection = &tx;
@@ -954,7 +964,7 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         "crypto_balance_snapshots", "fx_rates", "ibkr_trades", "ibkr_positions", "ibkr_cash", "ibkr_nav", "ibkr_cash_flows",
         "ibkr_income", "fund_subscriptions", "category_rules", "txn_overrides", "profile", "user_settings", "categories", "app_meta",
         "investment_accounts", "instruments", "bank_accounts", "bank_ledgers", "bank_days", "bank_rows",
-        "bank_hidden", "bank_renamed",
+        "bank_hidden", "bank_renamed", "txn_details",
     ].into_iter().collect();
     let src_tables = tables(c, "src")?;
     for t in &src_tables {
@@ -999,9 +1009,17 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         rep.tables.push(TableReport { table: "bank_rows".into(), added, skipped, conflicts: vec![] });
     }
     for table in ["ingested_files", "crypto_prices_monthly", "equity_prices", "crypto_raw_sources", "crypto_balance_snapshots", "fx_rates",
-                  "ibkr_trades", "ibkr_nav", "ibkr_cash_flows", "ibkr_income", "fund_subscriptions"] {
+                  "ibkr_trades", "ibkr_nav", "ibkr_cash_flows", "ibkr_income", "fund_subscriptions", "txn_details"] {
         if has(table) && has_table(c, "main", table) {
             rep.tables.push(or_ignore(c, table, &[], "")?);
+        }
+    }
+    // the archive's names may belong to payments this tree has under another
+    // key, or only now: tie them again against what is here
+    if has("txn_details") && has_table(c, "main", "txn_details") {
+        let sources: Vec<String> = c.prepare("SELECT DISTINCT source FROM main.txn_details")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for source in sources {
+            crate::details::link(c, &source)?;
         }
     }
     if has("crypto_events") {
@@ -1103,33 +1121,56 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         let added = (held("main") - before).clamp(0, offered);
         rep.tables.insert(0, TableReport { table: "bank_transactions".into(), added, skipped: offered - added, conflicts: vec![] });
     }
-    // overrides: the target wins unless prefer_archive
+    // overrides: the target wins unless prefer_archive. A payment's split
+    // (one payment over several categories) is part of its override; an
+    // archive from before has no such column.
     if has("txn_overrides") {
         let mut t = TableReport { table: "txn_overrides".into(), ..Default::default() };
-        let rows: Vec<(String, String, String, Option<f64>, Option<String>, i64)> = {
-            let mut st = c.prepare("SELECT source, raw_hash, category, share, note, created_at FROM src.txn_overrides")?;
-            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+        let theirs_split = table_info(c, "src", "txn_overrides")?.iter().any(|x| x.0 == "split");
+        // this tree gets the column only when the archive brings a split
+        if theirs_split && c.query_row::<i64, _, _>("SELECT COUNT(*) FROM src.txn_overrides WHERE split IS NOT NULL", [], |r| r.get(0))? > 0 {
+            crate::categories::ensure_split(c)?;
+        }
+        let ours_split = table_info(c, "main", "txn_overrides")?.iter().any(|x| x.0 == "split");
+        type Held = (String, String, String, Option<f64>, Option<String>, i64, Option<String>);
+        let rows: Vec<Held> = {
+            let sql = format!("SELECT source, raw_hash, category, share, note, created_at, {} FROM src.txn_overrides", if theirs_split { "split" } else { "NULL" });
+            let mut st = c.prepare(&sql)?;
+            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect::<rusqlite::Result<_>>()?;
             v
         };
-        for (source, hash, cat, share, note, at) in rows {
-            let mine: Option<(String, Option<f64>)> = c
-                .query_row("SELECT category, share FROM main.txn_overrides WHERE source=? AND raw_hash=?", params![source, hash], |r| Ok((r.get(0)?, r.get(1)?)))
+        for (source, hash, cat, share, note, at, split) in rows {
+            let mine: Option<(String, Option<f64>, Option<String>)> = c
+                .query_row(&format!("SELECT category, share, {} FROM main.txn_overrides WHERE source=? AND raw_hash=?", if ours_split { "split" } else { "NULL" }), params![source, hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .optional()?;
             match mine {
                 None => {
-                    c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at) VALUES(?,?,?,?,?,?)",
-                        params![source, hash, cat, share, note, at])?;
+                    if ours_split {
+                        c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
+                            params![source, hash, cat, share, note, at, split])?;
+                    } else {
+                        c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at) VALUES(?,?,?,?,?,?)",
+                            params![source, hash, cat, share, note, at])?;
+                    }
                     t.added += 1;
                 }
-                Some((mc, ms)) if mc == cat && ms == share => t.skipped += 1,
-                Some((mc, _)) => {
+                // a split the archive lacks (an older one) doesn't undo mine
+                Some((mc, ms, msplit)) if mc == cat && ms == share && (msplit == split || !theirs_split) => t.skipped += 1,
+                Some((mc, _, msplit)) => {
                     t.skipped += 1;
                     let short = &hash[..hash.len().min(8)];
                     if opts.prefer_archive {
-                        c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=? WHERE source=? AND raw_hash=?", params![cat, share, note, source, hash])?;
+                        // an older archive has no split to bring: mine stays
+                        let split = if theirs_split { split } else { msplit };
+                        if ours_split {
+                            c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=?, split=? WHERE source=? AND raw_hash=?", params![cat, share, note, split, source, hash])?;
+                        } else {
+                            c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=? WHERE source=? AND raw_hash=?", params![cat, share, note, source, hash])?;
+                        }
                         t.conflicts.push(format!("override {source}/{short}: {mc} -> {cat} (the archive's)"));
                     } else {
-                        t.conflicts.push(format!("override {source}/{short}: kept {mc}, the archive says {cat}"));
+                        let said = if mc == cat { "splits it differently".to_string() } else { format!("says {cat}") };
+                        t.conflicts.push(format!("override {source}/{short}: kept {mc}, the archive {said}"));
                     }
                 }
             }

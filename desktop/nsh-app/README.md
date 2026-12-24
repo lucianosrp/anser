@@ -65,7 +65,12 @@ cargo test --locked
   table (NSH's `DataTable`: logos, category icons, sorting by date, amount
   and native amount), the row menu (only / hide its merchant or category)
   and the detail sheet (the row, the same merchant over time, "Show all in
-  table"). Not yet: changing a row's category, the deep dives, the custom date and amount prompts, the plot, the phone list.
+  table"). A bank or card payment's sheet can **split** it over several categories
+  (`pages/split.rs`: "Split payment", a line per part with an amount and a
+  category, the rest staying in the payment's own category with its share;
+  "Change" and "Undo split" once split; saved by the server, which the sheet
+  syncs from). A split payment is one row per piece in the table
+  (`Entry.part`). Not yet: changing a row's category, the deep dives, the custom date and amount prompts, the plot, the phone list.
 - **Spending:** the month (← → or [ ] and the arrows), its four numbers,
   the 12-month chart with the month highlighted, where the money went (NSH's
   `Sankey`), fixed against variable with the active and ended commitments

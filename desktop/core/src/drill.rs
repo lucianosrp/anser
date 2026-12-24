@@ -178,7 +178,7 @@ mod tests {
         Entry {
             kind, date: date.into(), source: "bank".into(), account: String::new(), description: desc.into(),
             category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share,
-            haystack: String::new(), raw_hash: String::new(),
+            haystack: String::new(), raw_hash: String::new(), part: 0, detail: String::new(),
         }
     }
 

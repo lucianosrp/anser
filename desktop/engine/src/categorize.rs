@@ -10,7 +10,7 @@
 //! inflows or outflows (a landlord's deposit refund vs its rent debits).
 //! share is the fraction of each matching row that is the owner's own money
 //! (a shared rent counts only the owner's part as spend). One-off exceptions
-//! go in txn_overrides (set_override), which beat every rule. Rules flagged
+//! go in txn_overrides (rules::set_override), which beat every rule. Rules flagged
 //! is_transfer=1 mark money moving between own accounts/exchanges -- excluded
 //! from spending totals so an internal move never looks like an expense.
 //!
@@ -19,8 +19,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use anyhow::{bail, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::Result;
+use rusqlite::{params, Connection};
 
 use crate::sources::textfmt;
 
@@ -573,77 +573,10 @@ pub fn recategorize(conn: &Connection) -> Result<Vec<crate::categories::Changed>
         };
         if old_cat.as_deref() != Some(cat) || old_share != share {
             up.execute(params![cat, share, id])?;
-            out.push(crate::categories::Changed { source: key.0, raw_hash: key.1, category: cat.to_string(), share });
+            out.push(crate::categories::Changed { source: key.0, raw_hash: key.1, category: cat.to_string(), share, split: None });
         }
     }
     Ok(out)
-}
-
-/// The row an override acts on, as `set_override` returns it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct TxnRow {
-    pub id: i64,
-    pub txn_date: String,
-    pub source: String,
-    pub amount: Option<f64>,
-    pub currency: String,
-    pub description: String,
-    pub category: Option<String>,
-    pub share: Option<f64>,
-}
-
-/// Pin one transaction's category (and share); category None removes the
-/// override so the rules apply again. Recategorizes, returns the row.
-pub fn set_override(
-    conn: &Connection,
-    txn_id: i64,
-    category: Option<&str>,
-    share: Option<f64>,
-    note: Option<&str>,
-) -> Result<TxnRow> {
-    let row: Option<(String, String)> = conn
-        .query_row("SELECT source, raw_hash FROM bank_transactions WHERE id=?", [txn_id], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })
-        .optional()?;
-    let Some((source, raw_hash)) = row else {
-        bail!("no bank transaction with id {txn_id}");
-    };
-    match category {
-        None => {
-            conn.execute("DELETE FROM txn_overrides WHERE source=? AND raw_hash=?", params![source, raw_hash])?;
-        }
-        Some(cat) => {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs() as i64)
-                .unwrap_or(0);
-            conn.execute(
-                "INSERT OR REPLACE INTO txn_overrides(source,raw_hash,category,share,note,created_at) \
-                 VALUES(?,?,?,?,?,?)",
-                params![source, raw_hash, cat, share, note, now],
-            )?;
-        }
-    }
-    categorize_all(conn)?;
-    let r = conn.query_row(
-        "SELECT id, txn_date, source, amount, currency, description, category, share \
-         FROM bank_transactions WHERE id=?",
-        [txn_id],
-        |r| {
-            Ok(TxnRow {
-                id: r.get(0)?,
-                txn_date: r.get(1)?,
-                source: r.get(2)?,
-                amount: r.get(3)?,
-                currency: r.get(4)?,
-                description: r.get(5)?,
-                category: r.get(6)?,
-                share: r.get(7)?,
-            })
-        },
-    )?;
-    Ok(r)
 }
 
 /// Categories with an is_transfer rule (the pre-Phase-3 transfer test).

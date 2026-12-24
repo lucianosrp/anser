@@ -79,7 +79,7 @@ Format: CSV.
 3. Choose Download, pick the period and the CSV format.
 4. Keep the file name HSBC gives it (TransactionHistory...) and upload it here.
 
-The current account, in HKD, with its balance column. Overlapping exports are de-duplicated.
+The current account, in HKD, with its balance column. Overlapping exports are de-duplicated. HSBC's separate list of FPS transfers (Transaction date, Description, Billing amount, Billing currency) is read too, for the full names of those payments only: it books nothing.
 
 ### Mox
 

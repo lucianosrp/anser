@@ -485,6 +485,7 @@ pub fn App() -> impl IntoElement {
             }
         }),
     });
+    pages::split::on_saved(Rc::new(move || ui.sync_now()));
     accounts_menu::adding_at_start(ui);
     // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
     // so does leaving the demo with "Set up for real"
