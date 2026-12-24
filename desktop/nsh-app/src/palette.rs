@@ -25,6 +25,9 @@ use nsh_core::element::input;
 use nsh_core::prelude::*;
 
 use crate::pages::Page;
+use crate::pages::transactions::find_row;
+use crate::pages::travel::find_trip;
+use crate::store::Store;
 use crate::theme::PALETTES;
 use crate::ui::{self, ts};
 use crate::zoom::px;
@@ -152,6 +155,10 @@ impl Pal {
         Pal { open: signal(false), query: signal(String::new()), sel: signal(0), res: signal(Rc::new(Results::default())), row: element_ref() }
     }
 
+    pub(crate) fn is_open(self) -> bool {
+        self.open.get_untracked()
+    }
+
     /// Ctrl+K: open, or close when open.
     pub(crate) fn toggle(self, ui: Ui) {
         if self.open.get_untracked() {
@@ -162,6 +169,26 @@ impl Pal {
             self.res.set(Rc::new(run(ui, "")));
             self.open.set(true);
         }
+    }
+
+    /// A new copy shows: its hits and trips are numbered anew, so search
+    /// again and keep the highlight on the one it was on.
+    pub(crate) fn carry(self, ui: Ui, old: &Store, new: &Store) {
+        if !self.open.get_untracked() {
+            return;
+        }
+        let at = self.sel.get_untracked();
+        let was = self.res.with_untracked(|r| r.flat().get(at).map(|e| (*e).clone()));
+        let now = match was {
+            Some(Entry::Hit(i)) => find_row(&old.ledger, i, &new.ledger).map(Entry::Hit),
+            Some(Entry::Trip(i)) => find_trip(&old.trip_list, i, &new.trip_list).map(Entry::Trip),
+            e => e,
+        };
+        let res = run(ui, &self.query.get_untracked());
+        let flat = res.flat();
+        let sel = flat.iter().position(|e| Some(*e) == now.as_ref()).unwrap_or(at.min(flat.len().saturating_sub(1)));
+        self.sel.set(sel);
+        self.res.set(Rc::new(res));
     }
 
     fn search(self, ui: Ui, q: &str) {

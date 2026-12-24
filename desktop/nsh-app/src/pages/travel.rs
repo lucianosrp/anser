@@ -32,6 +32,13 @@ impl Trav {
     pub fn new() -> Self {
         Trav { open: signal(None), year: signal(None) }
     }
+
+    /// A new copy is about to show: the open trip stays open.
+    pub fn carry(self, old: &[Trip], new: &[Trip]) {
+        if let Some(i) = self.open.get_untracked() {
+            self.open.set(find_trip(old, i, new));
+        }
+    }
 }
 
 impl Default for Trav {
@@ -57,6 +64,13 @@ fn span(t: &Trip) -> String {
         ([d1, m1, y1], [_, _, y2]) if y1 == y2 => format!("{d1} {m1} → {b}"),
         _ => format!("{a} → {b}"),
     }
+}
+
+/// Trip `i` of `old` in `new`: a new copy can add trips before it, or move
+/// one of its ends.
+pub fn find_trip(old: &[Trip], i: usize, new: &[Trip]) -> Option<usize> {
+    let was = old.get(i)?;
+    new.iter().position(|t| t.start == was.start).or_else(|| new.iter().position(|t| t.end == was.end))
 }
 
 /// "12 Jun", "24 → 29 May": a stop's days, year left out.
@@ -378,5 +392,14 @@ mod tests {
         assert_eq!(span(&trip("2025-12-23", "2026-01-04")), "23 Dec 2025 → 4 Jan 2026");
         assert_eq!(span(&trip("2025-06-29", "2025-06-29")), "29 Jun 2025");
         assert_eq!(short_span("2026-06-28", "2026-07-01"), "28 Jun → 1 Jul");
+    }
+
+    #[test]
+    fn a_trip_is_found_again_by_an_end() {
+        let old = [trip("2025-06-01", "2025-06-12")];
+        let new = [trip("2024-03-01", "2024-03-09"), trip("2025-06-01", "2025-06-14")];
+        assert_eq!(find_trip(&old, 0, &new), Some(1));
+        assert_eq!(find_trip(&old, 0, &[trip("2025-05-30", "2025-06-12")]), Some(0));
+        assert_eq!(find_trip(&old, 0, &new[..1]), None);
     }
 }

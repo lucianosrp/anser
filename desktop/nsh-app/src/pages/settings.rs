@@ -490,7 +490,7 @@ fn sync_tab(set: Set, hooks: &Rc<Hooks>, synced: Option<i64>, version: Option<St
         .child(row("Cache", ui::caption_wrap(dir.display().to_string())))
         .child(row("Size", ui::caption(bytes(dir_size(&dir))).text_color(theme().foreground)))
         .child(view().flex_row().pt(px(4.0)).child(ui::button(if running { "Syncing…" } else { "Sync now" }, Some("rotate-cw"), Btn::Outline, move || sync_now())))
-        .child(ui::caption_wrap("Syncs on start when the copy is over an hour old, and with Ctrl+R. The cache is a full replica; delete it to start over.").pt(px(4.0)));
+        .child(ui::caption_wrap("Syncs by itself when the copy is over an hour old, and with Ctrl+R. The cache is a full replica; delete it to start over.").pt(px(4.0)));
 
     let (resync, synced_hook) = (hooks.sync_now.clone(), hooks.sync_now.clone());
     let column = |w: f32| view().flex_1().min_w(px(w)).gap(px(sp::M));

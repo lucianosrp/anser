@@ -79,6 +79,11 @@ pub async fn fetch_bytes(url: &str) -> Result<Vec<u8>, Fetch> {
     }
 }
 
+/// Whether the tab is out of sight.
+pub fn hidden() -> bool {
+    web_sys::window().and_then(|w| w.document()).is_some_and(|d| d.hidden())
+}
+
 /// Whether the server has another version of the app than this page runs
 /// (its page starts another program). False when that can't be told.
 pub async fn outdated() -> bool {
