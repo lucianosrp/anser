@@ -331,21 +331,34 @@ pub fn set_override(
             conn.execute("DELETE FROM txn_overrides WHERE source = ? AND raw_hash = ?", params![source, raw_hash])?;
         }
         Some(c) => {
-            categories::ensure_split(conn)?;
+            // the column is made by the first split, not before: a store that
+            // never splits keeps its schema as it was
+            if split.is_some_and(|p| !p.is_empty()) {
+                categories::ensure_split(conn)?;
+            }
+            let has_split = categories::has_split(conn);
             let (cat, _) = category_for(conn, c)?;
             let share = clean_share(share)?;
             let note = note.map(|n| n.trim().chars().take(200).collect::<String>()).filter(|n| !n.is_empty());
             let split = match split {
+                None if !has_split => None,
                 None => conn
                     .query_row("SELECT split FROM txn_overrides WHERE source = ? AND raw_hash = ?", params![source, raw_hash], |r| r.get::<_, Option<String>>(0))
                     .optional()?
                     .flatten(),
                 Some(parts) => split::to_json(&clean_split(conn, amount, parts)?),
             };
-            conn.execute(
-                "INSERT OR REPLACE INTO txn_overrides (source, raw_hash, category, share, note, created_at, split) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![source, raw_hash, cat, share, note, crate::db::now_ms() / 1000, split],
-            )?;
+            if has_split {
+                conn.execute(
+                    "INSERT OR REPLACE INTO txn_overrides (source, raw_hash, category, share, note, created_at, split) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                    params![source, raw_hash, cat, share, note, crate::db::now_ms() / 1000, split],
+                )?;
+            } else {
+                conn.execute(
+                    "INSERT OR REPLACE INTO txn_overrides (source, raw_hash, category, share, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![source, raw_hash, cat, share, note, crate::db::now_ms() / 1000],
+                )?;
+            }
         }
     }
     Ok(())

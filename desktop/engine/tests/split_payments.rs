@@ -283,3 +283,19 @@ fn a_split_alone_changes_what_the_views_cache_serves() {
     assert_ne!(*spend(&c), *first);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// A store that never splits keeps its txn_overrides as it was: the column
+/// comes with the first split, not with the categories or a plain override.
+#[test]
+fn the_column_is_made_by_the_first_split_only() {
+    let c = db_with_rows();
+    let has = |c: &Connection| categories::has_split(c);
+    assert!(!has(&c), "categories::ensure leaves the table alone");
+    rules::write(&c, |t| rules::set_override(t, "hsbc", "pay", Some("Rent"), None, Some("march"), None)).unwrap();
+    assert!(!has(&c), "a plain override too");
+    assert_eq!(rules::note_of(&c, "hsbc", "pay").as_deref(), Some("march"));
+    assert_eq!(store::load_bank(&c).len(), 4);
+    rules::write(&c, |t| rules::set_override(t, "hsbc", "pay", Some("Rent"), None, Some("march"), Some(&[part(-1_200.0, "Gifts")][..]))).unwrap();
+    assert!(has(&c));
+    assert_eq!(rules::note_of(&c, "hsbc", "pay").as_deref(), Some("march"));
+}

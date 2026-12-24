@@ -1126,8 +1126,12 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
     // archive from before has no such column.
     if has("txn_overrides") {
         let mut t = TableReport { table: "txn_overrides".into(), ..Default::default() };
-        crate::categories::ensure_split(c)?;
         let theirs_split = table_info(c, "src", "txn_overrides")?.iter().any(|x| x.0 == "split");
+        // this tree gets the column only when the archive brings a split
+        if theirs_split && c.query_row::<i64, _, _>("SELECT COUNT(*) FROM src.txn_overrides WHERE split IS NOT NULL", [], |r| r.get(0))? > 0 {
+            crate::categories::ensure_split(c)?;
+        }
+        let ours_split = table_info(c, "main", "txn_overrides")?.iter().any(|x| x.0 == "split");
         type Held = (String, String, String, Option<f64>, Option<String>, i64, Option<String>);
         let rows: Vec<Held> = {
             let sql = format!("SELECT source, raw_hash, category, share, note, created_at, {} FROM src.txn_overrides", if theirs_split { "split" } else { "NULL" });
@@ -1137,12 +1141,17 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         };
         for (source, hash, cat, share, note, at, split) in rows {
             let mine: Option<(String, Option<f64>, Option<String>)> = c
-                .query_row("SELECT category, share, split FROM main.txn_overrides WHERE source=? AND raw_hash=?", params![source, hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .query_row(&format!("SELECT category, share, {} FROM main.txn_overrides WHERE source=? AND raw_hash=?", if ours_split { "split" } else { "NULL" }), params![source, hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .optional()?;
             match mine {
                 None => {
-                    c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
-                        params![source, hash, cat, share, note, at, split])?;
+                    if ours_split {
+                        c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
+                            params![source, hash, cat, share, note, at, split])?;
+                    } else {
+                        c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at) VALUES(?,?,?,?,?,?)",
+                            params![source, hash, cat, share, note, at])?;
+                    }
                     t.added += 1;
                 }
                 // a split the archive lacks (an older one) doesn't undo mine
@@ -1153,7 +1162,11 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
                     if opts.prefer_archive {
                         // an older archive has no split to bring: mine stays
                         let split = if theirs_split { split } else { msplit };
-                        c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=?, split=? WHERE source=? AND raw_hash=?", params![cat, share, note, split, source, hash])?;
+                        if ours_split {
+                            c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=?, split=? WHERE source=? AND raw_hash=?", params![cat, share, note, split, source, hash])?;
+                        } else {
+                            c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=? WHERE source=? AND raw_hash=?", params![cat, share, note, source, hash])?;
+                        }
                         t.conflicts.push(format!("override {source}/{short}: {mc} -> {cat} (the archive's)"));
                     } else {
                         let said = if mc == cat { "splits it differently".to_string() } else { format!("says {cat}") };

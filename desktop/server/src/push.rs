@@ -128,12 +128,23 @@ pub fn load_overrides(conn: &Connection) -> Result<Vec<Override>> {
 pub fn accept_overrides(conn: &Connection, body: &[u8]) -> Result<Value> {
     let rows: Vec<Override> = serde_json::from_slice(body).context("expected a JSON list of overrides")?;
     let mut added = 0;
-    anser_engine::categories::ensure_split(conn)?;
+    // the column is made by the first split that arrives, not before
+    if rows.iter().any(|o| o.split.is_some()) {
+        anser_engine::categories::ensure_split(conn)?;
+    }
+    let has_split = anser_engine::categories::has_split(conn);
     for o in &rows {
-        added += conn.execute(
-            "INSERT OR IGNORE INTO txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
-            rusqlite::params![o.source, o.raw_hash, o.category, o.share, o.note, o.created_at, o.split],
-        )?;
+        added += if has_split {
+            conn.execute(
+                "INSERT OR IGNORE INTO txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
+                rusqlite::params![o.source, o.raw_hash, o.category, o.share, o.note, o.created_at, o.split],
+            )?
+        } else {
+            conn.execute(
+                "INSERT OR IGNORE INTO txn_overrides(source,raw_hash,category,share,note,created_at) VALUES(?,?,?,?,?,?)",
+                rusqlite::params![o.source, o.raw_hash, o.category, o.share, o.note, o.created_at],
+            )?
+        };
     }
     if added > 0 {
         anser_engine::categorize::categorize_all(conn)?;

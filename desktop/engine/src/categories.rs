@@ -246,7 +246,6 @@ pub fn ensure(conn: &Connection) -> Result<bool> {
     let had = has_table(conn, "categories") && rules_migrated(conn) && meta(conn, "schema").is_some();
     if had {
         ensure_flags(conn)?;
-        ensure_split(conn)?;
         return Ok(false);
     }
     let run = |c: &Connection| -> Result<()> {
@@ -262,7 +261,6 @@ pub fn ensure(conn: &Connection) -> Result<bool> {
         }
         set_meta(c, "schema", "3")?;
         add_flag_columns(c)?;
-        add_split_column(c)?;
         sync_categories(c)?;
         Ok(())
     };
@@ -335,9 +333,9 @@ fn add_split_column(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// The `split` column, added to the table the way the other Phase 3 columns
-/// are (not by db::connect: it must leave an older db's sqlite_master as it
-/// is). Readers take a db without it as "nothing is split".
+/// The `split` column, added on the first split (not by db::connect or
+/// `ensure`: they must leave an older db's txn_overrides as it is). Readers
+/// take a db without it as "nothing is split".
 pub fn ensure_split(conn: &Connection) -> Result<()> {
     if has_split(conn) || !has_table(conn, "txn_overrides") {
         return Ok(());
