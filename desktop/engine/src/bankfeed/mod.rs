@@ -555,7 +555,8 @@ fn ask(link: &Link, since: Option<NaiveDate>) -> Result<Got> {
 fn history(api: &Api, account: &str) -> Result<(Vec<Value>, Option<NaiveDate>)> {
     let mut rows = api.transactions(account, &[("strategy", "longest".into())])?;
     let day = |v: &Value| ["booking_date", "value_date", "transaction_date"].iter().find_map(|k| v[*k].as_str()).map(|d| d.chars().take(10).collect::<String>());
-    let Some(first) = rows.iter().filter_map(day).min() else { return Ok((rows, None)) };
+    // (an account with nothing in those years may still have older rows)
+    let first = rows.iter().filter_map(day).min().unwrap_or_else(|| (config::utc_today() - Days::new(2 * 365)).to_string());
     let query = [("date_from", HISTORY_FROM.into()), ("date_to", first.clone())];
     // most banks have no more, and say so with this error
     let no_more = |e: &anyhow::Error| refused(e).is_some_and(|r| r.code == "WRONG_TRANSACTIONS_PERIOD");

@@ -275,23 +275,19 @@ pub fn read(bank: &str, accounts: &[(&Account, &[Value])], own: &BTreeMap<String
         description: describe(i, r),
         hash: r.hash.clone(),
     }).collect();
-    // N26 books a round-up into its Space and (nearly always) says nothing in
-    // the account it came from: that side is added
+    // N26 books a round-up into its Space and says so in the account it came
+    // from on that day at most: that side is added, or called what it will be
+    // once it is gone there
     if let Some(m) = main.filter(|_| style == Style::N26) {
-        let mut said: Vec<(NaiveDate, i64)> = all.iter().filter(|r| r.of == m && r.cents < 0 && is_round_up(r)).map(|r| (r.day, -r.cents)).collect();
+        let mut said: Vec<usize> = all.iter().enumerate().filter(|(_, r)| r.of == m && r.cents < 0 && is_round_up(r)).map(|x| x.0).collect();
         for r in all.iter().filter(|r| r.of != m && r.cents > 0 && is_round_up(r)) {
-            if let Some(i) = said.iter().position(|x| *x == (r.day, r.cents)) {
-                said.swap_remove(i);
+            let (description, hash) = (ledger(r.of).to_string(), md5(&format!("round-up|{}", r.hash)));
+            if let Some(k) = said.iter().position(|&i| (all[i].day, -all[i].cents) == (r.day, r.cents)) {
+                let i = said.remove(k);
+                (out[i].description, out[i].hash) = (description, hash);
                 continue;
             }
-            out.push(Fed {
-                of: accounts[m].0.hash.clone(),
-                currency: own[m].clone(),
-                day: r.day,
-                amount: -r.amount,
-                description: ledger(r.of).to_string(),
-                hash: md5(&format!("round-up|{}", r.hash)),
-            });
+            out.push(Fed { of: accounts[m].0.hash.clone(), currency: own[m].clone(), day: r.day, amount: -r.amount, description, hash });
         }
     }
     out.sort_by_key(|f| f.day);
@@ -376,7 +372,7 @@ mod tests {
         let rows = read_all("N26", &accounts);
         let got: Vec<(&str, f64, &str)> = rows.iter().map(|r| (r.of.as_str(), r.amount, r.description.as_str())).collect();
         assert_eq!(got, [
-            ("m", -0.2, "2x Round-up"), ("s", 0.2, "Main Account"),
+            ("m", -0.2, "Garden"), ("s", 0.2, "Main Account"),
             ("i", 1.0, ""), ("i", -0.26, ""),
             ("m", -3.5, "Example Bakery"), ("m", -3.5, "Example Bakery"),
             ("s", 0.5, "Main Account"), ("m", -0.5, "Garden"),
@@ -387,6 +383,11 @@ mod tests {
         let ids: HashSet<&str> = rows.iter().map(|r| r.hash.as_str()).collect();
         assert_eq!(ids.len(), rows.len(), "every row has its own identity");
         assert_eq!(rows, read_all("N26", &accounts), "and keeps it");
+        // the next day the main account says nothing of the round-up any more
+        let mut later = accounts.clone();
+        later[0].1.pop();
+        let ids_of = |rows: &[Fed]| rows.iter().map(|r| (r.hash.clone(), r.description.clone())).collect::<HashSet<_>>();
+        assert_eq!(ids_of(&read_all("N26", &later)), ids_of(&rows), "it is still that one");
     }
 
     #[test]

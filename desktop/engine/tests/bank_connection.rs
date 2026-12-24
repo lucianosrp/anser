@@ -259,6 +259,29 @@ fn active(bank: &Fake) {
 }
 
 #[test]
+fn an_account_nobody_used_for_years_keeps_its_history() {
+    let (t, bank, _one) = scene(47);
+    t.enter(|| {
+        let conn = db::connect(&config::db_path()).unwrap();
+        let ago = |n: u64| config::utc_today() - Days::new(n);
+        active(&bank);
+        let link = two_accounts(&bank);
+        bank.say("GET /accounts/u-Girokonto/transactions?strategy", vec![(200, json!({"transactions": [txn(ago(9), 100.0, "Employer")]}))]);
+        bank.say("GET /accounts/u-Garden/transactions?strategy", vec![(200, json!({"transactions": []}))]);
+        bank.say("GET /accounts/u-Girokonto/transactions?date_from=2018", vec![(422, json!({"error": "WRONG_TRANSACTIONS_PERIOD"}))]);
+        bank.say("GET /accounts/u-Garden/transactions?date_from=2018", vec![(200, json!({"transactions": [txn(ago(890), -50.0, "Me"), txn(ago(900), 90.0, "Me")]}))]);
+        bank.say("GET /accounts/u-Girokonto/balances", vec![(200, balance(100.0))]);
+        bank.say("GET /accounts/u-Garden/balances", vec![(200, balance(40.0))]);
+        read_first(&link, || Ok((db::connect(&config::db_path())?, ())), &|_: &str| {}).unwrap();
+        assert_eq!(bank.asked(&format!("GET /accounts/u-Garden/transactions?date_from=2018-01-01&date_to={}", ago(730))), 1);
+        let l = &status(Some(&conn)).links[0];
+        assert_eq!((l.accounts.iter().map(|a| a.rows).collect::<Vec<_>>(), l.notice.as_deref()), (vec![1, 2], None));
+        assert_eq!((l.accounts[1].first.clone(), l.accounts[1].balance), (Some(ago(900).to_string()), Some(40.0)));
+    });
+    let _ = std::fs::remove_dir_all(&t.home);
+}
+
+#[test]
 fn an_account_that_is_no_more_is_empty() {
     let (t, bank, _one) = scene(42);
     t.enter(|| {
