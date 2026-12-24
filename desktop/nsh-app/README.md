@@ -47,7 +47,9 @@ cargo test --locked
   table"). Not yet: changing a row's category, the deep dives, the custom date and amount prompts, the plot, the phone list.
 - **Spending:** the month (← → or [ ] and the arrows), its four numbers,
   the 12-month chart with the month highlighted, where the money went (NSH's
-  `Sankey`), fixed against variable with the active and ended commitments,
+  `Sankey`), fixed against variable with the active and ended commitments
+  (ended by the rule under Subscriptions; a payment reference that changes
+  doesn't make a second commitment),
   where it went by category, the biggest outflows, and the month-by-month
   and averages tables. The filter bar (accounts and categories, kept or
   excluded) works every figure out from the ledger. The Home tab: the lease
@@ -66,7 +68,10 @@ cargo test --locked
   forget), the yearly cost by category, the active list sorted by yearly
   cost, next due or name, and the ended list. The account menu and the
   status switch narrow the lists; a row opens its latest charge's detail
-  sheet.
+  sheet. Ended means nothing for two months (1.5 periods for longer cadences)
+  up to the newest row of the bank or card that pays it, so a statement not
+  yet uploaded ends nothing; one quiet for more than 90 days counts as
+  closed, and the ledger's newest row is used.
 - **Cash flow:** this month or next as a calendar (paid, expected, on the
   card, the days under the threshold), the four tiles, the projected cash
   day by day (steps, the threshold across when it comes near), the next 30
