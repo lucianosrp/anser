@@ -338,6 +338,9 @@ pub fn table(cols: &[(&str, f32)], rows: Vec<Vec<Cell>>) -> View {
 
 /// [`table`] whose rows open something: `on(i)` for row i.
 pub fn table_with(cols: &[(&str, f32)], rows: Vec<Vec<Cell>>, on: Option<Rc<dyn Fn(usize)>>) -> View {
+    if crate::shell::compact() && !fits_phone(cols) {
+        return stacked(cols, rows, on);
+    }
     let col = |w: f32, t: Text| if w > 0. {
         view().w(px(w)).flex_shrink(1.0).min_w(px(w * 0.75)).items_end().child(t.text_right())
     } else {
@@ -354,6 +357,40 @@ pub fn table_with(cols: &[(&str, f32)], rows: Vec<Vec<Cell>>, on: Option<Rc<dyn 
                 .on_press(move |_: &PressEvent| f(i)))
             .children(r.into_iter().zip(cols).map(|((s, c), (_, w))| col(*w, text(s).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)
                 .text_color(c.unwrap_or(theme().foreground)))))
+    }))
+}
+
+/// Room for a table inside a card on the narrowest common phone.
+const PHONE_ROOM: f32 = 330.0;
+
+/// Do these columns fit a phone, none narrower than it wants? (The one of
+/// width 0 takes at least 110, and 10 goes between columns.)
+fn fits_phone(cols: &[(&str, f32)]) -> bool {
+    let wanted: f32 = cols.iter().map(|(_, w)| if *w > 0. { *w } else { 110. }).sum();
+    wanted + 10. * cols.len().saturating_sub(1) as f32 <= PHONE_ROOM
+}
+
+/// A table too wide for the phone: each row is its first cell as a title,
+/// then the figures under their labels, three a line (four when that is all
+/// of them, two if one is long).
+fn stacked(cols: &[(&str, f32)], rows: Vec<Vec<Cell>>, on: Option<Rc<dyn Fn(usize)>>) -> View {
+    let labels: Vec<String> = cols.iter().map(|c| c.0.to_string()).collect();
+    let long = rows.iter().any(|r| r.iter().skip(1).any(|c| c.0.chars().count() > 14));
+    let share = if long { 0.5 } else if cols.len() == 5 { 0.25 } else { 1. / 3. };
+    view().children(rows.into_iter().enumerate().map(|(i, r)| {
+        let on = on.clone();
+        let mut cells = r.into_iter();
+        let title = cells.next().map(|c| c.0).unwrap_or_default();
+        view().py(px(8.0)).gap(px(4.0))
+            .when(i > 0, |v| v.border_t_1().border_color(theme().border.opacity(0.6)))
+            .when_some(on, |v, f| v.cursor(Cursor::Pointer).rounded(ui::r(4.0)).hover(|s| s.bg(theme().muted.opacity(0.5)))
+                .on_press(move |_: &PressEvent| f(i)))
+            .child(text(title).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM))
+            .child(view().flex_row().flex_wrap().gap_y(px(4.0)).children(cells.zip(labels.iter().skip(1)).map(|((s, c), l)| {
+                view().w(relative(share)).pr(px(6.0))
+                    .child(ui::caption(l.clone()).number_of_lines(1u32))
+                    .child(text(s).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32).text_color(c.unwrap_or(theme().foreground)))
+            })))
     }))
 }
 
@@ -390,6 +427,12 @@ mod tests {
         assert_eq!(Tab::parse("Exposure"), Some(Tab::Allocation));
         assert_eq!(Tab::parse("jkb"), Some(Tab::Habits));
         assert_eq!(Tab::parse("nope"), None);
+    }
+
+    #[test]
+    fn narrow_tables_stay_tables_on_a_phone() {
+        assert!(fits_phone(&[("Holding", 0.), ("Value", 90.), ("Weight", 64.)]));
+        assert!(!fits_phone(&[("Holding", 0.), ("Vol 1y", 56.), ("Since buy", 72.), ("Worst", 64.), ("vs high", 60.)]));
     }
 
     #[test]

@@ -152,6 +152,17 @@ impl Pal {
         Pal { open: signal(false), query: signal(String::new()), sel: signal(0), res: signal(Rc::new(Results::default())), row: element_ref() }
     }
 
+    /// Open now (tracked); the browser's Back closes it (history.rs).
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn is_open(self) -> bool {
+        self.open.get()
+    }
+
+    #[cfg_attr(not(target_family = "wasm"), allow(dead_code))] // Back: history.rs
+    pub(crate) fn set_open(self, on: bool) {
+        self.open.set(on);
+    }
+
     /// Ctrl+K: open, or close when open.
     pub(crate) fn toggle(self, ui: Ui) {
         if self.open.get_untracked() {

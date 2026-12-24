@@ -221,10 +221,13 @@ cargo test --locked
   a sheet with every page), the gutter shrinks, the header loses its
   subtitle and gets the avatar. Checked in `--demo` at 500 x 800
   (`ANSER_DESKTOP_WINDOW=500x800` sets the first size): Overview, Spending,
-  Budgets, Travel, Transactions and Crypto fit; Investments (its tab strip and
-  the wide tables), Banks (the account card and the stale-export notice) and
-  Travel's header still run past the edge and need compact work; the other
-  pages were not looked at. The phone's safe areas (notch, home indicator)
+  Budgets, Travel, Transactions and Crypto fit. Investments fits at 390 x 844:
+  a table wider than the phone draws each row as a title with its figures
+  under their labels (`table_with`), and Holdings, "Where the value came from",
+  Recent trades, Every buy and Allocation's two target editors have rows of
+  their own for the phone. Banks (the account card and
+  the stale-export notice) and Travel's header still run past the edge and need
+  compact work; the other pages were not looked at. The phone's safe areas (notch, home indicator)
   are not handled.
 - **Accounts menu** (`src/accounts_menu.rs`): the brand in the sidebar (the
   avatar in the phone header) lists the accounts on this computer (a press
@@ -292,6 +295,14 @@ Run `desktop/scripts/build-web.sh` from the repository root. This packages
 NSH and sets the asset base for both `/` and `/app/`. Use the
 [deployment guide](../../DEPLOY.md#the-web-app) to install the result.
 Open `/app/?demo=1` for the demo or sign in to see your own data.
+
+Back and Forward (the browser's buttons and the phone's gesture) move between
+the app's pages (`src/history.rs`). Back first closes what is open over the
+page: a sheet or dialog (NSH's own doing), the palette, an open holding or
+trip, or the set-up wizard when it has an X. From the first page Back leaves.
+The address does not change, and the app's part of `history.state` is only the
+page's name and a number. A filter's own menu is not closed first; it goes with its page. The
+native app has none of this.
 
 How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 

@@ -131,16 +131,19 @@ fn hero(b: &Bundle, m: &Model, inv: Inv) -> View {
     if let Some(w) = m.p.msci {
         bench.push(("MSCI World (URTH)".into(), w));
     }
-    let cell = |v: Option<f64>, strong: bool| text(pct_opt(v)).w(px(88.0)).flex_shrink(1.0).min_w(px(56.0)).text_right().text_size(px(ts::BODY)).tabular_nums()
+    // on the phone narrower columns, so "Since May 24" keeps its month
+    let (name_w, fig_w, since_w) = if crate::shell::compact() { (96.0, 56.0, 88.0) } else { (110.0, 88.0, 88.0) };
+    let cell = |v: Option<f64>, strong: bool, w: f32| text(pct_opt(v)).w(px(w)).flex_shrink(1.0).min_w(px(56.0)).text_right().text_size(px(ts::BODY)).tabular_nums()
         .font_weight(if strong { FontWeight::MEDIUM } else { FontWeight::NORMAL }).text_color(tone_opt(v));
     let grid = view().gap(px(4.0))
         .child(view().flex_row().gap(px(8.0))
-            .child(view().flex_1().min_w(px(110.0)).child(ui::eyebrow("Time-weighted")))
-            .children(["Month", "YTD", &format!("Since {first}")].map(|h| ui::eyebrow(h.to_string()).w(px(88.0)).flex_shrink(1.0).min_w(px(56.0)).text_right())))
+            .child(view().flex_1().min_w(px(name_w)).child(ui::eyebrow("Time-weighted")))
+            .children([("Month".to_string(), fig_w), ("YTD".to_string(), fig_w), (format!("Since {first}"), since_w)]
+                .map(|(h, w)| ui::eyebrow(h).w(px(w)).flex_shrink(1.0).min_w(px(w.min(56.0))).text_right())))
         .children(bench.iter().enumerate().map(|(i, (name, p))| view().flex_row().gap(px(8.0))
-            .child(text(name.clone()).flex_1().min_w(px(110.0)).text_size(px(ts::BODY)).number_of_lines(1u32)
+            .child(text(name.clone()).flex_1().min_w(px(name_w)).text_size(px(ts::BODY)).number_of_lines(1u32)
                 .text_color(if i == 0 { theme().foreground } else { theme().muted_foreground }))
-            .child(cell(p.month, i == 0)).child(cell(p.ytd, i == 0)).child(cell(p.since, i == 0))));
+            .child(cell(p.month, i == 0, fig_w)).child(cell(p.ytd, i == 0, fig_w)).child(cell(p.since, i == 0, since_w))));
     let ytd_gap = m.p.twr.ytd.zip(m.p.spx.ytd).map(|(a, s)| a - s);
     let sym = fmt::sym();
     let line = format!(
@@ -265,7 +268,7 @@ fn milestones(m: &Model, inv: Inv) -> View {
                     line)))
                 .child(return_stepper(inv)))
             .child(view().flex_row().flex_wrap().gap(px(sp::GRID)).children(tiles))
-            .child(ui::caption(format!("Pace: {} a month, the last 6 months' average. Value now: {}.", fmt::money(monthly), fmt::money(value))))
+            .child(ui::caption_wrap(format!("Pace: {} a month, the last 6 months' average. Value now: {}.", fmt::money(monthly), fmt::money(value))))
     }))
 }
 
@@ -391,12 +394,25 @@ fn trades(ledger: &Ledger) -> View {
     let rows = list.iter().map(|e| {
         let buy = e.description.starts_with("Buy");
         let amount = e.hkd.unwrap_or(e.amount).abs();
-        view().flex_row().items_center().gap(px(12.0)).py(px(6.0)).border_t_1().border_color(theme().border)
-            .child(ui::caption(crate::store::day_label(&e.date)).w(px(56.0)).flex_shrink_0())
-            .child(view().w(px(44.0)).flex_shrink_0().child(ui::chip(if buy { "Buy" } else { "Sell" }, if buy { ui::money_in() } else { ui::money_out() })))
+        let date = ui::caption(crate::store::day_label(&e.date));
+        let chip = view().w(px(44.0)).flex_shrink_0().child(ui::chip(if buy { "Buy" } else { "Sell" }, if buy { ui::money_in() } else { ui::money_out() }));
+        let what = text(e.description.split_once(' ').map(|x| x.1).unwrap_or(&e.description).to_string()).text_size(px(ts::BODY));
+        let amount = text(fmt::money(amount)).w(px(110.0)).flex_shrink(1.0).min_w(px(80.0)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32);
+        let row = view().flex_row().items_center().py(px(6.0)).border_t_1().border_color(theme().border);
+        // on the phone the date goes under what was traded
+        if crate::shell::compact() {
+            return row.gap(px(8.0))
+                .child(chip)
+                .child(logo::tile(logo::for_entry(e), 20.0))
+                .child(view().flex_1().min_w(px(0.0)).child(what).child(date))
+                .child(amount.w(px(80.0)));
+        }
+        row.gap(px(12.0))
+            .child(date.w(px(56.0)).flex_shrink_0())
+            .child(chip)
             .child(logo::tile(logo::for_entry(e), 20.0))
-            .child(text(e.description.split_once(' ').map(|x| x.1).unwrap_or(&e.description).to_string()).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
-            .child(text(fmt::money(amount)).w(px(110.0)).flex_shrink(1.0).min_w(px(80.0)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32))
+            .child(what.flex_1().min_w(px(0.0)).number_of_lines(1u32))
+            .child(amount)
     }).collect::<Vec<_>>();
     view().gap(px(8.0))
         .child(ui::section("Recent trades", if fx_hidden > 0 { "newest first · currency conversions hidden" } else { "newest first" }))

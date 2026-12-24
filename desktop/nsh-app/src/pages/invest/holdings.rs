@@ -91,6 +91,40 @@ fn sorted<'a>(rows: &[&'a Holding], (sort, desc): (Sort, bool)) -> Vec<&'a Holdi
     v
 }
 
+/// The mark, the name (tagged when it has the buys analysis) and what it is.
+fn name_cell(m: &Model, h: &Holding, has_plan: bool) -> View {
+    let proxy = h.proxy.as_deref().map(|p| if p == "held at cost" { format!(" · {p}") } else { format!(" · returns via {p}") }).unwrap_or_default();
+    view().flex_row().flex_1().min_w(px(120.0)).items_center().gap(px(8.0))
+        .child(mark(m, h, 22.0))
+        .child(view().flex_1().min_w(px(0.0))
+            .child(view().flex_row().items_center().gap(px(6.0))
+                .child(text(short(h)).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).number_of_lines(1u32))
+                .when(has_plan, |v| v.child(ui::tag("buys"))))
+            .child(ui::caption_wrap(format!("{}{proxy}", subtitle(m, h)))))
+}
+
+/// A holding on the phone: name and value, then gain, weight and returns.
+fn compact_row(m: &Model, h: &Holding, weight: f64, has_plan: bool, token: &'static str) -> View {
+    let figure = |label: &str, value: String, color: AdaptiveColor| view().flex_row().gap(px(3.0))
+        .child(ui::caption(label.to_string()))
+        .child(text(value).text_size(px(ts::CAPTION)).tabular_nums().text_color(color));
+    view().gap(px(4.0)).py(px(8.0)).px(px(4.0)).rounded(ui::r(6.0)).border_t_1().border_color(theme().border)
+        .cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent))
+        .child(view().flex_row().items_center().gap(px(8.0))
+            .child(name_cell(m, h, has_plan))
+            .child(view().flex_shrink_0().items_end()
+                .child(text(fmt::compact(h.value_hkd)).text_size(px(ts::BODY)).tabular_nums())
+                .child(text(format!("{} {}", fmt::compact(h.gain_hkd()), pct_opt(h.gain_pct()))).text_size(px(ts::CAPTION)).tabular_nums()
+                    .text_color(ui::signed_color(h.gain_hkd())))))
+        .child(view().flex_row().items_center().gap(px(10.0)).pl(px(30.0))
+            .child(figure("weight", format!("{weight:.1}%"), theme().foreground))
+            .child(figure("1M", pct_opt(h.ret_1m), tone_opt(h.ret_1m)))
+            .child(figure("YTD", pct_opt(h.ret_ytd), tone_opt(h.ret_ytd)))
+            .child(view().flex_1())
+            .child(view().w(px(56.0)).h(px(18.0)).flex_shrink(1.0)
+                .when(h.spark.len() >= 2, |v| v.child(ui::sparkline(&h.spark, token, 18.0)))))
+}
+
 fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
     let total: f64 = rows.iter().map(|h| h.value_hkd).sum();
     let weight = |h: &Holding| if total > 0. { h.value_hkd / total * 100. } else { 0. };
@@ -127,29 +161,35 @@ fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
         }
     };
     let num = |s: String, w: f32| text(s).w(px(w)).flex_shrink(1.0).min_w(px(w * 0.75)).text_right().text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32);
-    let header = view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
+    let compact = crate::shell::compact();
+    // the phone has no columns to head: the sorts are a line of their own
+    let header = if compact {
+        let sorts = [("Name", Sort::Name), ("Value", Sort::Value), ("Gain", Sort::Gain), ("1M", Sort::M1), ("YTD", Sort::Ytd)];
+        view().flex_row().flex_wrap().pb(px(2.0)).children(sorts.map(|(l, s)| {
+            head_cell(l, Some(s), Some(58.)).h(px(crate::shell::TOUCH)).justify_center().items_center()
+        }))
+    } else {
+        view().flex_row().gap(px(10.0)).pb(px(6.0)).border_b_1().border_color(theme().border)
         .child(head_cell("Holding", Some(Sort::Name), None))
         .child(head_cell("Value", Some(Sort::Value), Some(90.)))
         .child(head_cell("Weight", None, Some(56.)))
         .child(head_cell("Gain", Some(Sort::Gain), Some(130.)))
         .child(head_cell("1M", Some(Sort::M1), Some(60.)))
         .child(head_cell("YTD", Some(Sort::Ytd), Some(60.)))
-        .child(head_cell("3 months", None, Some(76.)));
+        .child(head_cell("3 months", None, Some(76.)))
+    };
     let body = sorted(rows, order).into_iter().map(|h| {
         let k = key(h);
         let has_plan = m.dca_of(h).is_some();
         let token = h.account.map(super::account_token).unwrap_or("primary");
+        if compact {
+            return compact_row(m, h, weight(h), has_plan, token)
+                .on_press(move |_: &PressEvent| inv.holding.set(Some(k.clone())));
+        }
         view().flex_row().items_center().gap(px(10.0)).py(px(7.0)).px(px(4.0)).rounded(ui::r(6.0)).border_t_1().border_color(theme().border)
             .cursor(Cursor::Pointer).hover(|s| s.bg(theme().accent))
             .on_press(move |_: &PressEvent| inv.holding.set(Some(k.clone())))
-            .child(view().flex_row().flex_1().min_w(px(120.0)).items_center().gap(px(8.0))
-                .child(mark(m, h, 22.0))
-                .child(view().flex_1().min_w(px(0.0))
-                    .child(view().flex_row().items_center().gap(px(6.0))
-                        .child(text(short(h)).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).number_of_lines(1u32))
-                        .when(has_plan, |v| v.child(ui::tag("buys"))))
-                    .child(ui::caption(format!("{}{}", subtitle(m, h),
-                        h.proxy.as_deref().map(|p| if p == "held at cost" { format!(" · {p}") } else { format!(" · returns via {p}") }).unwrap_or_default())))))
+            .child(name_cell(m, h, has_plan))
             .child(num(fmt::compact(h.value_hkd), 90.))
             .child(num(format!("{:.1}%", weight(h)), 56.).text_color(theme().muted_foreground))
             .child(num(format!("{} {}", fmt::compact(h.gain_hkd()), pct_opt(h.gain_pct())), 130.).text_color(ui::signed_color(h.gain_hkd())))
@@ -226,7 +266,11 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
             .child(mark(m, h, 36.0))
             .child(view().flex_1().min_w(px(0.0)).gap(px(2.0))
                 .child(text(short(h)).text_size(px(ts::TITLE + 2.0)).font_weight(FontWeight::SEMIBOLD).number_of_lines(1u32))
-                .child(ui::caption(if short(h) == h.name { subtitle(m, h) } else { format!("{} · {}", h.name, subtitle(m, h)) }))))
+                .child({
+                    let about = if short(h) == h.name { subtitle(m, h) } else { format!("{} · {}", h.name, subtitle(m, h)) };
+                    // the phone wraps a fund's long name
+                    if crate::shell::compact() { ui::caption_wrap(about) } else { ui::caption(about) }
+                })))
         .child(figure("value", fmt::money(h.value_hkd), theme().foreground))
         .child(figure(&format!("gain {}", pct_opt(h.gain_pct())), fmt::signed_money(h.gain_hkd()), ui::signed_color(h.gain_hkd())))
         .child(figure("of everything", format!("{:.1}%", if total > 0. { h.value_hkd / total * 100. } else { 0. }), theme().foreground))

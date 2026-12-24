@@ -24,6 +24,7 @@ pub mod downloads;
 #[cfg(not(target_family = "wasm"))]
 pub mod formats;
 pub mod fmt;
+pub mod history;
 pub mod icon;
 pub mod logo;
 pub mod map;
@@ -376,6 +377,9 @@ pub fn App() -> impl IntoElement {
     // the profile, for the avatar in the sidebar (Settings › Account reuses it)
     ui.set.acct.refresh();
     ui.dl.start();
+    // the browser's Back and Forward walk the pages
+    #[cfg(target_family = "wasm")]
+    history::install(ui);
     app_window()
         .id("main")
         .title("Anser")

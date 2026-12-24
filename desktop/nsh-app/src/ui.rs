@@ -184,7 +184,11 @@ fn section_with(label: &str, caption_text: &str, explain: Option<&str>) -> View 
         .when(term, |d| d.child(rule(false)))
         .child(title)
         .when_some(explain, |d, e| d.child(info(e.to_owned(), if term { 12.0 } else { 13.0 })))
-        .child(caption(SharedString::from(caption_text.to_owned())).flex_shrink(1.0).min_w(px(0.0)))
+        .child(if crate::shell::compact() {
+            caption_wrap(caption_text.to_owned()).flex_1().min_w(px(0.0))
+        } else {
+            caption(SharedString::from(caption_text.to_owned())).flex_shrink(1.0).min_w(px(0.0))
+        })
         .when(term, |d| d.flex_1().child(rule(true)))
 }
 
@@ -365,7 +369,8 @@ impl Tile {
             Some(explain) => eyebrow_info(self.label, explain),
             None => view().child(eyebrow(self.label)),
         };
-        let value = text(self.value).text_size(px(ts::FIGURE)).line_height(px(28.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().number_of_lines(1u32);
+        let value = text(self.value).text_size(px(ts::FIGURE)).line_height(px(28.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums()
+            .number_of_lines(if crate::shell::compact() { 2u32 } else { 1 });
         let open = self.open;
         card()
             .flex_1()
@@ -381,7 +386,8 @@ impl Tile {
                 Some(c) => value.text_color(c),
                 None => value,
             })
-            .when_some(self.sub, |d, s| d.child(caption(s)))
+            // the phone's tiles are narrow: the line wraps rather than cuts
+            .when_some(self.sub, |d, s| d.child(if crate::shell::compact() { caption_wrap(s) } else { caption(s) }))
             .when_some(self.spark, |d, (vals, color)| d.child(view().mt(px(4.0)).child(sparkline(&vals, color, 30.0))))
     }
 }
