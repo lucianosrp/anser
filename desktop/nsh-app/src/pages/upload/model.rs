@@ -41,6 +41,9 @@ pub struct Preview {
     /// rows ingest would add
     pub new: usize,
     pub near_dupes: usize,
+    /// a list of names for payments: how many are tied to a payment the
+    /// account already has, and how many wait for its file
+    pub names: Option<(usize, usize)>,
     pub range: Option<(String, String)>,
 }
 
@@ -241,6 +244,7 @@ pub fn kind_label(spec: &anser_engine::sources::SourceSpec) -> &'static str {
         (Kind::Bank, _) => "bank",
         (Kind::CryptoWallet, _) => "crypto",
         (Kind::FundUnits, _) => "fund units",
+        (Kind::Details, _) => "names",
     }
 }
 
@@ -316,6 +320,7 @@ pub fn parse_one(path: &Path, replica: &Path, scratch: &Scratch) -> (Option<Stri
                 rows: load.rows,
                 new: load.added,
                 near_dupes: load.near_dupes,
+                names: (pf.source.kind == Kind::Details).then_some((load.matched, load.waiting)),
                 range: pf.range,
             }),
         ),
@@ -394,7 +399,7 @@ mod tests {
     use super::*;
 
     fn preview(rows: usize, new: usize) -> Preview {
-        Preview { source: "n26".into(), label: "N26".into(), kind: "bank", rows, new, near_dupes: 0, range: None }
+        Preview { source: "n26".into(), label: "N26".into(), kind: "bank", rows, new, near_dupes: 0, names: None, range: None }
     }
 
     fn scratch_dir(tag: &str) -> PathBuf {

@@ -39,6 +39,10 @@ pub struct SourceSummary {
     pub near_dupes: usize,
     /// rows dropped as the twin of a legacy-export row (see LEGACY_TWINS)
     pub legacy_twins: usize,
+    /// a list of names for payments (never booked): its rows tied to a payment
+    /// already held, and those still waiting for the account's own file
+    pub names_matched: usize,
+    pub names_waiting: usize,
     /// files that could not be read or parsed: logged, left out of
     /// ingested_files (tried again next run), the rest still ingested
     pub files_failed: usize,
@@ -331,6 +335,11 @@ pub struct FileLoad {
     pub near_dupes: usize,
     /// rows dropped as the twin of a legacy-export row (not in `added`)
     pub legacy_twins: usize,
+    /// a list that only describes payments (never booked, `added` is 0): its
+    /// rows now tied to a payment the account has, and those still waiting
+    /// for the account's own file
+    pub matched: usize,
+    pub waiting: usize,
 }
 
 /// Load one file's parsed rows through every dedupe layer: raw_hash /
@@ -383,6 +392,12 @@ pub fn load_parsed(conn: &Connection, spec: &SourceSpec, parsed: Parsed, file_na
         // the HSBC CSV export. PK on the confirmation ref dedups overlapping
         // SMS backups.
         (Kind::FundUnits, Parsed::FundUnits(rows)) => db::upsert_fund_subscriptions(conn, &rows)?,
+        // names for payments of another source: kept and tied, never booked
+        (Kind::Details, Parsed::Details(rows)) => {
+            let linked = crate::details::load(conn, &rows)?;
+            (load.matched, load.waiting) = (linked.matched, linked.waiting);
+            0
+        }
         (Kind::CryptoWallet, Parsed::Crypto(rows)) => {
             let events: Vec<db::Event> = rows
                 .into_iter()
@@ -395,6 +410,10 @@ pub fn load_parsed(conn: &Connection, spec: &SourceSpec, parsed: Parsed, file_na
         }
         (kind, _) => anyhow::bail!("{key}: parser output does not match kind {kind:?}"),
     };
+    // new rows of an account may be the payments a list was waiting for
+    if spec.kind == Kind::Bank && load.added > 0 {
+        crate::details::link(conn, key)?;
+    }
     Ok(load)
 }
 
@@ -496,6 +515,8 @@ pub fn run_ingest_dir(conn: &Connection, dir: &Path) -> Result<Vec<(String, Sour
             let load = load_parsed(conn, source.spec(), parsed, &file_name, now_ms)?;
             sum.near_dupes += load.near_dupes;
             sum.legacy_twins += load.legacy_twins;
+            sum.names_matched += load.matched;
+            sum.names_waiting += load.waiting;
             let file_added = load.added;
             sum.rows_added += file_added;
             // rows_added per file makes dedup visible on the Upload page --

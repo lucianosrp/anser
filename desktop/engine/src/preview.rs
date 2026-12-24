@@ -102,6 +102,7 @@ pub fn date_range(parsed: &Parsed) -> Option<(String, String)> {
     let days: Vec<String> = match parsed {
         Parsed::Bank(rows) => rows.iter().map(|r| r.txn_date.chars().take(10).collect()).collect(),
         Parsed::FundUnits(rows) => rows.iter().map(|r| r.trade_date.chars().take(10).collect()).collect(),
+        Parsed::Details(rows) => rows.iter().map(|r| r.date.chars().take(10).collect()).collect(),
         Parsed::Crypto(rows) => rows
             .iter()
             .filter_map(|r| chrono::DateTime::from_timestamp_millis(r.ts))

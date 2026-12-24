@@ -64,7 +64,7 @@ use crate::logo;
 use crate::store::{self, Store};
 use crate::ui::{self, Btn, sp, ts};
 use crate::zoom::px;
-use model::{FileRow, Queue, Scratch, Sent, Stage, plural};
+use model::{FileRow, Preview, Queue, Scratch, Sent, Stage, plural};
 
 const HISTORY: usize = 12;
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -549,6 +549,8 @@ fn status(row: &FileRow, up: Up) -> View {
 fn lines(row: &FileRow, held: bool) -> (String, Option<(String, AdaptiveColor)>) {
     let muted = theme().muted_foreground;
     let what = match row.stage.preview() {
+        // a list of names books nothing: say what it does
+        Some(Preview { label, names: Some((matched, _)), .. }) => anser_core::sources::told(label, *matched),
         Some(p) => {
             let mut parts = vec![p.label.clone(), p.kind.to_string(), plural(p.rows, "row")];
             parts.extend(model::range_label(&p.range));
@@ -559,7 +561,9 @@ fn lines(row: &FileRow, held: bool) -> (String, Option<(String, AdaptiveColor)>)
     let result = match &row.stage {
         Stage::Queued => Some(("waiting for a free core".into(), muted)),
         Stage::Parsing => Some(("reading and checking against the local replica…".into(), muted)),
-        Stage::Parsed(p) if p.new == 0 => Some(("nothing new: every row is already known".into(), muted)),
+        Stage::Parsed(Preview { names: Some((_, waiting)), .. }) | Stage::Uploading(Preview { names: Some((_, waiting)), .. })
+            if *waiting > 0 && !held => Some((anser_core::sources::waiting_line(*waiting), muted)),
+        Stage::Parsed(p) if p.names.is_none() && p.new == 0 => Some(("nothing new: every row is already known".into(), muted)),
         Stage::Parsed(_) if held => Some(("held for you: press Upload to send it, or Skip".into(), muted)),
         Stage::Parsed(_) => Some(("waiting to upload".into(), muted)),
         Stage::Uploading(_) => Some(("sending to the server…".into(), muted)),
@@ -592,8 +596,8 @@ fn file_row(row: &FileRow, up: Up, hooks: Hooks, last: bool) -> View {
     let counts = row.stage.preview().map(|p| {
         view().flex_row().items_center().gap(px(6.0))
             .when(p.rows == 0, |d| d.child(ui::tag("no rows")))
-            .when(p.new > 0, |d| d.child(ui::chip(format!("{} new", fmt::count(p.new as f64)), ui::money_in())))
-            .when(p.known() > 0, |d| d.child(ui::tag(format!("{} known", fmt::count(p.known() as f64)))))
+            .when(p.names.is_none() && p.new > 0, |d| d.child(ui::chip(format!("{} new", fmt::count(p.new as f64)), ui::money_in())))
+            .when(p.names.is_none() && p.known() > 0, |d| d.child(ui::tag(format!("{} known", fmt::count(p.known() as f64)))))
     });
     let mut r = view()
         .flex_row()

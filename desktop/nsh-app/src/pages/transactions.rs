@@ -591,6 +591,9 @@ fn detail_body(s: &Rc<Store>, ix: usize, e: &Entry, txn: Txn) -> View {
     let mut fields = view()
         .child(field("Date", value(e.date.clone()).tabular_nums()))
         .child(field("Description", value(fmt::description(e))))
+        // the bank's own list of transfers names them in full; the description
+        // stays as it is, because the rules match on it
+        .when(!e.detail.is_empty(), |d| d.child(field("Details", value(e.detail.clone()))))
         .child(field("Category", category::label(&e.category)))
         .child(field("Source", value(format!("{} · {}", e.kind.label(), e.source))));
     if !e.account.is_empty() {
@@ -693,7 +696,7 @@ mod tests {
         Entry {
             kind, date: "2026-03-01".into(), source: "s".into(), account: String::new(), description: description.into(),
             category: String::new(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1., haystack: String::new(),
-            raw_hash: raw_hash.into(), part: 0,
+            raw_hash: raw_hash.into(), part: 0, detail: String::new(),
         }
     }
 
@@ -747,7 +750,7 @@ mod tests {
             l.entries.push(Entry {
                 kind: Kind::Card, date: d.into(), source: String::new(), account: String::new(), description: String::new(),
                 category: String::new(), amount: h, currency: "HKD".into(), hkd: Some(h), share: 1., haystack: String::new(),
-                raw_hash: String::new(), part: 0,
+                raw_hash: String::new(), part: 0, detail: String::new(),
             });
         }
         let mut rows = vec![0, 1, 2];

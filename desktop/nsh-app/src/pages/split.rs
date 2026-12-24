@@ -489,7 +489,7 @@ mod tests {
     fn a_payment_is_its_pieces_and_the_rest_keeps_the_share() {
         let e = |part: u32, amount: f64, cat: &str, share: f64| Entry {
             kind: Kind::Bank, date: "2026-03-01".into(), source: "hsbc".into(), account: String::new(), description: "Acme Homes".into(),
-            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share, haystack: String::new(), raw_hash: "p".into(), part,
+            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share, haystack: String::new(), raw_hash: "p".into(), part, detail: String::new(),
         };
         let l = Ledger { entries: vec![e(0, -1300.0, "Rent", 0.5), e(1, -1200.0, "Deposit", 1.0), Entry { raw_hash: "q".into(), ..e(0, -5.0, "Dining", 1.0) }], ..Default::default() };
         let p = Payment::of(&l, &l.entries[1]).unwrap();

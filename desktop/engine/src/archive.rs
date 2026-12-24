@@ -256,6 +256,10 @@ fn apply_scope(conn: &Connection, scope: &Scope) -> Result<()> {
         if !list.iter().any(|s| s == "hsbc_sms") {
             conn.execute_batch("DELETE FROM fund_subscriptions")?;
         }
+        // names of a payment go with the payment's source
+        if has_table(conn, "main", "txn_details") {
+            conn.execute_batch(&format!("DELETE FROM txn_details WHERE source NOT IN ({inl})"))?;
+        }
     }
     if scope.dated() {
         let from = scope.from.as_deref().unwrap_or("0000-01-01");
@@ -278,6 +282,9 @@ fn apply_scope(conn: &Connection, scope: &Scope) -> Result<()> {
             conn.execute(&format!("DELETE FROM ibkr_income WHERE {}", d("date")), [])?;
         }
         conn.execute(&format!("DELETE FROM fund_subscriptions WHERE {}", d("trade_date")), [])?;
+        if has_table(conn, "main", "txn_details") {
+            conn.execute(&format!("DELETE FROM txn_details WHERE {}", d("date")), [])?;
+        }
         crate::bankfeed::merge::cut(conn, None, Some((from, to)))?;
         // the originals don't come along (they hold rows outside the range):
         // a stale ingest record would keep them from ever being ingested
@@ -946,6 +953,9 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
     if has_table(&conn, "src", "ibkr_income") {
         conn.execute_batch(db::IBKR_INCOME_SCHEMA)?;
     }
+    if has_table(&conn, "src", "txn_details") {
+        conn.execute_batch(crate::details::SCHEMA)?;
+    }
 
     let tx = conn.transaction()?;
     let c: &Connection = &tx;
@@ -954,7 +964,7 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         "crypto_balance_snapshots", "fx_rates", "ibkr_trades", "ibkr_positions", "ibkr_cash", "ibkr_nav", "ibkr_cash_flows",
         "ibkr_income", "fund_subscriptions", "category_rules", "txn_overrides", "profile", "user_settings", "categories", "app_meta",
         "investment_accounts", "instruments", "bank_accounts", "bank_ledgers", "bank_days", "bank_rows",
-        "bank_hidden", "bank_renamed",
+        "bank_hidden", "bank_renamed", "txn_details",
     ].into_iter().collect();
     let src_tables = tables(c, "src")?;
     for t in &src_tables {
@@ -999,9 +1009,17 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         rep.tables.push(TableReport { table: "bank_rows".into(), added, skipped, conflicts: vec![] });
     }
     for table in ["ingested_files", "crypto_prices_monthly", "equity_prices", "crypto_raw_sources", "crypto_balance_snapshots", "fx_rates",
-                  "ibkr_trades", "ibkr_nav", "ibkr_cash_flows", "ibkr_income", "fund_subscriptions"] {
+                  "ibkr_trades", "ibkr_nav", "ibkr_cash_flows", "ibkr_income", "fund_subscriptions", "txn_details"] {
         if has(table) && has_table(c, "main", table) {
             rep.tables.push(or_ignore(c, table, &[], "")?);
+        }
+    }
+    // the archive's names may belong to payments this tree has under another
+    // key, or only now: tie them again against what is here
+    if has("txn_details") && has_table(c, "main", "txn_details") {
+        let sources: Vec<String> = c.prepare("SELECT DISTINCT source FROM main.txn_details")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for source in sources {
+            crate::details::link(c, &source)?;
         }
     }
     if has("crypto_events") {

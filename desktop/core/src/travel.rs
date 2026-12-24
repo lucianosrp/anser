@@ -892,7 +892,7 @@ mod tests {
             currency: ccy.into(),
             hkd: Some(hkd),
             share: 1.0,
-            haystack: desc.to_lowercase(), raw_hash: String::new(), part: 0,
+            haystack: desc.to_lowercase(), raw_hash: String::new(), part: 0, detail: String::new(),
         }
     }
     fn card(date: &str, desc: &str, cat: &str, hkd: f64) -> Entry {

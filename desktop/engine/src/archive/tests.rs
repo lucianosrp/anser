@@ -615,3 +615,63 @@ fn a_payments_split_travels_in_an_archive_and_an_older_one_has_none() {
     assert_eq!(split_of(&c_tree, "h1"), Some(Some(parts)), "...unless the archive is preferred");
     let _ = std::fs::remove_dir_all(root);
 }
+
+fn names_of(t: &Tree) -> Vec<(String, Option<String>)> {
+    let c = Connection::open(&t.db).unwrap();
+    if !crate::details::exists(&c) {
+        return vec![];
+    }
+    let mut st = c.prepare("SELECT text, raw_hash FROM txn_details ORDER BY text").unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(|r| r.unwrap()).collect()
+}
+
+#[test]
+fn the_names_of_payments_travel_in_an_archive_and_follow_the_scope() {
+    let root = tmp("names");
+    let a_tree = seed(&root.join("a"), 0);
+    {
+        let c = db::connect(&a_tree.db).unwrap();
+        // shop 0 is on 2026-01-10 for 10.00
+        let rows = [crate::sources::DetailRow {
+            describes: "hsbc".into(), date: "2026-01-09".into(), amount: -10.0, currency: "HKD".into(), text: "To Shop 0 Limited 00-1234567".into(),
+        }];
+        assert_eq!(crate::details::load(&c, &rows).unwrap().matched, 1);
+    }
+    let named = vec![("To Shop 0 Limited 00-1234567".to_string(), Some("h0".to_string()))];
+    assert_eq!(names_of(&a_tree), named);
+    let full = open(&export_bytes(&a_tree, &ExportOpts::default(), &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+
+    let fresh = tree(&root.join("fresh"));
+    import(&full, &fresh, ImportOpts { mode: Mode::Fresh, dry_run: false, prefer_archive: false }).unwrap();
+    assert_eq!(names_of(&fresh), named);
+
+    // merged into a tree from before the list was read: the table comes over, tied to its payment
+    let b_tree = seed(&root.join("b"), 0);
+    assert_eq!(names_of(&b_tree), vec![]);
+    let merge = ImportOpts { mode: Mode::Merge, dry_run: false, prefer_archive: false };
+    let rep = import(&full, &b_tree, merge).unwrap();
+    assert_eq!(rep.table("txn_details").unwrap().added, 1);
+    assert_eq!(names_of(&b_tree), named);
+    assert_eq!(import(&full, &b_tree, merge).unwrap().added(), 0, "again: nothing new");
+
+    // the names go with their source and their dates
+    let scoped = |scope: Scope| {
+        let o = ExportOpts { scope, ..Default::default() };
+        let a = open(&export_bytes(&a_tree, &o, &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+        let t = tree(&root.join(format!("s{}", rand_tag(&a))));
+        import(&a, &t, ImportOpts { mode: Mode::Fresh, ..merge }).unwrap();
+        names_of(&t)
+    };
+    assert_eq!(scoped(Scope { sources: vec!["hsbc".into()], ..Default::default() }), named);
+    assert_eq!(scoped(Scope { sources: vec!["n26".into()], ..Default::default() }), vec![]);
+    assert_eq!(scoped(Scope { from: Some("2026-01-01".into()), to: Some("2026-01-31".into()), ..Default::default() }), named);
+    assert_eq!(scoped(Scope { from: Some("2026-02-01".into()), ..Default::default() }), vec![]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn rand_tag(a: &Archive) -> String {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    let _ = a;
+    N.fetch_add(1, Ordering::Relaxed).to_string()
+}

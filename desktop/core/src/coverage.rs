@@ -169,7 +169,7 @@ mod tests {
     fn row(source: &str, date: &str) -> Entry {
         Entry { kind: Kind::Bank, date: date.into(), source: source.into(), account: String::new(), description: String::new(),
                 category: String::new(), amount: -1., currency: "HKD".into(), hkd: Some(-1.), share: 1., haystack: String::new(),
-                raw_hash: String::new(), part: 0 }
+                raw_hash: String::new(), part: 0, detail: String::new() }
     }
 
     fn caps(sources: Vec<CapSource>) -> Capabilities {

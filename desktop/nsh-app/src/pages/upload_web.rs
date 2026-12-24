@@ -87,6 +87,11 @@ fn checked(f: &Value) -> Checked {
     let ok = f["ok"].as_bool().unwrap_or(false);
     let detail = if ok {
         let range = f["range"].as_array().filter(|r| r.len() == 2).map(|r| format!(", {} to {}", r[0].as_str().unwrap_or(""), r[1].as_str().unwrap_or(""))).unwrap_or_default();
+        if f["names"].as_bool().unwrap_or(false) {
+            let (matched, waiting) = (f["matched"].as_u64().unwrap_or(0) as usize, f["waiting"].as_u64().unwrap_or(0) as usize);
+            let waits = if waiting > 0 { format!(", {}", anser_core::sources::waiting_line(waiting)) } else { String::new() };
+            return Checked { name: f["name"].as_str().unwrap_or("").to_owned(), ok, detail: format!("{}{waits}{range}", anser_core::sources::told(f["label"].as_str().unwrap_or(""), matched)) };
+        }
         let new = f["new"].as_u64().unwrap_or(0);
         let new = if new == 0 { "nothing new".to_owned() } else { format!("{new} new") };
         format!("{}: {} rows, {new}{range}", f["label"].as_str().unwrap_or(""), f["rows"].as_u64().unwrap_or(0))

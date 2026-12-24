@@ -30,6 +30,9 @@ pub fn run(args: &[String]) -> anyhow::Result<()> {
             if s.legacy_twins > 0 {
                 extra += &format!(", {} already in the legacy export skipped", s.legacy_twins);
             }
+            if s.names_matched + s.names_waiting > 0 {
+                extra += &format!(", full names for {} payment(s), {} waiting for the account's file", s.names_matched, s.names_waiting);
+            }
             println!("  {key:16} +{} file(s), +{} row(s){extra}", s.files_new, s.rows_added);
         }
     }

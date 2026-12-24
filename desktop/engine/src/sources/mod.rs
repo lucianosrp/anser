@@ -8,6 +8,7 @@
 //!                  amount/balance (None = null), description, dedup
 //!   FundUnits   -> FundRow (HSBC unit-trust executions)
 //!   CryptoWallet-> CryptoRow: ts (unix ms), asset, delta, usd, kind, detail
+//!   Details     -> DetailRow: text for payments another source has (not booked)
 //!
 //! The API sources (Binance, OKX, IBKR) are fetchers and live in fetch/.
 
@@ -22,6 +23,7 @@ pub mod format;
 pub mod grid;
 pub mod hsbc;
 pub mod hsbc_card;
+pub mod hsbc_fps;
 pub mod hsbc_sms;
 pub mod mox;
 pub mod n26;
@@ -36,6 +38,8 @@ pub enum Kind {
     Bank,
     FundUnits,
     CryptoWallet,
+    /// rows that describe payments of another source and are never booked
+    Details,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -123,11 +127,24 @@ pub struct CryptoRow {
     pub detail: String,
 }
 
+/// What a list of payments says about one of another source: the full name,
+/// where the account's own export cut it off.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DetailRow {
+    /// the source whose payments it describes ('hsbc')
+    pub describes: String,
+    pub date: String,
+    pub amount: f64,
+    pub currency: String,
+    pub text: String,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Parsed {
     Bank(Vec<BankRow>),
     FundUnits(Vec<FundRow>),
     Crypto(Vec<CryptoRow>),
+    Details(Vec<DetailRow>),
 }
 
 impl Parsed {
@@ -137,6 +154,7 @@ impl Parsed {
             Parsed::Bank(r) => r.len(),
             Parsed::FundUnits(r) => r.len(),
             Parsed::Crypto(r) => r.len(),
+            Parsed::Details(r) => r.len(),
         }
     }
 
@@ -166,6 +184,7 @@ pub fn code_sources() -> Vec<Box<dyn FileSource>> {
         Box::new(n26::N26Source),
         Box::new(hsbc_card::HsbcCardSource), // credit card: transaction-history CSV + e-Statement PDFs
         Box::new(hsbc::HsbcSource),
+        Box::new(hsbc_fps::HsbcFpsSource), // the FPS transfers alone: names for the payments above
         Box::new(mox::MoxSource),          // Mox HK monthly statement PDFs
         Box::new(hsbc_sms::HsbcSmsSource), // SMS backup XML -> real unit-trust executions
         Box::new(revolut::RevolutOldGbpSource),

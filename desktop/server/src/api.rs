@@ -569,6 +569,7 @@ fn preview_upload(req: &mut Request) -> Result<Reply> {
                 Ok(Ok(f)) => match preview::dedupe(&store, &f, &name) {
                     Ok(load) => json!({"name": name, "ok": true, "source": f.source.key, "label": f.source.label,
                         "rows": load.rows, "new": load.added, "near_dupes": load.near_dupes, "legacy_twins": load.legacy_twins,
+                        "matched": load.matched, "waiting": load.waiting, "names": f.source.kind == anser_engine::sources::Kind::Details,
                         "range": f.range.map(|(a, b)| json!([a, b]))}),
                     Err(e) => json!({"name": name, "ok": false, "error": format!("{e:#}")}),
                 },

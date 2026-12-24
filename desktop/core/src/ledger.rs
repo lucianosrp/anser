@@ -62,6 +62,11 @@ pub struct Entry {
     /// stays in the payment's category); 1.. for the parts taken out of it
     #[serde(default, skip_serializing_if = "is_zero")]
     pub part: u32,
+    /// the full name of a payment the bank's own list of transfers (HSBC's
+    /// FPS list) describes: the description is cut off, and rules match on it
+    /// as it is. Part of what search reads
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub detail: String,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -203,7 +208,12 @@ fn haystack(parts: &[&str]) -> String {
 /// The text a bank or card entry is searched by.
 fn bank_haystack(e: &Entry) -> String {
     let amount_txt = format!("{:.2}", e.amount.abs());
-    haystack(&[&e.description, &e.category, &e.source, &e.account, &e.currency, &e.date, &amount_txt])
+    // no detail, no extra space: an unchanged ledger searches as it did
+    let detail: &[&str] = if e.detail.is_empty() { &[] } else { &[&e.detail] };
+    let mut all = vec![e.description.as_str()];
+    all.extend_from_slice(detail);
+    all.extend([e.category.as_str(), &e.source, &e.account, &e.currency, &e.date, &amount_txt]);
+    haystack(&all)
 }
 
 /// A payment (its rest's category and share, its whole amount) as one entry
@@ -267,6 +277,7 @@ impl Ledger {
         let mut entries = Vec::with_capacity(8_000);
 
         let splits = load_splits(&conn);
+        let mut details = load_details(&conn);
         let mut stmt = conn.prepare(
             "SELECT source, account, currency, txn_date, COALESCE(amount,0), description,
                     COALESCE(category,'Other'), COALESCE(share,1), raw_hash FROM bank_transactions")?;
@@ -281,12 +292,13 @@ impl Ledger {
             let hkd = fx.rate(&currency, &date[..date.len().min(7)]).map(|r| amount * r);
             let kind = if source.ends_with("_card") { Kind::Card } else { Kind::Bank };
             let description = description.split_whitespace().collect::<Vec<_>>().join(" ");
-            let amount_txt = format!("{:.2}", amount.abs());
             let parts = splits.get(&(source.clone(), raw_hash.clone()));
-            let entry = Entry {
-                haystack: haystack(&[&description, &category, &source, &account, &currency, &date, &amount_txt]),
-                kind, date, source, account, description, category, amount, currency, hkd, share, raw_hash, part: 0,
+            let detail = details.remove(&(source.clone(), raw_hash.clone())).unwrap_or_default();
+            let mut entry = Entry {
+                haystack: String::new(),
+                kind, date, source, account, description, category, amount, currency, hkd, share, raw_hash, part: 0, detail,
             };
+            entry.haystack = bank_haystack(&entry);
             match parts {
                 Some(parts) => entries.extend(expand(entry, parts)),
                 None => entries.push(entry),
@@ -318,7 +330,7 @@ impl Ledger {
             entries.push(Entry {
                 haystack: haystack(&[&description, &asset, &exchange, "crypto", &date, &qty]),
                 kind: Kind::Crypto, date, source: exchange, account: String::new(), description,
-                category: kind, amount: delta, currency: asset, hkd, share: 1.0, raw_hash: String::new(), part: 0,
+                category: kind, amount: delta, currency: asset, hkd, share: 1.0, raw_hash: String::new(), part: 0, detail: String::new(),
             });
         }
 
@@ -349,7 +361,7 @@ impl Ledger {
             entries.push(Entry {
                 haystack: haystack(&[&description, &desc, "ibkr broker trade", &date]),
                 kind: Kind::Broker, date, source: "ibkr".into(), account: String::new(), description,
-                category: "Trade".into(), amount, currency, hkd: Some(amount * fx_base), share: 1.0, raw_hash: String::new(), part: 0,
+                category: "Trade".into(), amount, currency, hkd: Some(amount * fx_base), share: 1.0, raw_hash: String::new(), part: 0, detail: String::new(),
             });
         }
 
@@ -399,6 +411,21 @@ impl Ledger {
         crate::categories::set(&categories);
         Ok(Ledger { entries, trades, bars, coins, income, categories, rules, data_rev })
     }
+}
+
+/// (source, raw_hash) -> the full name its bank's list of transfers gave the
+/// payment (none on a replica from before that list was read).
+#[cfg(feature = "native")]
+fn load_details(conn: &Connection) -> HashMap<(String, String), String> {
+    let mut out = HashMap::new();
+    if let Ok(mut st) = conn.prepare("SELECT source, raw_hash, text FROM txn_details WHERE raw_hash IS NOT NULL") {
+        if let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))) {
+            for (source, hash, text) in rows.flatten() {
+                out.insert((source, hash), text);
+            }
+        }
+    }
+    out
 }
 
 /// (source, raw_hash) -> the parts of each split payment (none on a replica
@@ -584,7 +611,7 @@ mod apply_tests {
         let e = |src: &str, h: &str, cat: &str| Entry {
             kind: Kind::Bank, date: "2026-09-01".into(), source: src.into(), account: String::new(), description: "Sushiro".into(),
             category: cat.into(), amount: -100.0, currency: "HKD".into(), hkd: Some(-100.0), share: 1.0,
-            haystack: "sushiro other".into(), raw_hash: h.into(), part: 0,
+            haystack: "sushiro other".into(), raw_hash: h.into(), part: 0, detail: String::new(),
         };
         let mut l = Ledger { entries: vec![e("hsbc_card", "a", "Other"), e("hsbc_card", "b", "Other"), e("n26", "a", "Other")], ..Default::default() };
         let n = l.apply_write(&serde_json::json!({
@@ -614,7 +641,7 @@ mod split_tests {
             let mut e = Entry {
                 kind: Kind::Bank, date: date.into(), source: "hsbc".into(), account: "main".into(), description: desc.into(),
                 category: "Rent".into(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1.0, haystack: String::new(),
-                raw_hash: hash.into(), part: 0,
+                raw_hash: hash.into(), part: 0, detail: String::new(),
             };
             e.haystack = bank_haystack(&e);
             e
@@ -733,6 +760,53 @@ mod split_tests {
         // the amount changed under the split: it reads whole again
         c.execute("UPDATE bank_transactions SET amount = -20 WHERE raw_hash = 'p'", []).unwrap();
         assert_eq!(Ledger::load(&path).unwrap().entries.iter().filter(|e| e.raw_hash == "p").count(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn a_replica_carries_the_full_name_a_banks_list_gave_a_payment() {
+        let dir = std::env::temp_dir().join(format!("anser-names-ledger-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("replica.db");
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "CREATE TABLE bank_transactions (id INTEGER PRIMARY KEY, source TEXT, account TEXT, currency TEXT, txn_date TEXT, amount REAL,
+               description TEXT, category TEXT, share REAL, raw_hash TEXT);
+             CREATE TABLE fx_rates (base TEXT, quote TEXT, month TEXT, rate REAL);
+             CREATE TABLE crypto_events (exchange TEXT, ts INTEGER, asset TEXT, delta REAL, usd REAL, kind TEXT, detail TEXT);
+             CREATE TABLE ibkr_trades (ts INTEGER, symbol TEXT, description TEXT, currency TEXT, qty REAL, price REAL, amount REAL, fx_to_base REAL, commission REAL);
+             CREATE TABLE equity_prices (symbol TEXT, date TEXT, close REAL);
+             CREATE TABLE profile (id INTEGER, base_currency TEXT);
+             INSERT INTO profile VALUES (1, 'HKD');
+             INSERT INTO bank_transactions (source, account, currency, txn_date, amount, description, category, share, raw_hash) VALUES
+               ('hsbc', '', 'HKD', '2026-12-15', -1234.5, 'ACME HOMES LIMITED       HC126C1234567890   14DEC', 'Rent', NULL, 'p'),
+               ('hsbc', '', 'HKD', '2026-12-16', -4.0, 'Tai Tai Noodles', 'Dining', NULL, 'n');",
+        )
+        .unwrap();
+        // before any list was read there is no table
+        let none = Ledger::load(&path).unwrap();
+        assert!(none.entries.iter().all(|e| e.detail.is_empty()));
+        assert!(!String::from_utf8(none.to_json().unwrap()).unwrap().contains("\"detail\""), "an unchanged ledger reads as it did");
+        c.execute_batch(
+            "CREATE TABLE txn_details (source TEXT, date TEXT, amount REAL, currency TEXT, text TEXT, n INTEGER, raw_hash TEXT);
+             INSERT INTO txn_details VALUES ('hsbc', '2026-12-14', -1234.5, 'HKD', 'To Acme Homes Limited 00-1234567', 0, 'p'),
+                                            ('hsbc', '2026-12-20', -30.0, 'HKD', 'To Sam Lee LUNCH', 0, NULL);",
+        )
+        .unwrap();
+        let l = Ledger::load(&path).unwrap();
+        let acme = l.entries.iter().find(|e| e.raw_hash == "p").unwrap();
+        assert_eq!(acme.detail, "To Acme Homes Limited 00-1234567");
+        assert!(acme.description.starts_with("ACME HOMES LIMITED"), "the description stays: rules match on it");
+        assert!(acme.haystack.contains("00-1234567"), "search finds the full name");
+        let noodles = l.entries.iter().find(|e| e.raw_hash == "n").unwrap();
+        assert!(noodles.detail.is_empty() && noodles.haystack == "tai tai noodles dining hsbc  hkd 2026-12-16 4.00");
+        // it survives a write that rebuilds the payment's entries
+        let mut l = l;
+        l.apply_write(&serde_json::json!({"changed": [{"source": "hsbc", "raw_hash": "p", "category": "Rent", "share": null,
+            "split": [{"amount": -34.5, "category": "Fees"}]}]}));
+        assert!(l.entries.iter().filter(|e| e.raw_hash == "p").all(|e| e.detail == "To Acme Homes Limited 00-1234567" && e.haystack.contains("00-1234567")));
         let _ = std::fs::remove_dir_all(dir);
     }
 }

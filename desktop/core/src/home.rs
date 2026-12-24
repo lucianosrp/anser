@@ -891,7 +891,7 @@ mod tests {
     fn row(date: &str, cat: &str, amount: f64) -> Entry {
         Entry {
             kind: Kind::Bank, date: date.into(), source: "n26".into(), account: String::new(), description: cat.to_lowercase(), category: cat.into(),
-            amount, currency: "HKD".into(), hkd: Some(amount), share: 1.0, haystack: String::new(), raw_hash: String::new(), part: 0,
+            amount, currency: "HKD".into(), hkd: Some(amount), share: 1.0, haystack: String::new(), raw_hash: String::new(), part: 0, detail: String::new(),
         }
     }
 

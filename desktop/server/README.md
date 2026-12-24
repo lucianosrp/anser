@@ -716,6 +716,13 @@ device and the web app share them:
   (priority, id), then the enabled seed rules by (priority, id). First match
   wins. A rule's `is_transfer` follows its category's kind (old replicas
   read transfers from the rules).
+- **`txn_details`** (made by the first read of HSBC's FPS list, `hsbc_fps`;
+  readers treat a missing table as none): the list's rows, which book nothing,
+  keyed `(source, date, amount, currency, text, n)` with `raw_hash` the
+  current-account payment each describes (NULL while there is none). A payment
+  is tied to a detail of the same currency and cent, 0 to 5 days earlier, whose
+  name starts with the payment's cut-off one (letters and digits; or the only
+  payment when the account names no one). The ledger's `detail` carries the full name.
 - **`txn_overrides.split`** (added by `categories::ensure`, NULL = not
   split): one payment over several categories. JSON
   `[{"amount": -1200.0, "category": "Deposit", "share": null, "note": null}, …]`,

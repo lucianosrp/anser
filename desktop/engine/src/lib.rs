@@ -16,6 +16,7 @@ pub mod secrets;
 pub mod db;
 pub mod categorize;
 pub mod categories;
+pub mod details;
 pub mod invest_setup;
 pub mod rules;
 pub mod ingest;
