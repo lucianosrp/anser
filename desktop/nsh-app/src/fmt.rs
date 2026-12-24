@@ -51,8 +51,8 @@ pub fn description_query(e: &Entry) -> String {
 }
 
 /// `desc` with its quantities replaced by `with` (empty: taken out, with the
-/// "@"): a broker trade's "Buy 10 X @ 150.00 USD" and what a coin buy paid,
-/// "… | exchange_out=GBP 50.00".
+/// "@"): a broker trade's "Buy 10 X @ 150.00 USD", and a coin buy's fee and
+/// what it paid, "… Fee: 0.00001 BTC | exchange_out=GBP 50.00".
 fn redact(kind: Kind, desc: &str, with: &str) -> String {
     let join = |words: Vec<&str>| words.into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
     let number = |w: &str| w.chars().any(|c| c.is_ascii_digit());
@@ -68,13 +68,15 @@ fn redact(kind: Kind, desc: &str, with: &str) -> String {
             }
             join(words)
         }
-        Kind::Crypto => match desc.split_once("exchange_out=") {
-            Some((head, paid)) => {
-                let paid = join(paid.split(' ').map(|w| if number(w) { with } else { w }).collect());
-                format!("{head}exchange_out={paid}")
-            }
-            None => desc.to_string(),
-        },
+        // after "Fee:" and "exchange_out="; the rate before them is the market's
+        Kind::Crypto => {
+            let mut amount = false;
+            join(desc.split(' ').map(|w| {
+                let hide = amount && number(w);
+                amount = w == "Fee:" || w.starts_with("exchange_out=");
+                if hide { with } else { w }
+            }).collect())
+        }
         Kind::Bank | Kind::Card => desc.to_string(),
     }
 }
@@ -270,6 +272,9 @@ mod tests {
         let coin = "revolut-btc · Exchanged | exchange_out=GBP 1,050.00";
         assert_eq!(redact(Kind::Crypto, coin, MASK), "revolut-btc · Exchanged | exchange_out=GBP •••••");
         assert_eq!(redact(Kind::Crypto, coin, ""), "revolut-btc · Exchanged | exchange_out=GBP");
+        // the fee is a share of the buy, so it says its size; the rate doesn't
+        let fee = "revolut-btc · Bought BTC with GBP FX Rate 1 BTC = £30,000.00, Fee: 0.00001234 BTC | exchange_out=GBP 50.00";
+        assert_eq!(redact(Kind::Crypto, fee, MASK), "revolut-btc · Bought BTC with GBP FX Rate 1 BTC = £30,000.00, Fee: ••••• BTC | exchange_out=GBP •••••");
         assert_eq!(redact(Kind::Crypto, "trezor-tx · SENT txid=ab12", MASK), "trezor-tx · SENT txid=ab12");
         assert_eq!(redact(Kind::Card, "BBMSL*042 SHOP 17 @ 3", MASK), "BBMSL*042 SHOP 17 @ 3");
     }

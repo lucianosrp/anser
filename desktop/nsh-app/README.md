@@ -27,10 +27,10 @@ cargo test --locked
   chips).
 - **Privacy (Ctrl+H):** every amount is masked, and so is what else says how
   much you have: quantities and prices in a trade's description (and what a
-  coin buy paid; a bank's text stays), the bitcoin bought in Year in review,
-  and the fields holding a saved amount (the Cash flow threshold, budgets,
-  Settings › Home), which show dots. Percentages, counts, market prices and
-  the amounts you type into a search or a filter stay.
+  coin buy paid and its fee; a bank's text stays), the bitcoin bought in Year
+  in review, and the fields holding a saved amount (the Cash flow threshold,
+  budgets, Settings › Home), which show dots. Percentages, counts, market
+  prices and the amounts you type into a search or a filter stay.
 - **The search palette (Ctrl+K):** one box over the window: arrows, Enter,
   Esc, a click outside closes. It finds pages, actions (sync, fetch, dark / light,
   hide amounts), themes (apply a palette or mode), trips (opens Travel on
