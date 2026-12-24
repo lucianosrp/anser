@@ -1103,33 +1103,43 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         let added = (held("main") - before).clamp(0, offered);
         rep.tables.insert(0, TableReport { table: "bank_transactions".into(), added, skipped: offered - added, conflicts: vec![] });
     }
-    // overrides: the target wins unless prefer_archive
+    // overrides: the target wins unless prefer_archive. A payment's split
+    // (one payment over several categories) is part of its override; an
+    // archive from before has no such column.
     if has("txn_overrides") {
         let mut t = TableReport { table: "txn_overrides".into(), ..Default::default() };
-        let rows: Vec<(String, String, String, Option<f64>, Option<String>, i64)> = {
-            let mut st = c.prepare("SELECT source, raw_hash, category, share, note, created_at FROM src.txn_overrides")?;
-            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?.collect::<rusqlite::Result<_>>()?;
+        crate::categories::ensure_split(c)?;
+        let theirs_split = table_info(c, "src", "txn_overrides")?.iter().any(|x| x.0 == "split");
+        type Held = (String, String, String, Option<f64>, Option<String>, i64, Option<String>);
+        let rows: Vec<Held> = {
+            let sql = format!("SELECT source, raw_hash, category, share, note, created_at, {} FROM src.txn_overrides", if theirs_split { "split" } else { "NULL" });
+            let mut st = c.prepare(&sql)?;
+            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect::<rusqlite::Result<_>>()?;
             v
         };
-        for (source, hash, cat, share, note, at) in rows {
-            let mine: Option<(String, Option<f64>)> = c
-                .query_row("SELECT category, share FROM main.txn_overrides WHERE source=? AND raw_hash=?", params![source, hash], |r| Ok((r.get(0)?, r.get(1)?)))
+        for (source, hash, cat, share, note, at, split) in rows {
+            let mine: Option<(String, Option<f64>, Option<String>)> = c
+                .query_row("SELECT category, share, split FROM main.txn_overrides WHERE source=? AND raw_hash=?", params![source, hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
                 .optional()?;
             match mine {
                 None => {
-                    c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at) VALUES(?,?,?,?,?,?)",
-                        params![source, hash, cat, share, note, at])?;
+                    c.execute("INSERT INTO main.txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
+                        params![source, hash, cat, share, note, at, split])?;
                     t.added += 1;
                 }
-                Some((mc, ms)) if mc == cat && ms == share => t.skipped += 1,
-                Some((mc, _)) => {
+                // a split the archive lacks (an older one) doesn't undo mine
+                Some((mc, ms, msplit)) if mc == cat && ms == share && (msplit == split || !theirs_split) => t.skipped += 1,
+                Some((mc, _, msplit)) => {
                     t.skipped += 1;
                     let short = &hash[..hash.len().min(8)];
                     if opts.prefer_archive {
-                        c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=? WHERE source=? AND raw_hash=?", params![cat, share, note, source, hash])?;
+                        // an older archive has no split to bring: mine stays
+                        let split = if theirs_split { split } else { msplit };
+                        c.execute("UPDATE main.txn_overrides SET category=?, share=?, note=?, split=? WHERE source=? AND raw_hash=?", params![cat, share, note, split, source, hash])?;
                         t.conflicts.push(format!("override {source}/{short}: {mc} -> {cat} (the archive's)"));
                     } else {
-                        t.conflicts.push(format!("override {source}/{short}: kept {mc}, the archive says {cat}"));
+                        let said = if mc == cat { "splits it differently".to_string() } else { format!("says {cat}") };
+                        t.conflicts.push(format!("override {source}/{short}: kept {mc}, the archive {said}"));
                     }
                 }
             }

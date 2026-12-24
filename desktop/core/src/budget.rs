@@ -240,7 +240,7 @@ mod tests {
     fn e(date: &str, cat: &str, amount: f64, share: f64) -> Entry {
         Entry {
             kind: Kind::Card, date: date.into(), source: "card".into(), account: String::new(), description: "x".into(),
-            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share, haystack: String::new(), raw_hash: String::new(),
+            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share, haystack: String::new(), raw_hash: String::new(), part: 0,
         }
     }
 

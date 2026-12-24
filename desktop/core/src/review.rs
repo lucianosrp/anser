@@ -463,7 +463,7 @@ mod tests {
     fn e(kind: Kind, date: &str, desc: &str, cat: &str, amount: f64) -> Entry {
         Entry {
             kind, date: date.into(), source: "card".into(), account: String::new(), description: desc.into(),
-            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1., haystack: String::new(), raw_hash: String::new(),
+            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1., haystack: String::new(), raw_hash: String::new(), part: 0,
         }
     }
 

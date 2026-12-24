@@ -12,6 +12,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use anser_core::split::{self, Part};
+
 use crate::categories::{self, Changed};
 use crate::categorize::{self, order_by, pattern_hits, Rule, DEFAULT_RULES, UNCATEGORIZED};
 
@@ -216,9 +218,11 @@ pub struct Written<T> {
 pub fn write<T>(conn: &Connection, f: impl FnOnce(&Connection) -> Result<T>) -> Result<Written<T>> {
     categories::ensure(conn)?;
     let tx = conn.unchecked_transaction()?;
+    let splits = categories::split_texts(&tx);
     let value = f(&tx)?;
     categories::sync_categories(&tx)?;
-    let changed = categorize::recategorize(&tx)?;
+    let mut changed = categorize::recategorize(&tx)?;
+    categories::report_splits(&tx, &splits, &mut changed)?;
     let data_rev = categories::bump(&tx)?;
     tx.commit()?;
     Ok(Written { value, changed, data_rev })
@@ -304,30 +308,82 @@ pub fn delete(conn: &Connection, id: i64) -> Result<()> {
 }
 
 /// Pin one row (by its natural key) to a category, or, with None, hand it
-/// back to the rules (inside [`write`]). share None = the whole row.
-pub fn set_override(conn: &Connection, source: &str, raw_hash: &str, category: Option<&str>, share: Option<f64>, note: Option<&str>) -> Result<()> {
-    let exists = conn
-        .query_row("SELECT 1 FROM bank_transactions WHERE source = ? AND raw_hash = ?", params![source, raw_hash], |_| Ok(()))
-        .optional()?
-        .is_some();
-    if !exists {
+/// back to the rules, split included (inside [`write`]). share None = the
+/// whole row. `split`: None keeps the parts there are, an empty list takes
+/// them away, a list sets them (the category and share are then the rest's).
+pub fn set_override(
+    conn: &Connection,
+    source: &str,
+    raw_hash: &str,
+    category: Option<&str>,
+    share: Option<f64>,
+    note: Option<&str>,
+    split: Option<&[Part]>,
+) -> Result<()> {
+    let amount: Option<f64> = conn
+        .query_row("SELECT COALESCE(amount, 0) FROM bank_transactions WHERE source = ? AND raw_hash = ?", params![source, raw_hash], |r| r.get(0))
+        .optional()?;
+    let Some(amount) = amount else {
         bail!("no bank row {source}/{raw_hash}");
-    }
+    };
     match category {
         None => {
             conn.execute("DELETE FROM txn_overrides WHERE source = ? AND raw_hash = ?", params![source, raw_hash])?;
         }
         Some(c) => {
+            categories::ensure_split(conn)?;
             let (cat, _) = category_for(conn, c)?;
             let share = clean_share(share)?;
             let note = note.map(|n| n.trim().chars().take(200).collect::<String>()).filter(|n| !n.is_empty());
+            let split = match split {
+                None => conn
+                    .query_row("SELECT split FROM txn_overrides WHERE source = ? AND raw_hash = ?", params![source, raw_hash], |r| r.get::<_, Option<String>>(0))
+                    .optional()?
+                    .flatten(),
+                Some(parts) => split::to_json(&clean_split(conn, amount, parts)?),
+            };
             conn.execute(
-                "INSERT OR REPLACE INTO txn_overrides (source, raw_hash, category, share, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![source, raw_hash, cat, share, note, crate::db::now_ms() / 1000],
+                "INSERT OR REPLACE INTO txn_overrides (source, raw_hash, category, share, note, created_at, split) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![source, raw_hash, cat, share, note, crate::db::now_ms() / 1000, split],
             )?;
         }
     }
     Ok(())
+}
+
+/// The note the row's override has, if any.
+pub fn note_of(conn: &Connection, source: &str, raw_hash: &str) -> Option<String> {
+    conn.query_row("SELECT note FROM txn_overrides WHERE source = ? AND raw_hash = ?", params![source, raw_hash], |r| r.get::<_, Option<String>>(0)).ok().flatten()
+}
+
+/// The parts as they are stored: categories made or named, shares and notes
+/// cleaned, amounts in cents. Refuses (in plain words) what can't be taken
+/// out of the payment.
+fn clean_split(conn: &Connection, amount: f64, parts: &[Part]) -> Result<Vec<Part>> {
+    if parts.is_empty() {
+        return Ok(vec![]);
+    }
+    if parts.len() > split::MAX_PARTS {
+        bail!("a payment splits into {} parts at most", split::MAX_PARTS);
+    }
+    if amount.abs() < 0.005 {
+        bail!("a payment of nothing can't be split");
+    }
+    let sign = if amount < 0.0 { "negative" } else { "positive" };
+    let mut out = Vec::with_capacity(parts.len());
+    for p in parts {
+        let cents = (p.amount * 100.0).round() / 100.0;
+        if !cents.is_finite() || cents * amount.signum() <= 0.0 {
+            bail!("every part needs an amount, {sign} like the payment");
+        }
+        let (category, _) = category_for(conn, &p.category)?;
+        let note = p.note.as_deref().map(|n| n.trim().chars().take(200).collect::<String>()).filter(|n| !n.is_empty());
+        out.push(Part { amount: cents, category, share: clean_share(p.share)?, note });
+    }
+    if split::rest(amount, &out).is_none() {
+        bail!("the parts add up to the whole payment or more: something has to stay in the payment's own category");
+    }
+    Ok(out)
 }
 
 /// The candidate's place among `rules` (enabled, effective order): user
@@ -557,8 +613,8 @@ mod tests {
         let c = db();
         assert_eq!(cat(&c, "h1"), "Other");
         assert_eq!(cat(&c, "h3"), "Dining", "'sushi' is a default rule");
-        let w = write(&c, |t| set_override(t, "hsbc_card", "h1", Some("Treats"), None, Some("birthday"))).unwrap();
-        assert_eq!(w.changed, vec![Changed { source: "hsbc_card".into(), raw_hash: "h1".into(), category: "Treats".into(), share: None }]);
+        let w = write(&c, |t| set_override(t, "hsbc_card", "h1", Some("Treats"), None, Some("birthday"), None)).unwrap();
+        assert_eq!(w.changed, vec![Changed { source: "hsbc_card".into(), raw_hash: "h1".into(), category: "Treats".into(), share: None, split: None }]);
         assert_eq!(w.data_rev, 1);
         // a rule for the same rows: the pinned one stays
         let w = write(&c, |t| create(t, &Input { pattern: Some("zorba".into()), category: Some("Dining".into()), direction: Some(Some("out".into())), ..Default::default() })).unwrap();
@@ -566,16 +622,16 @@ mod tests {
         assert_eq!((cat(&c, "h1"), cat(&c, "h2"), cat(&c, "h4")), ("Treats".into(), "Dining".into(), "Other".into()));
         assert_eq!(w.data_rev, 2);
         // the override removed: the rule decides
-        let w = write(&c, |t| set_override(t, "hsbc_card", "h1", None, None, None)).unwrap();
+        let w = write(&c, |t| set_override(t, "hsbc_card", "h1", None, None, None, None)).unwrap();
         assert_eq!(w.changed[0].category, "Dining");
-        assert!(write(&c, |t| set_override(t, "hsbc_card", "nope", Some("Dining"), None, None)).is_err());
+        assert!(write(&c, |t| set_override(t, "hsbc_card", "nope", Some("Dining"), None, None, None)).is_err());
         assert_eq!(categories::data_rev(&c), 3, "a failed write bumps nothing");
     }
 
     #[test]
     fn preview_counts_and_the_winner_per_row() {
         let c = db();
-        write(&c, |t| set_override(t, "hsbc_card", "h2", Some("Treats"), None, None)).unwrap();
+        write(&c, |t| set_override(t, "hsbc_card", "h2", Some("Treats"), None, None, None)).unwrap();
         let p = preview(&c, &Input { pattern: Some("R".into()), category: Some("Japanese".into()), direction: Some(Some("out".into())), ..Default::default() }).unwrap();
         assert_eq!(p["matches"], 3, "money out only: not the refund");
         assert_eq!(p["pinned"], 1);

@@ -247,7 +247,7 @@ impl Default for Cats {
 }
 
 /// The JSON of a 2xx reply, else its error in words.
-fn reply_json(r: Reply) -> Result<Value, String> {
+pub(crate) fn reply_json(r: Reply) -> Result<Value, String> {
     match r {
         Ok(resp) if resp.ok() => Ok(resp.json()),
         Ok(resp) if resp.status == 401 => Err("this device isn't signed in to the server: sign in under Settings, Account".into()),
@@ -298,7 +298,7 @@ fn rules_now(s: &Store, c: Cats) -> Vec<Rule> {
     })
 }
 
-fn picker_names(s: &Store, table: &[Category]) -> Vec<String> {
+pub(crate) fn picker_names(s: &Store, table: &[Category]) -> Vec<String> {
     names_of(table, || {
         s.ledger.entries.iter()
             .filter(|e| matches!(e.kind, anser_core::Kind::Bank | anser_core::Kind::Card))
@@ -378,7 +378,7 @@ fn tip(s: &str) -> impl nsh_core::element::IntoTooltip {
 }
 
 /// A small icon button; a disabled one is dimmed and presses nothing.
-fn icon_btn(name: &str, tip_text: &str, enabled: bool, press: impl Fn() + 'static) -> View {
+pub(crate) fn icon_btn(name: &str, tip_text: &str, enabled: bool, press: impl Fn() + 'static) -> View {
     let b = view().w(px(24.0)).h(px(24.0)).flex_shrink_0().rounded(ui::r(6.0)).items_center().justify_center()
         .child(crate::icon::icon(name, 14.0).text_color(theme().muted_foreground));
     if enabled {
@@ -389,7 +389,7 @@ fn icon_btn(name: &str, tip_text: &str, enabled: bool, press: impl Fn() + 'stati
 }
 
 /// A drop-down's face: the label and a chevron.
-fn dropdown(label: &str, outline: bool) -> View {
+pub(crate) fn dropdown(label: &str, outline: bool) -> View {
     view().flex_row().flex_shrink_0().items_center().gap(px(4.0)).h(px(26.0)).px(px(8.0)).rounded(ui::r(6.0)).cursor(Cursor::Pointer)
         .border_1().border_color(if outline { theme().border } else { theme().border.opacity(0.0) })
         .hover(|s| s.bg(theme().accent))
@@ -408,7 +408,7 @@ fn switch(on: bool, press: impl Fn() + 'static) -> View {
 }
 
 /// A text field bound to `sig`; Enter calls `submit`.
-fn field(sig: Signal<String>, placeholder: &str, w: Option<f32>, submit: impl Fn() + 'static) -> View {
+pub(crate) fn field(sig: Signal<String>, placeholder: &str, w: Option<f32>, submit: impl Fn() + 'static) -> View {
     let f = view().h(px(28.0)).px(px(8.0)).justify_center().rounded(ui::r(6.0)).border_1().border_color(theme().input)
         .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned())
             .value(move || sig.get())
@@ -422,7 +422,7 @@ fn field(sig: Signal<String>, placeholder: &str, w: Option<f32>, submit: impl Fn
 
 /// A searchable list of categories under `trigger`. `first` is an extra
 /// choice on top, (value, label). A pick closes the list.
-fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
+pub(crate) fn chooser(trigger: View, names: Vec<String>, first: Option<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
     let open = signal(false);
     let needle = signal(String::new());
     let content = dynamic(move || {

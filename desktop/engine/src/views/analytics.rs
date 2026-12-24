@@ -450,25 +450,44 @@ pub fn fixed_variable_by_month(spend: &[Spend], fixed: &[(String, f64, Value)]) 
 pub fn month_breakdown(conn: &Connection, month: &str) -> Value {
     let transfers = transfer_categories(conn);
     let rates = Rates::load(conn);
-    let rows: Vec<(String, f64, String, String, String, f64)> = conn
+    type Line = (String, f64, String, String, String, f64);
+    let paid: Vec<(Line, String, String)> = conn
         .prepare_cached(
             "SELECT currency, amount, COALESCE(category,'Other') category, description, txn_date, \
-             COALESCE(share,1) share FROM bank_transactions WHERE substr(txn_date,1,7)=?",
+             COALESCE(share,1) share, source, raw_hash FROM bank_transactions WHERE substr(txn_date,1,7)=?",
         )
         .and_then(|mut s| {
             s.query_map([month], |r| {
                 Ok((
-                    get_str(r, 0).unwrap_or_default(),
-                    get_f64(r, 1).unwrap_or(0.0),
-                    get_str(r, 2).unwrap_or_default(),
-                    get_str(r, 3).unwrap_or_default(),
-                    get_str(r, 4).unwrap_or_default(),
-                    get_f64(r, 5).unwrap_or(1.0),
+                    (
+                        get_str(r, 0).unwrap_or_default(),
+                        get_f64(r, 1).unwrap_or(0.0),
+                        get_str(r, 2).unwrap_or_default(),
+                        get_str(r, 3).unwrap_or_default(),
+                        get_str(r, 4).unwrap_or_default(),
+                        get_f64(r, 5).unwrap_or(1.0),
+                    ),
+                    get_str(r, 6).unwrap_or_default(),
+                    get_str(r, 7).unwrap_or_default(),
                 ))
             })?
             .collect()
         })
         .unwrap_or_default();
+    // a split payment reads as its parts (the same expansion as store::load_bank)
+    let splits = crate::categories::load_splits(conn);
+    let mut rows: Vec<Line> = Vec::with_capacity(paid.len());
+    for (line, source, hash) in paid {
+        match splits.get(&(source, hash)).filter(|p| !p.is_empty()) {
+            None => rows.push(line),
+            Some(parts) => {
+                for (amount, part) in anser_core::split::pieces(line.1, parts) {
+                    let (cat, share) = part.map_or((line.2.clone(), line.5), |p| (p.category.clone(), p.share.unwrap_or(1.0)));
+                    rows.push((line.0.clone(), amount, cat, line.3.clone(), line.4.clone(), share));
+                }
+            }
+        }
+    }
 
     // 0 = in, 1 = out, 2 = transfer
     let mut cat_tot: [Vec<(String, f64)>; 3] = Default::default();

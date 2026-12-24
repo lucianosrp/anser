@@ -108,6 +108,7 @@ pub mod selfupdate;
 pub mod search;
 pub mod signin;
 pub mod sources;
+pub mod split;
 #[cfg_attr(not(feature = "native"), path = "sync_web.rs")]
 pub mod sync;
 #[cfg(feature = "native")]

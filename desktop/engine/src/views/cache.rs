@@ -104,6 +104,15 @@ fn content(conn: &Connection, today: NaiveDate) -> Option<Vec<Sql>> {
             .ok()?;
         v.extend(extra);
     }
+    // a payment split over several categories (absent on an older db): the
+    // parts change what the views compute without moving an override row
+    if crate::categories::has_split(conn) {
+        let extra = conn
+            .prepare_cached(SPLITS_SQL)
+            .and_then(|mut s| s.query_row([], |r| r.get::<_, Sql>(0)))
+            .ok()?;
+        v.push(extra);
+    }
     // Phase 4: the investment setup and the profile's base currency and
     // benchmark change what the views compute without moving a row
     // (and the home setup, whose returned deposits the receivables read, and
@@ -123,6 +132,9 @@ fn content(conn: &Connection, today: NaiveDate) -> Option<Vec<Sql>> {
     }
     Some(v)
 }
+
+/// Every split's text, keyed by its payment: any change to the parts moves it.
+const SPLITS_SQL: &str = "SELECT COALESCE(GROUP_CONCAT(source || '|' || raw_hash || '|' || category || '|' || split, ';'), '') FROM txn_overrides WHERE split IS NOT NULL";
 
 /// The home setup (a deposit's `returned_on` changes the receivables) and the
 /// closed accounts.

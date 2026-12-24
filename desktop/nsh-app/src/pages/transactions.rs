@@ -13,6 +13,9 @@
 //!   detail sheet, a right press the row menu (only / hide its merchant or
 //!   category).
 //!
+//! The sheet of a bank or card payment can split it over several
+//! categories (`split.rs`).
+//!
 //! Not here yet: changing a row's category ("Change category…", "Mark
 //! as"), the deep dives, saved filters, the custom date and amount prompts
 //! (type them in the search box), the plot, and the phone list.
@@ -44,6 +47,8 @@ pub struct Txn {
     menu: Signal<Option<RowMenu>>,
     /// the app's page, for other pages' "show these in the table"
     page: Signal<super::Page>,
+    /// the split form of the payment the sheet shows
+    split: super::split::Form,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -55,7 +60,7 @@ struct RowMenu {
 
 impl Txn {
     pub fn new(page: Signal<super::Page>) -> Self {
-        Txn { query: signal(String::new()), sort: signal(None), detail: signal(None), menu: signal(None), page }
+        Txn { query: signal(String::new()), sort: signal(None), detail: signal(None), menu: signal(None), page, split: super::split::Form::new() }
     }
 
     /// Show the table with query `q` (a chip, a picker, "Show all").
@@ -66,7 +71,7 @@ impl Txn {
 
     /// Open the table on query `q` (from another page).
     pub fn show(self, q: String) {
-        self.detail.set(None);
+        self.set_detail(None);
         self.search(q);
         if self.page.get_untracked() != super::Page::Transactions {
             self.page.set(super::Page::Transactions);
@@ -76,7 +81,14 @@ impl Txn {
     /// Open the detail sheet on ledger row `ix` (any page that draws
     /// [`detail`]).
     pub fn open(self, ix: usize) {
-        self.detail.set(Some(ix));
+        self.set_detail(Some(ix));
+    }
+
+    /// Another row (or none) in the sheet: what was typed into the split
+    /// form belongs to the one before.
+    fn set_detail(self, ix: Option<usize>) {
+        self.split.reset();
+        self.detail.set(ix);
     }
 
     /// A new copy (`new`, over `old`) is about to show: the open sheet stays
@@ -99,7 +111,7 @@ impl Txn {
     /// Close the sheet and the menu (leaving the page).
     pub fn close(self) {
         if self.detail.get_untracked().is_some() {
-            self.detail.set(None);
+            self.set_detail(None);
         }
         if self.menu.get_untracked().is_some() {
             self.menu.set(None);
@@ -112,9 +124,11 @@ impl Txn {
 /// what it says, and by which of several identical rows it is.
 pub fn find_row(old: &Ledger, ix: usize, new: &Ledger) -> Option<usize> {
     let was = old.entries.get(ix)?;
+    let keyed = matches!(was.kind, Kind::Bank | Kind::Card) && !was.raw_hash.is_empty();
     let same = |e: &Entry| {
-        if matches!(was.kind, Kind::Bank | Kind::Card) && !was.raw_hash.is_empty() {
-            e.source == was.source && e.raw_hash == was.raw_hash
+        if keyed {
+            // a split payment is several rows with one key: the part tells them apart
+            e.source == was.source && e.raw_hash == was.raw_hash && e.part == was.part
         } else {
             (e.kind, &e.date, &e.source, &e.account, &e.description, &e.currency)
                 == (was.kind, &was.date, &was.source, &was.account, &was.description, &was.currency)
@@ -122,7 +136,11 @@ pub fn find_row(old: &Ledger, ix: usize, new: &Ledger) -> Option<usize> {
         }
     };
     let nth = old.entries[..ix].iter().filter(|e| same(e)).count();
-    new.entries.iter().enumerate().filter(|(_, e)| same(e)).nth(nth).map(|(i, _)| i)
+    let found = new.entries.iter().enumerate().filter(|(_, e)| same(e)).nth(nth).map(|(i, _)| i);
+    // the part is gone (the split was changed or undone): the payment's own row
+    found.or_else(|| {
+        keyed.then(|| new.entries.iter().position(|e| e.source == was.source && e.raw_hash == was.raw_hash && e.part == 0)).flatten()
+    })
 }
 
 /// One run of the search: the ledger rows, in the table's order.
@@ -318,7 +336,7 @@ fn table(s: &Rc<Store>, txn: Txn, res: Memo<Results>) -> View {
     let open = move |row: u32| {
         if let Some(ix) = res.with_untracked(|r| r.rows.get(row as usize).copied()) {
             txn.menu.set(None);
-            txn.detail.set(Some(ix));
+            txn.set_detail(Some(ix));
         }
     };
     let mut classes = DataTableClasses::default();
@@ -412,7 +430,7 @@ fn row_menu(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
         let cat = e.category.clone();
         let mut items: Vec<AnyElement> = vec![menu_row("Details…", None, move || {
             txn.menu.set(None);
-            txn.detail.set(Some(m.ix));
+            txn.set_detail(Some(m.ix));
         })
         .into_element()];
         items.push(crate::filterbar::menu_line().into_element());
@@ -541,13 +559,13 @@ pub fn detail(s: &Rc<Store>, txn: Txn) -> impl IntoElement {
             .default_open(true)
             .side(nsh_core::overlay::Placement::Right)
             .popup_class(format!("w-{} bg-background border-l border-border", crate::zoom::class_px(460.)))
-            .on_close(move || txn.detail.set(None))
-            .child(scroll().flex_1().child(detail_body(&s.ledger, ix, e, txn)))
+            .on_close(move || txn.set_detail(None))
+            .child(scroll().flex_1().child(detail_body(&s, ix, e, txn)))
             .into_element()]
     })
 }
 
-fn field(label: &str, value: impl IntoElement) -> View {
+pub(super) fn field(label: &str, value: impl IntoElement) -> View {
     view()
         .flex_row()
         .items_start()
@@ -559,11 +577,12 @@ fn field(label: &str, value: impl IntoElement) -> View {
         .child(view().flex_1().min_w(px(0.0)).child(value))
 }
 
-fn value(s: impl Into<SharedString>) -> Text {
+pub(super) fn value(s: impl Into<SharedString>) -> Text {
     text(s.into()).text_size(px(ts::BODY))
 }
 
-fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
+fn detail_body(s: &Rc<Store>, ix: usize, e: &Entry, txn: Txn) -> View {
+    let l = &s.ledger;
     let (headline, headline_text) = fmt::entry_amount(e, e.share, true, fmt::signed_money);
     let key = drill::merchant_key(&e.description);
     let same = drill::same_merchant(l, ix);
@@ -660,6 +679,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
                 .child(ui::caption("·"))
                 .child(category::label(&e.category))))
         .child(fields)
+        .children(super::split::section(s, e, txn.split))
         .child(ui::title("Same merchant"))
         .child(same_el)
         .child(ui::caption("Esc closes"))
@@ -673,7 +693,7 @@ mod tests {
         Entry {
             kind, date: "2026-03-01".into(), source: "s".into(), account: String::new(), description: description.into(),
             category: String::new(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1., haystack: String::new(),
-            raw_hash: raw_hash.into(),
+            raw_hash: raw_hash.into(), part: 0,
         }
     }
 
@@ -695,6 +715,22 @@ mod tests {
     }
 
     #[test]
+    fn the_parts_of_a_split_payment_are_told_apart() {
+        let piece = |hash: &str, part: u32, amount: f64| Entry { part, ..entry(Kind::Bank, "Acme Homes", amount, hash) };
+        let old = ledger(vec![piece("p", 0, -1300.), piece("p", 1, -1200.), piece("q", 0, -5.)]);
+        let new = ledger(vec![piece("q", 0, -5.), piece("p", 0, -1000.), piece("p", 1, -1000.), piece("p", 2, -500.)]);
+        assert_eq!(find_row(&old, 0, &new), Some(1), "the rest");
+        assert_eq!(find_row(&old, 1, &new), Some(2), "the first part, not the rest of the same key");
+        assert_eq!(find_row(&old, 2, &new), Some(0));
+        // the split was undone: a part that is gone falls back to the payment itself
+        let whole = ledger(vec![piece("q", 0, -5.), piece("p", 0, -2500.)]);
+        assert_eq!(find_row(&old, 1, &whole), Some(1));
+        assert_eq!(find_row(&old, 0, &whole), Some(1));
+        // the payment is gone: so is the row
+        assert_eq!(find_row(&old, 1, &ledger(vec![piece("q", 0, -5.)])), None);
+    }
+
+    #[test]
     fn another_row_is_found_by_what_it_says_and_which_of_the_same_it_is() {
         let buy = || entry(Kind::Crypto, "auto-invest", 0.001, "");
         let old = ledger(vec![buy(), buy()]);
@@ -711,7 +747,7 @@ mod tests {
             l.entries.push(Entry {
                 kind: Kind::Card, date: d.into(), source: String::new(), account: String::new(), description: String::new(),
                 category: String::new(), amount: h, currency: "HKD".into(), hkd: Some(h), share: 1., haystack: String::new(),
-                raw_hash: String::new(),
+                raw_hash: String::new(), part: 0,
             });
         }
         let mut rows = vec![0, 1, 2];

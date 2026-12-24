@@ -27,7 +27,7 @@ is the library's `anser_server::cli`; usage lines name `anser server` there).
 | `serve [--bind HOST:PORT] [--push-to URL] [--push-every SECS]` | the API and the web app. Default bind `127.0.0.1:8787` (also the desktop app's default server) |
 | `mcp` | the read-only MCP server on stdio (see MCP): no key, no switch |
 | `mcp-key create NAME \| list \| revoke ID`, `mcp-enable`, `mcp-disable` | a user's MCP keys (the token is printed once) and the switch for `/mcp` over HTTP, off by default (see MCP) |
-| `ingest`, `categorize [--reset --yes-replace-rules]`, `txns`, `override`, `stats`, `report [--from --to]`, `backup [--keep N]` | load new `transactions/` files; (re)apply the category rules (`--reset` wipes all rules for the generic defaults and needs `--yes-replace-rules`); list and override transactions; row counts; a monthly report; an online db copy into `data/backups/` (newest N kept) |
+| `ingest`, `categorize [--reset --yes-replace-rules]`, `txns`, `override ID [CATEGORY] [--share F] [--note T] [--clear] [--split AMOUNT:CATEGORY[:SHARE]]…`, `stats`, `report [--from --to]`, `backup [--keep N]` | load new `transactions/` files; (re)apply the category rules (`--reset` wipes all rules for the generic defaults and needs `--yes-replace-rules`); list (a split payment's parts under it) and override transactions (each `--split` takes an amount, written without its sign, out of the payment into another category; `--split none` takes them back); row counts; a monthly report; an online db copy into `data/backups/` (newest N kept) |
 | `fetch-crypto [--exchange binance\|okx\|ibkr\|all] [--full]`, `fetch-fx`, `refresh-prices [--range 5y]` | the exchange and broker fetchers (`all`: every connected one; `--full` reads Binance from 2020 again instead of the last 90 days, and keeps what it no longer shows: P2P orders over six months old, Pay over 17 months, trades of delisted pairs), monthly FX, daily closes |
 | `sync` | every fetcher in the foreground, under the server's sync lock |
 | `push [--remote URL]` | send the remote the local files and overrides it lacks |
@@ -716,6 +716,21 @@ device and the web app share them:
   (priority, id), then the enabled seed rules by (priority, id). First match
   wins. A rule's `is_transfer` follows its category's kind (old replicas
   read transfers from the rules).
+- **`txn_overrides.split`** (added by `categories::ensure`, NULL = not
+  split): one payment over several categories. JSON
+  `[{"amount": -1200.0, "category": "Deposit", "share": null, "note": null}, …]`,
+  at most 9 parts, amounts in the payment's currency with its sign. The parts
+  are what is **not** the payment's own category; what is left (the rest)
+  keeps the override's `category` and `share`, so
+  `bank_transactions.category/share` stay the rest's. Three readers expand a
+  split payment into one row per part, the rest first (`views::store::load_bank`,
+  `analytics::month_breakdown`, core's `Ledger::load`, whose entries carry
+  `part`: 0 the rest or an unsplit payment, 1.. the parts); only the last row
+  carries the payment's own balance, each earlier one that less the amounts
+  after it, so balances add up as before. A split the payment no longer fits
+  (its amount changed, a part has the wrong sign, nothing would be left)
+  reads whole. Renames, merges and deletes rewrite the parts' categories (a
+  delete into Other makes them Other); the category counts include parts.
 - **`app_meta`**: `data_rev`, which every write below bumps. It is in
   `/api/capabilities` and in the bundle (`data_rev`, an added section).
 
@@ -759,7 +774,7 @@ falls back to the old lists.
 | `POST /api/rules/preview` | a dry run: matches, the total in the base currency (`total_hkd`), how many would change, pinned by an override, shadowed by a stronger rule, a sample of 20 with the rule that wins each now; without a priority it gets the highest that still wins every row it matches (at most 50) |
 | `POST /api/rules/test` | `{description, amount}`: the winning rule, why, the later matches, the disabled ones |
 | `POST /api/rules/starter` | the starter set: `DEFAULT_RULES` without its regional patterns and shared-bill rules, as seed rules, skipping what is there |
-| `PUT /api/txn/{source}/{raw_hash}/category` | `{category, share?, note?}`; `null` hands the row back to the rules |
+| `PUT /api/txn/{source}/{raw_hash}/category` | `{category, share?, note?, split?}`; `null` hands the row back to the rules (its split goes too). `split` is a list of parts `{amount, category, share?, note?}` taken out of the payment; absent keeps the parts there are, `[]` takes them away, a list the payment can't have is a 400 with the reason. A `note` left out (not null) stays |
 | `GET /api/categorize/suggest` | the Other rows by merchant key, biggest spend × count first, each with a pattern and a proposal |
 
 Names and keys in a path are %-encoded (`Utilities%20%2F%20Telecom`). A
@@ -767,7 +782,7 @@ category a rule or override names is created with its default flags.
 Renames, merges and deletes rewrite the rules, the overrides and the budgets
 (`user_settings.budgets`; merged amounts add up) in the same transaction.
 Every write recategorizes in its transaction and replies
-`{ok, result, changed: [{source, raw_hash, category, share}], data_rev,
+`{ok, result, changed: [{source, raw_hash, category, share, split?}], data_rev,
 categories, rules}`; the clients patch their copy with it
 (`Ledger::apply_write`) and sync in the background. A refusal is a 400 with
 the reason.

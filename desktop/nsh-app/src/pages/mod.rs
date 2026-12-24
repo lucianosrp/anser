@@ -30,6 +30,7 @@ pub mod settings;
 pub mod sources;
 pub mod spending;
 pub mod spending_home;
+pub mod split;
 pub mod subscriptions;
 pub mod transactions;
 pub mod travel;

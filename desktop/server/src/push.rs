@@ -65,6 +65,10 @@ pub struct Override {
     pub share: Option<f64>,
     pub note: Option<String>,
     pub created_at: i64,
+    /// the payment's parts as stored (one payment over several categories);
+    /// an older peer neither sends nor reads it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<String>,
 }
 
 /// GET /api/files (served by the remote).
@@ -110,9 +114,10 @@ pub fn known(conn: &Connection, dir: &Path) -> Known {
 }
 
 pub fn load_overrides(conn: &Connection) -> Result<Vec<Override>> {
-    let mut st = conn.prepare("SELECT source, raw_hash, category, share, note, created_at FROM txn_overrides")?;
+    let split = if anser_engine::categories::has_split(conn) { "split" } else { "NULL" };
+    let mut st = conn.prepare(&format!("SELECT source, raw_hash, category, share, note, created_at, {split} FROM txn_overrides"))?;
     let rows = st.query_map([], |r| {
-        Ok(Override { source: r.get(0)?, raw_hash: r.get(1)?, category: r.get(2)?, share: r.get(3)?, note: r.get(4)?, created_at: r.get(5)? })
+        Ok(Override { source: r.get(0)?, raw_hash: r.get(1)?, category: r.get(2)?, share: r.get(3)?, note: r.get(4)?, created_at: r.get(5)?, split: r.get(6)? })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -123,10 +128,11 @@ pub fn load_overrides(conn: &Connection) -> Result<Vec<Override>> {
 pub fn accept_overrides(conn: &Connection, body: &[u8]) -> Result<Value> {
     let rows: Vec<Override> = serde_json::from_slice(body).context("expected a JSON list of overrides")?;
     let mut added = 0;
+    anser_engine::categories::ensure_split(conn)?;
     for o in &rows {
         added += conn.execute(
-            "INSERT OR IGNORE INTO txn_overrides(source,raw_hash,category,share,note,created_at) VALUES(?,?,?,?,?,?)",
-            rusqlite::params![o.source, o.raw_hash, o.category, o.share, o.note, o.created_at],
+            "INSERT OR IGNORE INTO txn_overrides(source,raw_hash,category,share,note,created_at,split) VALUES(?,?,?,?,?,?,?)",
+            rusqlite::params![o.source, o.raw_hash, o.category, o.share, o.note, o.created_at, o.split],
         )?;
     }
     if added > 0 {

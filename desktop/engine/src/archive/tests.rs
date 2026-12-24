@@ -558,3 +558,60 @@ fn a_merge_keeps_one_ledger_per_currency_and_format() {
     assert_eq!(got, [("mine".to_string(), "Giro".to_string(), 4)]);
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A tree whose override on h1 splits that payment (the column is added the
+/// way the server adds it), or, `column` false, one from before splits.
+fn with_split(root: &Path, column: bool) -> Tree {
+    let t = seed(root, 0);
+    let c = db::connect(&t.db).unwrap();
+    c.execute("INSERT INTO txn_overrides(source,raw_hash,category,share,note,created_at) VALUES('hsbc','h1','Rent',NULL,NULL,2)", []).unwrap();
+    if column {
+        crate::categories::ensure_split(&c).unwrap();
+        c.execute(r#"UPDATE txn_overrides SET split = '[{"amount":-5.0,"category":"Deposit","share":null,"note":null}]' WHERE raw_hash = 'h1'"#, []).unwrap();
+    }
+    t
+}
+
+fn split_of(t: &Tree, hash: &str) -> Option<Option<String>> {
+    let c = Connection::open(&t.db).unwrap();
+    c.query_row("SELECT split FROM txn_overrides WHERE raw_hash = ?", [hash], |r| r.get(0)).ok()
+}
+
+#[test]
+fn a_payments_split_travels_in_an_archive_and_an_older_one_has_none() {
+    let root = tmp("split");
+    let a_tree = with_split(&root.join("a"), true);
+    let with = open(&export_bytes(&a_tree, &ExportOpts::default(), &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+    let parts = split_of(&a_tree, "h1").flatten().unwrap();
+
+    // restored as it is
+    let fresh = tree(&root.join("fresh"));
+    import(&with, &fresh, ImportOpts { mode: Mode::Fresh, dry_run: false, prefer_archive: false }).unwrap();
+    assert_eq!(split_of(&fresh, "h1"), Some(Some(parts.clone())));
+
+    // merged into a tree from before splits: the column and the parts come over
+    let b_tree = seed(&root.join("b"), 0);
+    assert_eq!(split_of(&b_tree, "h1"), None);
+    let merge = ImportOpts { mode: Mode::Merge, dry_run: false, prefer_archive: false };
+    let rep = import(&with, &b_tree, merge).unwrap();
+    assert_eq!(rep.table("txn_overrides").unwrap().added, 1);
+    assert_eq!(split_of(&b_tree, "h1"), Some(Some(parts.clone())));
+    assert_eq!(split_of(&b_tree, "h0"), Some(None), "an override without parts has none");
+    assert_eq!(import(&with, &b_tree, merge).unwrap().added(), 0, "again: nothing new");
+
+    // an archive from before splits has no such column: nothing is lost, nothing fails
+    let old = with_split(&root.join("old"), false);
+    let before = open(&export_bytes(&old, &ExportOpts::default(), &pass("pw"))[..], &Unseal::Passphrase("pw".into())).unwrap();
+    assert_eq!(split_of(&old, "h1"), None, "(no column there)");
+    let rep = import(&before, &b_tree, ImportOpts { prefer_archive: true, ..merge }).unwrap();
+    assert!(rep.table("txn_overrides").is_some());
+    assert_eq!(split_of(&b_tree, "h1"), Some(Some(parts.clone())), "an older archive doesn't undo a split, even when preferred");
+    let c_tree = tree(&root.join("c"));
+    import(&before, &c_tree, ImportOpts { mode: Mode::Fresh, ..merge }).unwrap();
+    let kept = import(&with, &c_tree, merge).unwrap();
+    assert_eq!(split_of(&c_tree, "h1"), Some(None), "a tree that has the override keeps it as it is...");
+    assert!(kept.table("txn_overrides").unwrap().conflicts[0].contains("splits it differently"));
+    import(&with, &c_tree, ImportOpts { prefer_archive: true, ..merge }).unwrap();
+    assert_eq!(split_of(&c_tree, "h1"), Some(Some(parts)), "...unless the archive is preferred");
+    let _ = std::fs::remove_dir_all(root);
+}

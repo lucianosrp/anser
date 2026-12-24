@@ -40,6 +40,8 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use anser_core::split::Part;
+
 pub const KINDS: [&str; 8] = ["spending", "income", "transfer", "investment", "card_bill", "fx", "partner", "deposit"];
 pub const FIXED: [&str; 3] = ["auto", "always", "never"];
 pub const ORIGINS: [&str; 3] = ["seed", "user", "suggested"];
@@ -244,6 +246,7 @@ pub fn ensure(conn: &Connection) -> Result<bool> {
     let had = has_table(conn, "categories") && rules_migrated(conn) && meta(conn, "schema").is_some();
     if had {
         ensure_flags(conn)?;
+        ensure_split(conn)?;
         return Ok(false);
     }
     let run = |c: &Connection| -> Result<()> {
@@ -259,6 +262,7 @@ pub fn ensure(conn: &Connection) -> Result<bool> {
         }
         set_meta(c, "schema", "3")?;
         add_flag_columns(c)?;
+        add_split_column(c)?;
         sync_categories(c)?;
         Ok(())
     };
@@ -319,6 +323,144 @@ fn ensure_flags(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// txn_overrides has the `split` column (one payment over several categories).
+pub fn has_split(conn: &Connection) -> bool {
+    has_column(conn, "txn_overrides", "split")
+}
+
+fn add_split_column(conn: &Connection) -> Result<()> {
+    if has_table(conn, "txn_overrides") && !has_split(conn) {
+        conn.execute_batch("ALTER TABLE txn_overrides ADD COLUMN split TEXT")?;
+    }
+    Ok(())
+}
+
+/// The `split` column, added to the table the way the other Phase 3 columns
+/// are (not by db::connect: it must leave an older db's sqlite_master as it
+/// is). Readers take a db without it as "nothing is split".
+pub fn ensure_split(conn: &Connection) -> Result<()> {
+    if has_split(conn) || !has_table(conn, "txn_overrides") {
+        return Ok(());
+    }
+    if conn.is_autocommit() {
+        let tx = conn.unchecked_transaction()?;
+        add_split_column(&tx)?;
+        tx.commit()?;
+    } else {
+        add_split_column(conn)?;
+    }
+    Ok(())
+}
+
+/// (source, raw_hash) -> the parts of every split payment (as stored: a
+/// split that no longer fits its payment is still here, and reads whole).
+pub fn load_splits(conn: &Connection) -> HashMap<(String, String), Vec<Part>> {
+    let mut out = HashMap::new();
+    if !has_split(conn) {
+        return out;
+    }
+    if let Ok(mut st) = conn.prepare("SELECT source, raw_hash, split FROM txn_overrides WHERE split IS NOT NULL") {
+        if let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))) {
+            for (source, hash, text) in rows.flatten() {
+                let parts = anser_core::split::parse(Some(&text));
+                if !parts.is_empty() {
+                    out.insert((source, hash), parts);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// (source, raw_hash) -> the stored text of every split: what [`write`]
+/// compares before and after to tell which payments' parts moved.
+pub fn split_texts(conn: &Connection) -> HashMap<(String, String), String> {
+    let mut out = HashMap::new();
+    if !has_split(conn) {
+        return out;
+    }
+    if let Ok(mut st) = conn.prepare("SELECT source, raw_hash, split FROM txn_overrides WHERE split IS NOT NULL") {
+        if let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))) {
+            for (source, hash, text) in rows.flatten() {
+                out.insert((source, hash), text);
+            }
+        }
+    }
+    out
+}
+
+/// Say, in `changed`, which payments' splits differ from `before`: the row
+/// with its parts as they are now (an empty list for a split that is gone).
+pub fn report_splits(conn: &Connection, before: &HashMap<(String, String), String>, changed: &mut Vec<Changed>) -> Result<()> {
+    let after = split_texts(conn);
+    let mut keys: Vec<&(String, String)> = before.keys().chain(after.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    for key in keys {
+        if before.get(key) == after.get(key) {
+            continue;
+        }
+        let parts = anser_core::split::parse(after.get(key).map(String::as_str));
+        match changed.iter_mut().find(|c| (&c.source, &c.raw_hash) == (&key.0, &key.1)) {
+            Some(c) => c.split = Some(parts),
+            None => {
+                let row = conn
+                    .query_row(
+                        "SELECT COALESCE(category, 'Other'), share FROM bank_transactions WHERE source = ?1 AND raw_hash = ?2",
+                        [&key.0, &key.1],
+                        |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<f64>>(1)?)),
+                    )
+                    .optional()?;
+                if let Some((category, share)) = row {
+                    changed.push(Changed { source: key.0.clone(), raw_hash: key.1.clone(), category, share, split: Some(parts) });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// How many split parts each category holds (a split that no longer fits
+/// its payment counts for nothing: the payment reads whole).
+fn part_counts(conn: &Connection) -> HashMap<String, i64> {
+    let mut out: HashMap<String, i64> = HashMap::new();
+    if !has_split(conn) {
+        return out;
+    }
+    let Ok(mut st) = conn.prepare(
+        "SELECT o.split, COALESCE(b.amount, 0) FROM txn_overrides o JOIN bank_transactions b ON b.source = o.source AND b.raw_hash = o.raw_hash WHERE o.split IS NOT NULL",
+    ) else {
+        return out;
+    };
+    if let Ok(rows) = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))) {
+        for (text, amount) in rows.flatten() {
+            let parts = anser_core::split::parse(Some(&text));
+            if anser_core::split::rest(amount, &parts).is_some() {
+                for p in &parts {
+                    *out.entry(p.category.clone()).or_default() += 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every part filed under `from` goes under `into` instead (a rename, a
+/// merge, a delete into Other): the parts live in one column, not a row each.
+fn rewrite_parts(conn: &Connection, from: &str, into: &str) -> Result<()> {
+    if !has_split(conn) {
+        return Ok(());
+    }
+    for ((source, hash), mut parts) in load_splits(conn) {
+        if parts.iter().all(|p| p.category != from) {
+            continue;
+        }
+        parts.iter_mut().filter(|p| p.category == from).for_each(|p| p.category = into.to_string());
+        conn.execute("UPDATE txn_overrides SET split = ?3 WHERE source = ?1 AND raw_hash = ?2", params![source, hash, anser_core::split::to_json(&parts)])?;
+    }
+    Ok(())
+}
+
 /// Every category name in use (rules, overrides, bank rows, and "Other")
 /// that the table lacks gets a row with its [`default_flags`]. No-op
 /// without the table. Returns the rows added.
@@ -350,6 +492,12 @@ pub fn sync_categories(conn: &Connection) -> Result<usize> {
         let mut st = conn.prepare("SELECT DISTINCT category FROM txn_overrides")?;
         for r in st.query_map([], |r| r.get::<_, String>(0))? {
             add(r?, false);
+        }
+        let mut parts: Vec<String> = load_splits(conn).into_values().flatten().map(|p| p.category).collect();
+        parts.sort();
+        parts.dedup();
+        for p in parts {
+            add(p, false);
         }
         let mut st = conn.prepare("SELECT DISTINCT category FROM bank_transactions WHERE category IS NOT NULL")?;
         for r in st.query_map([], |r| r.get::<_, String>(0))? {
@@ -465,7 +613,12 @@ pub fn list(conn: &Connection) -> Result<Vec<Category>> {
                 name,
             })
         })?
-        .collect::<rusqlite::Result<_>>()?;
+        .collect::<rusqlite::Result<Vec<Category>>>()?;
+    let mut v = v;
+    let parts = part_counts(conn);
+    if !parts.is_empty() {
+        v.iter_mut().for_each(|c| c.rows += parts.get(&c.name).copied().unwrap_or(0));
+    }
     Ok(v)
 }
 
@@ -780,6 +933,7 @@ pub fn rename(conn: &Connection, old: &str, new: &str) -> Result<()> {
     conn.execute("UPDATE categories SET name = ?2 WHERE name = ?1", params![old, new])?;
     conn.execute("UPDATE category_rules SET category = ?2 WHERE category = ?1", params![old, new])?;
     conn.execute("UPDATE txn_overrides SET category = ?2 WHERE category = ?1", params![old, new])?;
+    rewrite_parts(conn, old, &new)?;
     rewrite_budgets(conn, old, Some(&new))?;
     Ok(())
 }
@@ -800,6 +954,7 @@ pub fn merge(conn: &Connection, from: &str, into: &str) -> Result<()> {
     let tr = get(conn, into)?.map(|c| c.moves_money()).unwrap_or(false) as i64;
     conn.execute("UPDATE category_rules SET category = ?2, is_transfer = ?3 WHERE category = ?1", params![from, into, tr])?;
     conn.execute("UPDATE txn_overrides SET category = ?2 WHERE category = ?1", params![from, into])?;
+    rewrite_parts(conn, from, into)?;
     conn.execute("DELETE FROM categories WHERE name = ?1", [from])?;
     rewrite_budgets(conn, from, Some(into))?;
     Ok(())
@@ -819,7 +974,12 @@ pub fn delete(conn: &Connection, name: &str, into: &str) -> Result<()> {
         bail!("no category called {name}");
     }
     conn.execute("DELETE FROM category_rules WHERE category = ?1", [name])?;
+    // a split payment keeps its parts: what was left in the deleted category goes to Other
+    if has_split(conn) {
+        conn.execute("UPDATE txn_overrides SET category = ?2, share = NULL WHERE category = ?1 AND split IS NOT NULL", params![name, OTHER])?;
+    }
     conn.execute("DELETE FROM txn_overrides WHERE category = ?1", [name])?;
+    rewrite_parts(conn, name, OTHER)?;
     conn.execute("DELETE FROM categories WHERE name = ?1", [name])?;
     rewrite_budgets(conn, name, None)?;
     Ok(())
@@ -846,8 +1006,13 @@ pub fn rewrite_budgets(conn: &Connection, from: &str, into: Option<&str>) -> Res
 pub struct Changed {
     pub source: String,
     pub raw_hash: String,
+    /// the category and share of the payment's rest, when it is split
     pub category: String,
     pub share: Option<f64>,
+    /// the payment's parts as they are now, when they moved (an empty list:
+    /// it reads whole again); None = the same as before
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<Vec<Part>>,
 }
 
 /// Seeded categories for a fresh table (tests): the default rules' names.

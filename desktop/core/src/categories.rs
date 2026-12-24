@@ -130,8 +130,13 @@ pub struct Rule {
 pub struct Changed {
     pub source: String,
     pub raw_hash: String,
+    /// the category and share of the payment's rest, when it is split
     pub category: String,
     pub share: Option<f64>,
+    /// the payment's parts as they are now, when they moved (empty: whole
+    /// again); None = as before
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<Vec<crate::split::Part>>,
 }
 
 // ---------- the process-wide table ----------
@@ -264,6 +269,17 @@ fn call(method: &str, path: String, body: Option<Value>) -> BoxFuture {
 /// PUT /api/txn/{source}/{raw_hash}/category: pin one row (None: back to the rules).
 pub fn set_row(source: &str, raw_hash: &str, category: Option<&str>, share: Option<f64>, note: Option<&str>) -> BoxFuture {
     call("PUT", format!("/api/txn/{}/{}/category", encode(source), encode(raw_hash)), Some(json!({"category": category, "share": share, "note": note})))
+}
+
+/// PUT .../category with a split: `parts` are taken out of the payment into
+/// their own categories, `category` and `share` stay on what is left (an empty
+/// list takes the parts away). The row's note isn't sent, so it stays.
+pub fn set_split(source: &str, raw_hash: &str, category: &str, share: Option<f64>, parts: &[crate::split::Part]) -> BoxFuture {
+    call(
+        "PUT",
+        format!("/api/txn/{}/{}/category", encode(source), encode(raw_hash)),
+        Some(json!({"category": category, "share": share, "split": parts})),
+    )
 }
 
 /// What a new rule says (preview, create).

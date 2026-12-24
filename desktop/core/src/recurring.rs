@@ -1071,7 +1071,7 @@ mod tests {
         Entry {
             kind, date: date.into(), source: source.into(), account: account.into(), description: desc.into(),
             category: cat.into(), amount, currency: ccy.into(), hkd: Some(amount * rate), share: 1.0,
-            haystack: String::new(), raw_hash: String::new(),
+            haystack: String::new(), raw_hash: String::new(), part: 0,
         }
     }
 

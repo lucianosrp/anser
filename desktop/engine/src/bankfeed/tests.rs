@@ -317,17 +317,27 @@ fn what_was_set_by_hand_stays_with_its_payment() {
     read(&c, "Monzo", &[answer("h1", "Giro", &rows)]);
     by_hand("Bakery", "Treats");
     by_hand("Shop", "Gifts");
+    // a payment split over two categories keeps its parts wherever it goes
+    crate::categories::ensure_split(&c).unwrap();
+    let parts = r#"[{"amount":-1.0,"category":"Gifts","share":null,"note":null}]"#;
+    c.execute("UPDATE txn_overrides SET split = ?1 WHERE category = 'Treats'", [parts]).unwrap();
+    let split_of = |who: &str| -> Option<String> {
+        c.query_row("SELECT o.split FROM bank_transactions JOIN txn_overrides o USING (source, raw_hash) WHERE description = ?", [who], |r| r.get(0)).unwrap()
+    };
     // the file brings two of them, and the source its rows have
     monzo(&c, &late(&list(&[("03-02", -3.5, "The Bakery"), ("03-08", -20.0, "The Books")]), 1));
     let want = [("Shop".to_string(), "Gifts".to_string()), ("The Bakery".to_string(), "Treats".to_string())];
     assert_eq!(set(), want);
     let of_row: String = c.query_row("SELECT category FROM bank_transactions WHERE description='The Bakery'", [], |r| r.get(0)).unwrap();
     assert_eq!(of_row, "Treats");
+    assert_eq!(split_of("The Bakery").as_deref(), Some(parts), "the parts went with it");
+    assert_eq!(split_of("Shop"), None);
     // the bank has another reference for one
     let mut again = answer("h1", "Giro", &rows);
     again.rows.iter_mut().for_each(|v| v["entry_reference"] = json!("x"));
     read(&c, "Monzo", &[again]);
     assert_eq!(set(), want);
+    assert_eq!(split_of("The Bakery").as_deref(), Some(parts));
 }
 
 #[test]

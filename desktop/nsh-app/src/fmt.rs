@@ -250,7 +250,7 @@ mod tests {
     fn unconverted_amounts_keep_their_own_currency() {
         let row = |kind, amount, currency: &str, hkd| Entry {
             kind, date: String::new(), source: String::new(), account: String::new(), description: String::new(),
-            category: String::new(), amount, currency: currency.into(), hkd, share: 0.5, haystack: String::new(), raw_hash: String::new(),
+            category: String::new(), amount, currency: currency.into(), hkd, share: 0.5, haystack: String::new(), raw_hash: String::new(), part: 0,
         };
         let show = |v: f64| format!("base {v}");
         let usdc = row(Kind::Crypto, 1000., "USDC", None);

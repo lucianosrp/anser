@@ -225,7 +225,7 @@ mod tests {
     fn e(date: &str, desc: &str, cat: &str, amount: f64) -> Entry {
         Entry {
             kind: Kind::Card, date: date.into(), source: "hsbc_card".into(), account: String::new(), description: desc.into(),
-            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1.0, haystack: String::new(), raw_hash: String::new(),
+            category: cat.into(), amount, currency: "HKD".into(), hkd: Some(amount), share: 1.0, haystack: String::new(), raw_hash: String::new(), part: 0,
         }
     }
 

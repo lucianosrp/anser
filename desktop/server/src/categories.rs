@@ -15,7 +15,11 @@
 //!   /api/rules/test` {description, amount}, `POST /api/rules/starter` (the
 //!   starter pack).
 //! * `PUT /api/txn/{source}/{raw_hash}/category` {category (null: back to
-//!   the rules), share?, note?}.
+//!   the rules, a split with it), share?, note?, split?}. `split` is a list
+//!   of parts {amount (the payment's sign), category, share?, note?} taken
+//!   out of the payment; what is left keeps `category` and `share`. Absent
+//!   keeps the parts there are, `[]` takes them away; a list that doesn't
+//!   fit the payment is a 400.
 //! * `GET /api/categorize/suggest` (suggest.rs).
 //!
 //! Every write recategorizes in its transaction and replies with the rows
@@ -213,8 +217,19 @@ fn dynamic(req: &mut Request, method: &str, path: &str) -> Option<Result<Reply>>
         let category = body.get("category").and_then(Value::as_str).map(String::from);
         let share = body.get("share").and_then(Value::as_f64);
         let note = body.get("note").and_then(Value::as_str).map(String::from);
+        // a note left out (not null) is the one the row has
+        let keep_note = body.get("note").is_none();
+        // absent: the parts there are stay; an empty list takes them away
+        let split: Option<Vec<anser_core::split::Part>> = match body.get("split") {
+            None | Some(Value::Null) => None,
+            Some(v) => match serde_json::from_value(v.clone()) {
+                Ok(p) => Some(p),
+                Err(_) => return Some(Ok(bad("a split is a list of parts: [{\"amount\": -100.0, \"category\": \"Deposit\"}]"))),
+            },
+        };
         return Some(written("row category", move |c| {
-            rules::set_override(c, &source, &raw_hash, category.as_deref(), share, note.as_deref())
+            let note = if keep_note { rules::note_of(c, &source, &raw_hash) } else { note };
+            rules::set_override(c, &source, &raw_hash, category.as_deref(), share, note.as_deref(), split.as_deref())
         }));
     }
     None
