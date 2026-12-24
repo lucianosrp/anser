@@ -36,8 +36,7 @@ use std::rc::Rc;
 use anser_core::backups::{self, KeptIn};
 use anser_core::client::{self, Request};
 use nsh_base::theme;
-use nsh_core::element::{pick_paths, pick_save_path};
-use nsh_core::file_dialog::{OpenDialog, SaveDialog};
+use nsh_core::element::file_dialog;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
@@ -177,8 +176,8 @@ impl Backups {
     fn save_key_copy(self) {
         ui::task(async move {
             let home = dirs::home_dir().unwrap_or_default();
-            let dialog = SaveDialog::new().file_name("anser-backup-key.txt").directory(home).title("Save a copy of the backup key").button_label("Save");
-            let path = match pick_save_path(dialog).await {
+            let dialog = file_dialog().file_name("anser-backup-key.txt").directory(home).title("Save a copy of the backup key").button_label("Save");
+            let path = match dialog.save_file().await {
                 Ok(Some(p)) => p,
                 Ok(None) => return,
                 Err(e) => return self.key_note.set(Some((false, format!("The file picker didn't open ({e}).")))),
@@ -245,8 +244,8 @@ impl Backups {
                 let d = dir.clone();
                 move || std::fs::create_dir_all(d)
             }).await;
-            let dialog = SaveDialog::new().file_name(format!("anser-{}.anser", stamp())).directory(dir).title("Export everything").button_label("Export");
-            let path = match pick_save_path(dialog).await {
+            let dialog = file_dialog().file_name(format!("anser-{}.anser", stamp())).directory(dir).title("Export everything").button_label("Export");
+            let path = match dialog.save_file().await {
                 Ok(Some(p)) => p,
                 Ok(None) => return,
                 Err(e) => return self.export_note.set(Some((false, format!("The file picker didn't open ({e}).")))),
@@ -267,12 +266,11 @@ impl Backups {
 
     fn pick_archive(self) {
         ui::task(async move {
-            let picked = match pick_paths(OpenDialog::files().title("Choose an archive").button_label("Open").directory(self.archives_dir())).await {
+            let path = match file_dialog().title("Choose an archive").button_label("Open").directory(self.archives_dir()).open_file().await {
                 Ok(Some(p)) => p,
                 Ok(None) => return,
                 Err(e) => return self.import_note.set(Some((false, format!("The file picker didn't open ({e}).")))),
             };
-            let Some(path) = picked.into_iter().next() else { return };
             let p = path.clone();
             let kind = blocking(move || std::fs::File::open(&p).map_err(anyhow::Error::from).and_then(anser_engine::archive::is_passphrase).map_err(|e| format!("{e:#}"))).await;
             match kind {

@@ -162,6 +162,34 @@ pub fn start_source(key: &'static str) -> bool {
     !config::offline() && start_with(vec![key])
 }
 
+/// How long a bank's history waits for a sync, or an archive that goes in.
+const HISTORY_WAIT: Duration = Duration::from_secs(10 * 60);
+
+/// Read a bank just connected, now: it shows its whole history only for some
+/// minutes, so its answer waits for no other sync, only the ledger does. (Past
+/// [`HISTORY_WAIT`] it goes in anyway: it is one write.)
+pub fn start_bank(link: String) {
+    let _ = tenant::spawn("bank-history", move || {
+        let tag = tag();
+        let line = |l: &str| log(&l.replacen("[sync]", &tag, 1));
+        let ledger = || {
+            let deadline = Instant::now() + HISTORY_WAIT;
+            let lock = loop {
+                match try_lock() {
+                    Ok(l) => break Some(l),
+                    Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(500)),
+                    Err(_) => break None,
+                }
+            };
+            Ok((anser_engine::db::open()?, lock))
+        };
+        match anser_engine::bankfeed::read_first(&link, ledger, &line) {
+            Ok(()) => crate::server::warm_async(),
+            Err(e) => log(&format!("{tag} failed: {e}")),
+        }
+    });
+}
+
 fn start_with(sources: Vec<&'static str>) -> bool {
     let k = key();
     {
@@ -267,8 +295,7 @@ fn refresh_claimed(deadline: Instant) -> Vec<SourceResult> {
     let mut pending = Vec::new();
     let mut out = Vec::new();
     for key in fetch::connected() {
-        let seen = conn.as_ref().and_then(|c| anser_engine::db::last_fetch_ms(c, Some(key)).ok().flatten());
-        if seen.is_none() && !config::offline() {
+        if !conn.as_ref().is_some_and(|c| fetch::seen(c, key)) && !config::offline() {
             out.push(failure(key, "its first sync isn't done yet"));
             continue;
         }
@@ -313,16 +340,10 @@ fn now_ms() -> i64 {
 /// The active tenant's connected sources that are to be fetched by now.
 /// None on any failure to read the db (mid-merge).
 pub fn due(now_ms: i64) -> Vec<&'static str> {
-    let connected = fetch::connected();
-    if connected.is_empty() {
+    if !has_sources() {
         return vec![];
     }
-    let Ok(conn) = anser_engine::db::open() else { return vec![] };
-    let log = fetch::status::load();
-    connected.into_iter().filter(|key| {
-        let Ok(stored) = anser_engine::db::last_fetch_ms(&conn, Some(key)) else { return false };
-        log.get(*key).cloned().unwrap_or_default().due_ms(stored) <= now_ms
-    }).collect()
+    anser_engine::db::open().map(|conn| fetch::due(&conn, now_ms)).unwrap_or_default()
 }
 
 /// Sync the sources that are due, if any; never under ANSER_OFFLINE (golden

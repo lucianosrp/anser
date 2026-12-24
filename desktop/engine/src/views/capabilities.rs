@@ -55,8 +55,8 @@ fn source(key: &str, kind: &str, group: &str, label: &str, (rows, first, last): 
 /// The db-derived part (memoized): sources with their rows, and features.
 fn data(ctx: &Ctx) -> anyhow::Result<Value> {
     let mut out = Vec::new();
-    for s in sources::file_sources() {
-        let spec = s.spec();
+    let files = sources::file_sources();
+    for spec in files.iter().map(|s| s.spec()).chain(crate::bankfeed::sources(ctx.conn)) {
         let (kind, group, rows) = match spec.kind {
             Kind::Bank if spec.balance_method == BalanceMethod::None => ("card", "cards",
                 span(ctx, "SELECT COUNT(*), MIN(txn_date), MAX(txn_date) FROM bank_transactions WHERE source = ?", spec.key)),
@@ -135,10 +135,22 @@ pub fn capabilities(ctx: &Ctx) -> Value {
                     }
                     st.last_ok_ms.max(raw)
                 }
-                // a file source syncs when a file of it is ingested
-                None => ctx.conn
-                    .query_row("SELECT MAX(ingested_at) FROM ingested_files WHERE source = ?", [&key], |r| r.get::<_, Option<i64>>(0))
-                    .ok().flatten(),
+                // a file source syncs when a file of it is ingested, or
+                // when its bank answers
+                None => {
+                    let bank = crate::bankfeed::health(ctx.conn, &key, now);
+                    if let Some(h) = &bank {
+                        s["linked"] = json!(h.linked);
+                        s["access_until"] = json!(h.until_ms);
+                        if let Some(why) = &h.problem {
+                            s["problem"] = json!(why);
+                            s["problem_since"] = json!(h.last_ok_ms);
+                        }
+                    }
+                    ctx.conn
+                        .query_row("SELECT MAX(ingested_at) FROM ingested_files WHERE source = ?", [&key], |r| r.get::<_, Option<i64>>(0))
+                        .ok().flatten().max(bank.and_then(|h| h.last_ok_ms))
+                }
             };
             s["last_sync"] = json!(last_sync);
         }

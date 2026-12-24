@@ -12,8 +12,9 @@
 //! The steps: a welcome ("Get started" or "Just try it") → where (this
 //! machine's server, or one elsewhere; on Android only the second) → sign in
 //! (a pairing code, or a new account) → your name → currency and home → your
-//! picture → your money (logo chips) → one card per API source (its key) →
-//! bank exports (how to get them) → protect this computer's copy (encrypt
+//! picture → European banks (connect them, or go on: crate::banklink) → your
+//! money (logo chips) → one card per API source (its key) →
+//! "do you have bank exports?" (and how to get them) → protect this computer's copy (encrypt
 //! it; the key in the OS keyring or a passphrase; on Android always a
 //! passphrase) → first sync → you're all set. Each step is saved in the
 //! profile's `onboarding_step`, so it resumes where it was left.
@@ -46,6 +47,7 @@ use anser_core::supported::Source;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
+use crate::banklink::{self, Links};
 use crate::pages::account::{Restart, Acct, restart};
 use crate::pages::sources::{Src, json_of};
 use crate::ui;
@@ -91,10 +93,15 @@ pub(crate) fn web() -> bool {
     cfg!(target_family = "wasm")
 }
 
-/// Dev/screenshot aid: ANSER_DESKTOP_ONBOARDING opens the wizard at start;
-/// a step key (`money`, `protect`, ...) starts it there.
+/// Dev/screenshot aid: ANSER_DESKTOP_ONBOARDING (in the browser's demo,
+/// `?onboarding=`) opens the wizard at start; a step key (`money`, `protect`,
+/// ...) starts it there.
 pub fn dev_aid() -> Option<String> {
-    std::env::var("ANSER_DESKTOP_ONBOARDING").ok().filter(|s| !s.is_empty())
+    #[cfg(target_family = "wasm")]
+    let v = crate::store::demo().then(|| crate::web::query_value("onboarding"));
+    #[cfg(not(target_family = "wasm"))]
+    let v = std::env::var("ANSER_DESKTOP_ONBOARDING").ok();
+    v.filter(|s| !s.is_empty())
 }
 
 /// The wizard's state: what a press, a reply or a key changes.
@@ -134,11 +141,15 @@ pub struct Wiz {
     // the catalog
     files: Signal<Vec<Source>>,
     how_toggled: Signal<BTreeSet<String>>,
+    /// "Yes, add them" on the exports card: Upload opens once the setup is done
+    add_files: Signal<bool>,
     catalog_note: Signal<Option<String>>,
     /// the money step asked for the list itself (once per opening)
     pub(crate) catalog_asked: Signal<bool>,
     /// the API keys' form (the same one Settings, Data sources has)
     src: Src,
+    /// European banks (the same one Settings, Data sources has)
+    links: Links,
     /// the picture editor and the profile it keeps
     acct: Acct,
     // disclosures
@@ -161,7 +172,7 @@ pub struct Wiz {
 }
 
 impl Wiz {
-    pub fn new(acct: Acct) -> Self {
+    pub fn new(acct: Acct, links: Links) -> Self {
         let s = |v: &str| signal(v.to_string());
         Wiz {
             open: signal(false),
@@ -187,9 +198,11 @@ impl Wiz {
             no_data: signal(None),
             files: signal(Vec::new()),
             how_toggled: signal(BTreeSet::new()),
+            add_files: signal(false),
             catalog_note: signal(None),
             catalog_asked: signal(false),
             src: Src::new(),
+            links,
             acct,
             more: signal(false),
             why: signal(false),
@@ -303,6 +316,7 @@ impl Wiz {
         self.no_data.set(None);
         self.files.set(Vec::new());
         self.how_toggled.set(BTreeSet::new());
+        self.add_files.set(false);
         self.catalog_note.set(None);
         self.catalog_asked.set(false);
         for s in [self.more, self.why, self.qr, self.passphrase, self.protected, self.busy] {
@@ -314,6 +328,10 @@ impl Wiz {
         self.key_missing.set(false);
         self.server_recipient.set(None);
         self.note.set(None);
+        // the demo's banks start over, so the guide can be walked from the question
+        if crate::store::demo() {
+            self.links.start_at(crate::banklink::dev_aid().as_deref().unwrap_or("question"));
+        }
         // no OS keyring on Android: the passphrase is the only way, never probed
         self.keyring.set(if android() { Some(false) } else { None });
         self.open.set(true);
@@ -355,6 +373,14 @@ impl Wiz {
                 return;
             }
             self.load_catalog().await;
+            self.links.refresh(None).await;
+            let mut w = self.w.get_untracked();
+            self.take_links(&mut w);
+            // a server from before it: on past the card
+            if w.step == Step::Banks && !w.banks {
+                let _ = w.next();
+            }
+            self.w.set(w);
             // the backup key is made only where the server has none yet
             if !android() {
                 if let Ok(v) = json_of(client::send(Request::new("GET", "/api/admin/backup-recipient")).await) {
@@ -448,6 +474,20 @@ impl Wiz {
         s.get_untracked().trim().to_string()
     }
 
+    /// What the banks say of the steps: whether there is a card, and which
+    /// sources need no export.
+    fn take_links(self, w: &mut Wizard) {
+        w.banks = !self.links.unsupported();
+        w.linked = self.links.sources();
+    }
+
+    /// How the banks' card is drawn here.
+    fn bank_place(self) -> banklink::Place {
+        let home = self.w.with_untracked(|w| w.profile.home_country.clone());
+        let home = if home.is_empty() { Self::val(self.country) } else { home };
+        banklink::Place { wizard: true, home, changed: None }
+    }
+
     /// Save the profile (with the step) on the server. A PUT replaces every
     /// field, so it starts from the server's own profile, read just before,
     /// and lays only what the wizard has (non-empty) over it: a card shown
@@ -455,7 +495,7 @@ impl Wiz {
     /// no write.
     fn save_profile(self, step: Step) {
         // nothing to save to before the server answered and knows this device
-        if signin::needed() || !self.w.with_untracked(|w| w.connected && w.paired) {
+        if signin::needed() || crate::store::demo() || !self.w.with_untracked(|w| w.connected && w.paired) {
             return;
         }
         let pr = self.w.with_untracked(|w| w.profile.clone());
@@ -498,6 +538,7 @@ impl Wiz {
         w.profile.base_currency = c;
         w.profile.home_country = h;
         w.profile.home_city = city;
+        self.take_links(&mut w);
         let r = w.next();
         let step = w.step;
         self.w.set(w);
@@ -574,6 +615,7 @@ impl Wiz {
         }
         let w = self.w.get_untracked();
         match w.step {
+            Step::Banks => self.links.press(&self.bank_place(), move || self.advance()),
             Step::Where if w.place.is_some() && !w.connected => self.connect(),
             Step::SignIn if !w.paired => match self.have_code.get_untracked() {
                 Some(true) => self.sign_in_with_code(),
@@ -599,7 +641,12 @@ impl Wiz {
             }
             Step::Protect if !w.web && !self.protected.get_untracked() => self.protect(),
             Step::FirstSync if !w.synced => self.first_sync(),
-            Step::Done => self.close(),
+            Step::Done => {
+                self.close();
+                if let Some(h) = hooks().filter(|_| self.add_files.get_untracked()) {
+                    (h.upload)();
+                }
+            }
             _ => self.advance(),
         }
     }

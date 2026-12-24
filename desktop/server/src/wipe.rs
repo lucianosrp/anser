@@ -64,6 +64,10 @@ pub fn run(home: &Path, data: &Path, keep: Keep) -> Result<Vec<PathBuf>> {
 
 /// The server's own tree.
 pub fn run_here(keep: Keep) -> Result<Vec<PathBuf>> {
+    // what was approved at a bank would outlive the data: end it there
+    for t in crate::syncer::tenants() {
+        t.enter(anser_engine::bankfeed::end_all);
+    }
     run(&config::root_home(), &config::root_data_dir(), keep)
 }
 

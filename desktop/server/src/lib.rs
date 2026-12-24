@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod api;
 pub mod auth;
 pub mod backups;
+pub mod bank;
 pub mod categories;
 pub mod cli;
 pub mod demo;

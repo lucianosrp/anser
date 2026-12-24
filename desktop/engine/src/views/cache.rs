@@ -106,8 +106,10 @@ fn content(conn: &Connection, today: NaiveDate) -> Option<Vec<Sql>> {
     }
     // Phase 4: the investment setup and the profile's base currency and
     // benchmark change what the views compute without moving a row
-    // (and the home setup, whose returned deposits the receivables read)
-    for (table, sql) in [("investment_accounts", INVEST_SQL), ("profile", PROFILE_SQL), ("user_settings", HOME_SQL)] {
+    // (and the home setup, whose returned deposits the receivables read, and
+    // the accounts the user closed)
+    for (table, sql) in [("investment_accounts", INVEST_SQL), ("profile", PROFILE_SQL), ("user_settings", SETTINGS_SQL),
+                         ("bank_ledgers", BANKS_SQL)] {
         if crate::categories::has_table(conn, table) {
             let extra = conn
                 .prepare_cached(sql)
@@ -122,8 +124,12 @@ fn content(conn: &Connection, today: NaiveDate) -> Option<Vec<Sql>> {
     Some(v)
 }
 
-/// The home setup (a deposit's `returned_on` changes the receivables).
-const HOME_SQL: &str = "SELECT COALESCE((SELECT value FROM user_settings WHERE key = 'home'), '')";
+/// The home setup (a deposit's `returned_on` changes the receivables) and the
+/// closed accounts.
+const SETTINGS_SQL: &str = "SELECT COALESCE((SELECT value FROM user_settings WHERE key = 'home'), ''), COALESCE((SELECT value FROM user_settings WHERE key = 'closed'), '')";
+
+/// What connected banks say is in each account.
+const BANKS_SQL: &str = "SELECT COALESCE(GROUP_CONCAT(source || '|' || account || '|' || currency || '|' || balance || '|' || as_of || '|' || ahead || '|' || COALESCE(closed, ''), ';'), '') FROM bank_ledgers WHERE balance IS NOT NULL";
 
 /// The investment accounts and instruments (made by invest_setup::ensure).
 const INVEST_SQL: &str = "SELECT * FROM

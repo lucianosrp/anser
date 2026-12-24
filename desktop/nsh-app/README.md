@@ -102,7 +102,9 @@ cargo test --locked
 - **Banks:** the tiles, a banner when an export is stale, each bank's
   accounts and pockets, the currency mix, cash over time, net cashflow per
   month (in up, out down), and what you're owed (deposits, the partner,
-  reimbursements; the same card Overview's tile opens).
+  reimbursements; the same card Overview's tile opens). An account with no
+  activity for a year can be marked closed: what its last export left in it
+  then no longer counts (`user_settings.closed`; Undo brings it back).
 - **Investments, with Broker folded in**. An account picker (All, Broker, FlexInvest,
   Crypto, Revolut) over six tabs, every tab reading the picked account; the
   Broker key opens it on the broker. Overview: everything against the
@@ -173,10 +175,14 @@ cargo test --locked
   with the shared rules of `anser_core::onboarding`: welcome ("Get
   started" / "Just try it") → where (this machine's server, or another; on
   Android only the address) → sign in (pairing code, or a new account) →
-  name → currency and home → picture (Settings, Account's editor) → your
-  money (logo chips) → one card per API key (Settings, Data sources' form)
-  → bank exports → protect this computer's copy (keyring or passphrase; on
-  Android always a passphrase) → first sync → done. It opens by itself on an
+  name → currency and home → picture (Settings, Account's editor) →
+  European banks (below; "Not now" or Skip goes on, and a server without
+  `/api/bank` has no such card) → your money (logo chips, without what a
+  connected bank already fills) → one card per API key (Settings, Data sources' form)
+  → "Do you have bank exports?" (CSV, Excel or PDF, a connected bank's too;
+  *Yes* opens Upload once the setup is done, and what was picked without a
+  connection says how to get its file) → protect this computer's copy
+  (keyring or passphrase; on Android always a passphrase) → first sync → done. It opens by itself on an
   empty server and, with no local copy, when the sync fails; on the sign-in
   step when the server answers 401; from Settings, Account ("Run setup
   again", with an X); after "Add an account" (its X cancels the account);
@@ -215,7 +221,7 @@ cargo test --locked
   Start over, and the backups: the backup key, Fetch latest, Export under a
   passphrase, Import with Verify and a dry run; the key and Fetch are for
   admins, and none of it runs in the demo);
-  Data sources (each API key's state, an Add/Edit form with the steps,
+  Data sources (European banks, below; each API key's state, an Add/Edit form with the steps,
   Test, Save and Remove, and each bank or card account's country; and
   the Downloads card: opt-in, folder, days, scan now); Supported sources (each source's steps, a
   tick for what you have, Set up opening its Data sources form; the same
@@ -246,6 +252,31 @@ cargo test --locked
   Delete all the server and/or this computer, behind a typed phrase).
 
 
+
+## European banks
+
+`src/banklink.rs` draws what `anser_core::banklink` describes (reading a bank
+through Enable Banking, read-only, with the user's own key), once for the
+wizard's card and for Settings › Data sources.
+
+- **The guide:** five stages, one open at a time, the done ones ticked and
+  pressable to go back: make an account there, register the application (the
+  form's values with copy buttons), add the `.pem` key file, link the accounts
+  there (read again every few seconds), connect banks (country, search,
+  per-bank advice). The wizard asks "Do you use a European bank?" first.
+- **Approval:** the desktop opens the bank's page; a browser only lets a press
+  open one, so there it is a button. The app polls until the connection shows
+  or the bank refuses. A server the page can't return to gets a field for the
+  address.
+- **Settings:** each connected bank with its accounts, last read and how long
+  access lasts (amber in the last two weeks, red once over), Renew and
+  Disconnect; Add a bank; the key and Remove the key. Confirmations are in
+  the card.
+- **The demo** walks it all on made-up state (`anser_core::demo`), sends
+  nothing and opens no page; the key stage has "Use a made-up key".
+  `ANSER_DESKTOP_BANKS=question|join|register|key|activate|banks|chosen|waiting|connected|none`
+  starts it at a stage, with `ANSER_DESKTOP_ONBOARDING=banks` for the wizard
+  (in a browser: `?demo=1&onboarding=banks&banks=register`).
 
 ## Shell
 
@@ -289,7 +320,7 @@ cargo test --locked
 ## Not yet
 
 Glass's transparent window. The web build
-(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.10.1).
+(`nsh run --target web`) needs an `nsh` CLI of the crates' version (0.11.0).
 
 ## How it is built
 
@@ -374,7 +405,7 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
 Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
 and mapping an unknown bank's columns.
 
-### NSH 0.10.1
+### NSH 0.11.0
 
 Keep the CLI, web runtime and crates on the same release. Check with
 `nsh --version`, `cargo test --locked` and
@@ -384,9 +415,11 @@ browser host. The ledger and export load concurrently, and the page store
 shares both parsed values with the preload cache. Account refresh loads
 the picture independently.
 
-The [0.10 release notes](https://github.com/longbridge/nsh/releases/tag/v0.10.0)
-cover linked signals, async computed values and loading boundaries. These
-are worth evaluating for dependent filters and slow page loads. The
-[0.10.1 patch](https://github.com/longbridge/nsh/releases/tag/v0.10.1)
-keeps the 0.10 API. The Transactions table uses numeric row IDs to avoid
-allocating an index string per cell.
+The [0.11 release notes](https://github.com/longbridge/nsh/releases/tag/v0.11.0)
+list what changed since 0.10. For this app that was the file dialogs
+(`file_dialog().open_file()`, `.open_files()`, `.save_file()`). A press on a
+button now keeps the text that is selected, and a menu's popup is as wide as
+its widest item. Not used yet: `render_cell` for single columns of a
+`DataTable`, so the others keep NSH's own faster text, and from 0.10 linked
+signals, async computed values and loading boundaries. The Transactions table
+uses numeric row IDs to avoid allocating an index string per cell.

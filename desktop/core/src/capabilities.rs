@@ -35,9 +35,28 @@ pub struct CapSource {
     /// and when it last worked (unix ms; None: never)
     #[serde(default)]
     pub problem_since: Option<i64>,
+    /// its bank sends the rows itself (banklink): no statement to upload
+    #[serde(default)]
+    pub linked: bool,
+    /// and may until then (unix ms)
+    #[serde(default)]
+    pub access_until: Option<i64>,
 }
 
 impl CapSource {
+    /// "N26 stops updating in 9 days. Renew its access." in the last two weeks.
+    pub fn renew_soon(&self, now_ms: i64) -> Option<String> {
+        use crate::banklink::{Access, Link};
+        let link = Link { until_ms: self.access_until?, ..Default::default() };
+        let when = match link.access(now_ms) {
+            Access::Soon(0) => "today".to_string(),
+            Access::Soon(1) => "tomorrow".to_string(),
+            Access::Soon(n) => format!("in {n} days"),
+            Access::Good | Access::Ended => return None,
+        };
+        Some(format!("{} stops updating {when}. Renew its access.", self.label))
+    }
+
     /// "No new data from Binance since 19 Dec. ..." while it is failing.
     pub fn trouble(&self) -> Option<String> {
         let why = self.problem.as_deref()?;
@@ -241,6 +260,18 @@ mod tests {
         assert_eq!(never.trouble().unwrap(), "Interactive Brokers hasn't sent any data yet. The Flex token has expired.");
         assert_eq!(c.sources[0].trouble(), None);
     }
+
+    #[test]
+    fn a_bank_asks_for_a_renewal_two_weeks_ahead() {
+        let day = 86_400_000;
+        let s = CapSource { label: "N26".into(), linked: true, access_until: Some(100 * day), ..Default::default() };
+        assert_eq!(s.renew_soon(80 * day), None);
+        assert_eq!(s.renew_soon(91 * day).unwrap(), "N26 stops updating in 9 days. Renew its access.");
+        assert_eq!(s.renew_soon(99 * day).unwrap(), "N26 stops updating tomorrow. Renew its access.");
+        assert_eq!(s.renew_soon(101 * day), None, "ended: that is a problem, not a reminder");
+        assert_eq!(CapSource::default().renew_soon(0), None);
+    }
+
     use serde_json::json;
 
     #[test]

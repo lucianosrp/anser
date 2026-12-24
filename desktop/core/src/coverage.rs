@@ -38,7 +38,7 @@ pub struct Track {
     /// covered spans, oldest first; one span from first to last unless the
     /// ledger shows holes in a statement source
     pub runs: Vec<(NaiveDate, NaiveDate)>,
-    /// fetched over an API (exchange, broker) rather than uploaded
+    /// fetched over an API (exchange, broker, a connected bank) rather than uploaded
     pub api: bool,
 }
 
@@ -103,12 +103,12 @@ pub fn tracks(caps: &Capabilities, ledger: &Ledger) -> Vec<Track> {
     let mut out = Vec::new();
     for s in caps.sources.iter().filter(|s| s.has_data) {
         let (Some(first), Some(last_row)) = (s.first.as_deref().and_then(date), s.last.as_deref().and_then(date)) else { continue };
-        let api = matches!(s.kind.as_str(), "exchange" | "broker");
+        let api = s.linked || matches!(s.kind.as_str(), "exchange" | "broker");
         // an API source covers up to its last sync, even with nothing new
         let last = if api { s.last_sync.and_then(ms_date).map_or(last_row, |d| d.max(last_row)) } else { last_row };
-        // holes only mean something for statements: an exchange or a
-        // wallet without activity for two months has nothing missing
-        let mut runs = if matches!(s.kind.as_str(), "bank" | "card") {
+        // holes only mean something for statements: an exchange, a wallet or
+        // a connected bank without activity for two months has nothing missing
+        let mut runs = if matches!(s.kind.as_str(), "bank" | "card") && !s.linked {
             let mut dates: Vec<NaiveDate> = ledger.entries.iter().filter(|e| e.source == s.key).filter_map(|e| date(&e.date)).collect();
             dates.sort_unstable();
             runs_of(&dates)
@@ -215,6 +215,13 @@ mod tests {
         assert!(!t.iter().find(|t| t.key == "old").unwrap().active(today));
         // nothing to be ahead of: no lag
         assert!(lags(&t[..3], today).is_empty());
+        // the bank sends its rows itself: quiet, not late, and without holes
+        let hsbc = CapSource { linked: true, last_sync: Some(1_793_200_000_000), ..src("hsbc", "bank", "banks", "2024-01-01", "2026-10-02") };
+        let mut l = Ledger::default();
+        l.entries = vec![row("hsbc", "2026-02-10"), row("hsbc", "2026-10-02")];
+        let t = tracks(&caps(vec![hsbc, src("ibkr", "broker", "broker", "2024-01-01", "2026-10-27")]), &l);
+        assert!(t[0].api && t[0].last == d("2026-10-28") && t[0].gaps().is_empty());
+        assert!(lags(&t, today).is_empty());
     }
 
     #[test]

@@ -48,10 +48,8 @@ use anser_core::client::{self, Request, WhoAmI};
 use anser_core::signin::CodeSubmit;
 use nsh_base::theme;
 #[cfg(not(target_family = "wasm"))]
-use nsh_core::element::pick_paths;
+use nsh_core::element::file_dialog;
 use nsh_core::element::timer;
-#[cfg(not(target_family = "wasm"))]
-use nsh_core::file_dialog::OpenDialog;
 use nsh_core::prelude::*;
 use serde_json::{Value, json};
 
@@ -647,12 +645,11 @@ impl Acct {
     fn upload(self) {
         self.av_note.set(None);
         ui::task(async move {
-            let picked = match pick_paths(OpenDialog::files().title("Choose a picture").button_label("Use as picture")).await {
+            let path = match file_dialog().title("Choose a picture").button_label("Use as picture").open_file().await {
                 Ok(Some(p)) => p,
                 Ok(None) => return,
                 Err(e) => return self.av_note.set(Some((false, format!("The file picker didn't open ({e}).")))),
             };
-            let Some(path) = picked.into_iter().next() else { return };
             self.av_busy.set(true);
             let bytes = match blocking(move || std::fs::read(&path)).await {
                 Ok(Ok(b)) => b,

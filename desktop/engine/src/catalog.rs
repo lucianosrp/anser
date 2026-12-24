@@ -340,7 +340,8 @@ mod tests {
             }
         }
         let keys: Vec<&str> = api().iter().flat_map(|a| a.fields.iter().map(|f| f.key).collect::<Vec<_>>()).collect();
-        assert_eq!(keys.len(), crate::secrets::SECRET_KEYS.len());
+        // the banks' key has its own guide (core::banklink), not a form here
+        assert_eq!(keys.len() + 2, crate::secrets::SECRET_KEYS.len());
         assert_eq!(files().len(), sources::file_sources().len());
         assert!(files().iter().all(|f| !f.instructions.is_empty()));
     }

@@ -476,9 +476,13 @@ pub fn remove_user(id: i64, purge: bool) -> Result<Removed> {
         anyhow::bail!("user 1 owns this server and its tree: it can't be removed");
     }
     let mut conn = open()?;
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let home: Option<String> = tx.query_row("SELECT home FROM users WHERE id = ?", [id], |r| r.get(0)).optional()?;
+    let home: Option<String> = conn.query_row("SELECT home FROM users WHERE id = ?", [id], |r| r.get(0)).optional()?;
     let Some(home) = home else { anyhow::bail!("no user {id}") };
+    if let Some(t) = tenant::Tenant::for_user(id, &home) {
+        // what they approved at a bank would outlive their account
+        t.enter(anser_engine::bankfeed::end_all);
+    }
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let devices = tx.execute("DELETE FROM devices WHERE user_id = ?", [id])?;
     tx.execute("DELETE FROM pair_codes WHERE user_id = ?", [id])?;
     tx.execute("DELETE FROM reconnects WHERE user_id = ?", [id])?;

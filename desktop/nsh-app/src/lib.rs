@@ -15,6 +15,7 @@
 
 #[cfg_attr(target_family = "wasm", path = "accounts_menu_web.rs")]
 pub mod accounts_menu;
+pub mod banklink;
 pub mod code_cells;
 pub mod category;
 pub mod charts;
@@ -463,7 +464,7 @@ pub fn App() -> impl IntoElement {
         failed: signal(None),
         doc: pages::doctor::Doc::new(),
         set,
-        wiz: onboarding::Wiz::new(set.acct),
+        wiz: onboarding::Wiz::new(set.acct, set.banks),
         dl: pages::downloads::Dl::new(),
         look: signal(0),
         palette: palette::Pal::new(),
@@ -487,7 +488,7 @@ pub fn App() -> impl IntoElement {
     accounts_menu::adding_at_start(ui);
     // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
     // so does leaving the demo with "Set up for real"
-    if (onboarding::dev_aid().is_some() || std::env::var_os(accounts_menu::SETUP_ENV).is_some()) && !store::demo() {
+    if onboarding::dev_aid().is_some() || (std::env::var_os(accounts_menu::SETUP_ENV).is_some() && !store::demo()) {
         ui.wiz.open_fresh(true);
     }
     keys(ui);
@@ -759,15 +760,23 @@ fn failing(s: &store::Store) -> Vec<anser_core::capabilities::CapSource> {
 }
 
 /// On the pages whose figures come from the accounts: which one stopped, since
-/// when, why, and the way to its keys.
+/// when, why, and the way to its keys; or which bank's access ends soon.
 fn trouble_card(ui: Ui, s: &store::Store, p: Page) -> Option<AnyElement> {
     let on_page = |group: &str| match p {
-        Page::Overview | Page::Investments => true,
+        Page::Overview => true,
+        Page::Investments => group != "banks",
+        Page::Banks => group == "banks",
         Page::Broker => group == "broker",
         Page::Crypto => group == "crypto",
         _ => false,
     };
-    let lines: Vec<String> = failing(s).iter().filter(|f| on_page(&f.group)).filter_map(|f| f.trouble()).collect();
+    let mut chip = "Not updating";
+    let mut lines: Vec<String> = failing(s).iter().filter(|f| on_page(&f.group)).filter_map(|f| f.trouble()).collect();
+    if lines.is_empty() {
+        let now = chrono::Utc::now().timestamp_millis();
+        chip = "Renew soon";
+        lines = anser_core::capabilities::Capabilities::of(&s.bundle).sources.iter().filter(|f| on_page(&f.group)).filter_map(|f| f.renew_soon(now)).collect();
+    }
     if lines.is_empty() {
         return None;
     }
@@ -776,7 +785,7 @@ fn trouble_card(ui: Ui, s: &store::Store, p: Page) -> Option<AnyElement> {
         ui.go(Page::Settings);
     };
     Some(ui::card().border_color(ui::tok("warning").opacity(0.6)).child(view().flex_row().flex_wrap().items_center().gap(px(12.0))
-        .child(ui::chip("Not updating", ui::tok("warning")))
+        .child(ui::chip(chip, ui::tok("warning")))
         .child(view().flex_1().min_w(px(200.0)).gap(px(2.0)).children(lines.into_iter().map(|l| ui::caption_wrap(l).text_color(current_theme().foreground))))
         .child(ui::button("Data sources", None, ui::Btn::Outline, open)))
         .into_element())
@@ -876,7 +885,7 @@ fn main(ui: Ui) -> View {
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
-                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload))),
+                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload)), std::rc::Rc::new(move || ui.sync_now())),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
                 Page::Settings => settings_page(ui, Some(s)),
                 Page::Doctor => doctor_page(ui),

@@ -15,7 +15,8 @@
 //!   shared by every device and the web app), and `accounts` (Phase 4:
 //!   `{source: {"country": "HK" | null}}`, the country of each account, set
 //!   in Settings → Sources; a source without one takes the catalog's
-//!   default, catalog::default_country).
+//!   default, catalog::default_country), and `closed`: bank accounts the
+//!   user closed, `{bank_key: day}` ([`closed_accounts`]).
 //!
 //! The tables are created by [`ensure`], which the server runs at startup
 //! after its pre-migration backup (and before any write here); the readers
@@ -41,7 +42,7 @@ CREATE TABLE IF NOT EXISTS profile (
   updated_at     INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_settings (
-  key        TEXT PRIMARY KEY,                  -- budgets, calendar, filters, accounts, home, invest
+  key        TEXT PRIMARY KEY,                  -- budgets, calendar, filters, accounts, home, invest, closed
   value      TEXT NOT NULL,                     -- JSON
   updated_at INTEGER NOT NULL
 );
@@ -54,7 +55,7 @@ const LATER_COLUMNS: [(&str, &str); 5] =
 pub const AVATAR_KINDS: [&str; 3] = ["upload", "gravatar", "initials"];
 
 /// The settings a client may write (PUT /api/settings/{key}).
-pub const SETTING_KEYS: [&str; 6] = ["budgets", "calendar", "filters", "accounts", "home", "invest"];
+pub const SETTING_KEYS: [&str; 7] = ["budgets", "calendar", "filters", "accounts", "home", "invest", "closed"];
 
 /// `invest`: the Investments page's targets and assumptions (the app's
 /// invest.toml), nothing else.
@@ -90,6 +91,25 @@ fn check_accounts(v: &Value) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `closed`: {bank_key: "YYYY-MM-DD"}, nothing else.
+fn check_closed(v: &Value) -> Result<()> {
+    let Some(m) = v.as_object() else { bail!("closed is an object of account -> day") };
+    if m.len() > 200 || m.keys().any(|k| k.is_empty() || k.len() > 200) {
+        bail!("closed has an account that can't be one");
+    }
+    if !m.values().all(|d| d.as_str().is_some_and(|d| d.len() == 10 && d.parse::<chrono::NaiveDate>().is_ok())) {
+        bail!("a closing day is a date like 2021-06-30");
+    }
+    Ok(())
+}
+
+/// The bank accounts the user says are closed (`views::bank_key` -> the day):
+/// nothing is left in one after its rows up to that day, whatever its last
+/// export said.
+pub fn closed_accounts(conn: &Connection) -> std::collections::BTreeMap<String, String> {
+    setting(conn, "closed").ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
 }
 
 /// `home`: the home setup (anser_core::home::HomeSetup); mortgage mode
@@ -364,6 +384,7 @@ pub fn put_setting(conn: &Connection, key: &str, value: &Value) -> Result<()> {
         "accounts" => check_accounts(value)?,
         "home" => check_home(value)?,
         "invest" => check_invest(value)?,
+        "closed" => check_closed(value)?,
         _ => {}
     }
     let raw = serde_json::to_string(value)?;

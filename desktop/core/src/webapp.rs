@@ -79,9 +79,9 @@ pub fn toolchain() -> Option<Missing> {
         why.push("the wasm32 target".to_string());
         commands.push("rustup target add wasm32-unknown-unknown".to_string());
     }
-    if !run("nsh", &["--version"]).is_some_and(|s| s.split_whitespace().nth(1) == Some("0.10.1")) {
-        why.push("NSH 0.10.1".into());
-        commands.push("Install the NSH 0.10.1 CLI and web runtime from github.com/longbridge/nsh/releases/tag/v0.10.1".into());
+    if !run("nsh", &["--version"]).is_some_and(|s| s.split_whitespace().nth(1) == Some("0.11.0")) {
+        why.push("NSH 0.11.0".into());
+        commands.push("Install the NSH 0.11.0 CLI and web runtime from github.com/longbridge/nsh/releases/tag/v0.11.0".into());
     }
     let have = run("wasm-bindgen", &["--version"]).and_then(|v| v.split_whitespace().nth(1).map(String::from));
     let install = format!("cargo install wasm-bindgen-cli --version {}", want.as_deref().unwrap_or("<Cargo.lock's wasm-bindgen>"));

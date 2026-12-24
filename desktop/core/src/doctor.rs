@@ -790,6 +790,7 @@ pub fn exports_check(src: &Result<Sources, String>) -> Check {
         let days = f.newest.as_deref().and_then(|d| days_between(&today, d));
         let note = match days {
             None => "no rows".to_string(),
+            Some(d) if f.linked => format!("{} ({d} d), connected", f.newest.as_deref().unwrap_or("")),
             Some(d) if f.kind == "bank" && d > EXPORT_DORMANT_DAYS => format!("{} ({d} d, dormant)", f.newest.as_deref().unwrap_or("")),
             Some(d) if f.kind == "bank" && d > EXPORT_STALE_DAYS => {
                 stale.push(f.source.clone());
@@ -1465,10 +1466,10 @@ mod tests {
             api: vec![api("ibkr", Some(NOW - 3_600_000), None), api("binance", Some(NOW - 3 * 86_400_000), None),
                       api("okx", Some(NOW - 600_000), Some("okx: HTTP 401"))],
             files: vec![
-                FileSource { source: "hsbc".into(), kind: "bank".into(), newest: Some("2027-01-10".into()), rows: 10 },
-                FileSource { source: "n26".into(), kind: "bank".into(), newest: Some("2026-11-01".into()), rows: 5 },
-                FileSource { source: "revolut_old".into(), kind: "bank".into(), newest: Some("2021-06-22".into()), rows: 5 },
-                FileSource { source: "trezor".into(), kind: "wallet".into(), newest: Some("2026-02-05".into()), rows: 8 },
+                FileSource { source: "hsbc".into(), kind: "bank".into(), newest: Some("2027-01-10".into()), rows: 10, linked: false },
+                FileSource { source: "n26".into(), kind: "bank".into(), newest: Some("2026-11-01".into()), rows: 5, linked: false },
+                FileSource { source: "revolut_old".into(), kind: "bank".into(), newest: Some("2021-06-22".into()), rows: 5, linked: false },
+                FileSource { source: "trezor".into(), kind: "wallet".into(), newest: Some("2026-02-05".into()), rows: 8, linked: false },
             ],
             ibkr: Some(Ibkr {
                 latest_trade: Some("2027-01-14".into()),
@@ -1500,6 +1501,10 @@ mod tests {
         let e = exports_check(&Ok(s.clone()));
         assert_eq!((e.status, e.fixes.clone()), (Status::Warn, vec![Fix::Action(Action::OpenUpload)]));
         assert!(e.summary.contains("n26") && !e.summary.contains("hsbc") && !e.summary.contains("revolut_old"), "{}", e.summary);
+        // connected at the bank: nothing to export, however quiet
+        let mut x = s.clone();
+        x.files[1].linked = true;
+        assert_eq!(exports_check(&Ok(x)).status, Status::Ok);
 
         // the token expired: fail, with the how-to, nothing to run
         let mut x = s.clone();

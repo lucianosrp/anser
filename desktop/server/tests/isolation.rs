@@ -56,6 +56,8 @@ const ROUTES: &[(&str, &str)] = &[
     ("POST", "/api/login"),
     ("POST", "/api/signup"),
     ("POST", "/api/signup/session"),
+    // the page a bank sends the browser back to: the approval's state says whose
+    ("GET", "/api/bank/callback"),
     // reads
     ("GET", "/api/ledger.json"),
     ("GET", "/api/live"),
@@ -79,6 +81,8 @@ const ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/admin/devices"),
     ("GET", "/api/me/devices"),
     ("GET", "/api/mcp"),
+    ("GET", "/api/bank"),
+    ("GET", "/api/bank/banks"),
     ("GET", "/mcp"),
     // writes on the caller's tree
     ("PUT", "/api/formats/*"),
@@ -116,6 +120,11 @@ const ROUTES: &[(&str, &str)] = &[
     ("PUT", "/api/sources/*"),
     ("DELETE", "/api/sources/*"),
     ("POST", "/api/sources/*"),
+    ("PUT", "/api/bank/key"),
+    ("DELETE", "/api/bank/key"),
+    ("POST", "/api/bank/connect"),
+    ("POST", "/api/bank/finish"),
+    ("DELETE", "/api/bank/links/*"),
     ("POST", "/api/account/export"),
     ("POST", "/api/account/import"),
     ("PUT", "/api/admin/backup-recipient"),
@@ -322,7 +331,7 @@ fn owner_digest(home: &Path) -> BTreeMap<String, String> {
     for d in ["transactions", "formats", "data/avatar", "data/backups"] {
         files_digest(&home.join(d), &mut out);
     }
-    for f in ["data/fetch_status.json", "secrets/1.json.enc"] {
+    for f in ["data/fetch_status.json", "data/bank_links.json", "secrets/1.json.enc"] {
         let p = home.join(f);
         out.insert(f.into(), hex::encode(Sha256::digest(std::fs::read(&p).unwrap_or_default())));
     }
@@ -368,6 +377,11 @@ fn a_household_member_never_reaches_another_members_data() {
     std::fs::write(home.join("formats/ownermark.toml"), def).unwrap();
     std::fs::create_dir_all(home.join("data/backups/archives")).unwrap();
     std::fs::write(home.join("data/backups/archives/anser-20260101-000000.anser"), "OWNERMARK archive").unwrap();
+    // a connected bank, read just now
+    let now = anser_engine::db::now_ms();
+    std::fs::write(home.join("data/bank_links.json"), json!({"links": [{"id": "ownlink", "bank": "OWNERMARK Bank", "country": "DE", "source": "bank_ownermark",
+        "session": "OWNERMARK-session", "until_ms": now + 90 * 86_400_000i64, "last_ok_ms": now, "reads": [now],
+        "accounts": [{"uid": "u1", "hash": "h1", "name": "OWNERMARK account", "currency": "EUR"}]}]}).to_string()).unwrap();
     auth::bootstrap().unwrap();
     anser_engine::secrets::put(1, &[("OKX_API_KEY".to_string(), OWNER_SECRET.to_string())].into()).unwrap();
     Tenant::owner().enter(|| {
@@ -430,6 +444,8 @@ fn a_household_member_never_reaches_another_members_data() {
     assert!(s0 == 200 && has(&b0, "OWNERMARK"), "the owner sees their own data");
     let (_, src) = c.call("GET", "/api/sources", o, None, &[]);
     assert!(has(&src, "QZ7W"), "the owner's key hint is theirs");
+    let (_, banks) = c.call("GET", "/api/bank", o, None, &[]);
+    assert!(has(&banks, "OWNERMARK Bank") && !has(&banks, "OWNERMARK-session"), "the owner's bank, without its session");
     // Sam's own secret, set through the API
     let (st, v) = c.json("PUT", "/api/sources/okx/secret", s,
         json!({"fields": {"OKX_API_KEY": SAM_SECRET, "OKX_API_SECRET": "SAMMARK-secret-two-0003", "OKX_PASSPHRASE": "SAMMARK-pass-0004"}}));
@@ -514,6 +530,11 @@ fn a_household_member_never_reaches_another_members_data() {
         ("POST", "/api/sources/okx/test".into(), Some(("application/json".into(), br#"{"fields":{}}"#.to_vec())), vec![]),
         ("PUT", "/api/sources/binance/secret".into(), Some(("application/json".into(), br#"{"fields":{"BINANCE_API_KEY":"SAMMARK-binance-key-0005","BINANCE_API_SECRET":"SAMMARK-binance-secret-0006"}}"#.to_vec())), vec![]),
         ("DELETE", "/api/sources/binance/secret".into(), None, vec![]),
+        ("PUT", "/api/bank/key".into(), Some(("application/json".into(), br#"{"app_id":"SAMMARK","key":"not a key"}"#.to_vec())), vec![]),
+        ("POST", "/api/bank/connect".into(), Some(("application/json".into(), br#"{"bank":"OWNERMARK","country":"DE","redirect":"https://x"}"#.to_vec())), vec![]),
+        ("POST", "/api/bank/finish".into(), Some(("application/json".into(), br#"{"address":"https://x/api/bank/callback?state=guess&code=c"}"#.to_vec())), vec![]),
+        ("DELETE", "/api/bank/links/ownlink".into(), None, vec![]),
+        ("DELETE", "/api/bank/key".into(), None, vec![]),
         ("PUT", "/api/admin/backup-recipient".into(), Some(("application/json".into(), serde_json::to_vec(&json!({"recipient": anser_engine::archive::generate_identity().1})).unwrap())), vec![]),
         ("POST", "/api/me/pair-code".into(), None, vec![]),
         ("PUT", "/api/mcp".into(), Some(("application/json".into(), br#"{"enabled":true}"#.to_vec())), vec![]),
@@ -627,7 +648,7 @@ fn a_household_member_never_reaches_another_members_data() {
     // ---- no device on a household server: no data at all ----
     for p in &reads {
         let (st, b) = c.call("GET", p, None, None, &[]);
-        let public = matches!(*p, "/healthz" | "/api/version" | "/favicon.ico" | "/favicon.png" | "/" | "/app" | "/app/" | "/app/anser.wasm" | "/sw.js" | "/login" | "/api/whoami" | "/api/demo/ledger.json" | "/api/demo/export.json");
+        let public = matches!(*p, "/healthz" | "/api/version" | "/favicon.ico" | "/favicon.png" | "/" | "/app" | "/app/" | "/app/anser.wasm" | "/sw.js" | "/login" | "/api/whoami" | "/api/demo/ledger.json" | "/api/demo/export.json" | "/api/bank/callback");
         if !public {
             assert_eq!(st, 401, "anonymous GET {p}");
         }

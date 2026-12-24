@@ -24,7 +24,7 @@ fi
 rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown \
   || { echo "missing target: rustup target add wasm32-unknown-unknown" >&2; exit 1; }
 
-[[ $(nsh --version | awk '{print $2}') == 0.10.1 ]] || { echo "NSH 0.10.1 required" >&2; exit 1; }
+[[ $(nsh --version | awk '{print $2}') == 0.11.0 ]] || { echo "NSH 0.11.0 required" >&2; exit 1; }
 mkdir -p "$(dirname "$out")"
 stage=$(mktemp -d "$(dirname "$out")/.nsh-build.XXXXXX")
 stage=$(realpath "$stage")

@@ -245,6 +245,7 @@ fn apply_scope(conn: &Connection, scope: &Scope) -> Result<()> {
              DELETE FROM crypto_raw_sources WHERE exchange NOT IN ({inl});
              DELETE FROM crypto_balance_snapshots WHERE exchange NOT IN ({inl});"
         ))?;
+        crate::bankfeed::merge::cut(conn, Some(&list), None)?;
         if !list.iter().any(|s| s == "ibkr") {
             for t in ["ibkr_trades", "ibkr_positions", "ibkr_cash", "ibkr_nav", "ibkr_cash_flows", "ibkr_income"] {
                 if has_table(conn, "main", t) {
@@ -277,6 +278,7 @@ fn apply_scope(conn: &Connection, scope: &Scope) -> Result<()> {
             conn.execute(&format!("DELETE FROM ibkr_income WHERE {}", d("date")), [])?;
         }
         conn.execute(&format!("DELETE FROM fund_subscriptions WHERE {}", d("trade_date")), [])?;
+        crate::bankfeed::merge::cut(conn, None, Some((from, to)))?;
         // the originals don't come along (they hold rows outside the range):
         // a stale ingest record would keep them from ever being ingested
         conn.execute("DELETE FROM ingested_files", [])?;
@@ -951,7 +953,8 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         "bank_transactions", "ingested_files", "crypto_events", "crypto_prices_monthly", "equity_prices", "crypto_raw_sources",
         "crypto_balance_snapshots", "fx_rates", "ibkr_trades", "ibkr_positions", "ibkr_cash", "ibkr_nav", "ibkr_cash_flows",
         "ibkr_income", "fund_subscriptions", "category_rules", "txn_overrides", "profile", "user_settings", "categories", "app_meta",
-        "investment_accounts", "instruments",
+        "investment_accounts", "instruments", "bank_accounts", "bank_ledgers", "bank_days", "bank_rows",
+        "bank_hidden", "bank_renamed",
     ].into_iter().collect();
     let src_tables = tables(c, "src")?;
     for t in &src_tables {
@@ -962,11 +965,15 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
     }
     let has = |t: &str| src_tables.iter().any(|x| x == t);
 
-    // bank rows: through ingest's near-duplicate guard, per source
+    // bank rows: the files', per source through ingest's near-duplicate guard,
+    // and what connected banks sent. The ledger both make is worked out below
+    let held = |schema: &str| count(c, schema, "bank_transactions");
+    let (offered, before) = (if has("bank_transactions") { held("src") } else { 0 }, held("main"));
     if has("bank_transactions") {
+        crate::bankfeed::merge::part(c)?;
         let mut by_source: BTreeMap<String, Vec<db::NewBankTxn>> = BTreeMap::new();
         {
-            let mut st = c.prepare("SELECT source, account, currency, txn_date, amount, balance, description, raw_hash, source_file, ingested_at FROM src.bank_transactions ORDER BY id")?;
+            let mut st = c.prepare("SELECT source, account, currency, txn_date, amount, balance, description, raw_hash, source_file, ingested_at FROM src.bank_transactions WHERE source_file NOT LIKE 'bank:%' ORDER BY id")?;
             let rows = st.query_map([], |r| Ok(db::NewBankTxn {
                 source: r.get(0)?, account: r.get(1)?, currency: r.get(2)?, txn_date: r.get(3)?, amount: r.get(4)?, balance: r.get(5)?,
                 description: r.get(6)?, raw_hash: r.get(7)?, source_file: r.get(8)?, ingested_at: r.get(9)?,
@@ -976,22 +983,20 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
                 by_source.entry(row.source.clone()).or_default().push(row);
             }
         }
-        let mut t = TableReport { table: "bank_transactions".into(), ..Default::default() };
         for (source, rows) in by_source {
-            let total = rows.len() as i64;
             let (kept, _near) = crate::ingest::reject_known_duplicates(c, &source, rows)?;
             // (insert_bank_transactions opens its own transaction: inline it)
             let mut ins = c.prepare_cached(
                 "INSERT OR IGNORE INTO main.bank_transactions(source,account,currency,txn_date,amount,balance,description,raw_hash,source_file,ingested_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
             )?;
-            let mut added = 0i64;
             for r in &kept {
-                added += ins.execute(params![r.source, r.account, r.currency, r.txn_date, r.amount, r.balance, r.description, r.raw_hash, r.source_file, r.ingested_at])? as i64;
+                ins.execute(params![r.source, r.account, r.currency, r.txn_date, r.amount, r.balance, r.description, r.raw_hash, r.source_file, r.ingested_at])?;
             }
-            t.added += added;
-            t.skipped += total - added;
         }
-        rep.tables.push(t);
+    }
+    if has("bank_accounts") {
+        let (added, skipped) = crate::bankfeed::merge::take_archived(c)?;
+        rep.tables.push(TableReport { table: "bank_rows".into(), added, skipped, conflicts: vec![] });
     }
     for table in ["ingested_files", "crypto_prices_monthly", "equity_prices", "crypto_raw_sources", "crypto_balance_snapshots", "fx_rates",
                   "ibkr_trades", "ibkr_nav", "ibkr_cash_flows", "ibkr_income", "fund_subscriptions"] {
@@ -1088,6 +1093,15 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
                 rep.tables.push(or_ignore(c, t, &[], "")?);
             }
         }
+    }
+    // the ledger both make, before the overrides: they are of the rows it shows
+    if has("bank_transactions") {
+        let mut formats: crate::bankfeed::places::Formats = a.formats().iter()
+            .filter_map(|(_, b)| crate::sources::format::FormatDef::from_toml(std::str::from_utf8(b).ok()?).ok()).map(|d| (d.id, d.label)).collect();
+        formats.extend(crate::bankfeed::places::formats());
+        crate::bankfeed::merge::show_archived(c, &formats)?;
+        let added = (held("main") - before).clamp(0, offered);
+        rep.tables.insert(0, TableReport { table: "bank_transactions".into(), added, skipped: offered - added, conflicts: vec![] });
     }
     // overrides: the target wins unless prefer_archive
     if has("txn_overrides") {

@@ -92,13 +92,14 @@ pub fn build(conn: &Connection, log: &std::collections::BTreeMap<String, SourceS
     let mut stmt = conn.prepare("SELECT source, MAX(txn_date), COUNT(*) FROM bank_transactions GROUP BY source ORDER BY source")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?)))? {
         let (source, newest, rows) = row?;
-        files.push(FileSource { source, kind: "bank".into(), newest: newest.map(|d| d.chars().take(10).collect()), rows });
+        let linked = anser_engine::bankfeed::health(conn, &source, now_ms).is_some_and(|h| h.linked);
+        files.push(FileSource { source, kind: "bank".into(), newest: newest.map(|d| d.chars().take(10).collect()), rows, linked });
     }
     let mut stmt = conn.prepare(
         "SELECT exchange, MAX(ts), COUNT(*) FROM crypto_events WHERE exchange NOT IN ('binance', 'okx') GROUP BY exchange ORDER BY exchange")?;
     for row in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, i64>(2)?)))? {
         let (source, ts, rows) = row?;
-        files.push(FileSource { source, kind: "wallet".into(), newest: ts.and_then(day_of_ms), rows });
+        files.push(FileSource { source, kind: "wallet".into(), newest: ts.and_then(day_of_ms), rows, linked: false });
     }
 
     let ib = log.get("ibkr").cloned().unwrap_or_default();

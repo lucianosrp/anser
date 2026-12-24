@@ -140,7 +140,7 @@ pub fn set_sweep_proxy(symbol: Option<String>) {
     SWEEP_PROXY.with(|p| *p.borrow_mut() = symbol);
 }
 
-/// Every connected source's live_balances() and the equity-proxy quote, in parallel,
+/// Every connected exchange's and broker's live_balances() and the equity-proxy quote, in parallel,
 /// with one total deadline.
 pub fn sweep(timeout: Duration) -> Sweep {
     enum Msg {
@@ -148,7 +148,7 @@ pub fn sweep(timeout: Duration) -> Sweep {
         Equity(String, anyhow::Result<f64>),
     }
     let (tx, rx) = mpsc::channel();
-    let sources = super::connected();
+    let sources = super::connected_apis();
     for key in sources.iter().copied() {
         let tx = tx.clone();
         // the keys are the tenant's: carry it to the thread

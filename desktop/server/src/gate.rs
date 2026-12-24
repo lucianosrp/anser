@@ -77,6 +77,8 @@ pub fn classify(method: &str, path: &str) -> Class {
     if read
         && (matches!(path, "/healthz" | "/api/version" | "/favicon.ico" | "/favicon.png" | "/" | "/app" | "/sw.js" | "/login" | "/api/whoami")
             || path.starts_with("/app/")
+            // where a bank sends the browser back to (bank.rs)
+            || path == anser_core::banklink::CALLBACK
             // the demo: made-up data, built from nothing of anyone's (demo.rs)
             || matches!(path, "/api/demo/ledger.json" | "/api/demo/export.json"))
     {
@@ -96,6 +98,9 @@ pub fn classify(method: &str, path: &str) -> Class {
         || path == "/api/me/delete"
         || path == "/api/me/devices"
         || path.starts_with("/api/me/devices/")
+        // the bank connection: a key goes in, balances come out
+        || path == "/api/bank"
+        || path.starts_with("/api/bank/")
         // an MCP key's token is shown once, like a pairing code
         || (path.starts_with("/api/mcp/keys") && !read)
     {
@@ -330,6 +335,11 @@ mod tests {
         assert_eq!(classify("PATCH", "/api/me/devices/4"), Class::Secret);
         assert_eq!(classify("DELETE", "/api/me/devices"), Class::Secret);
         assert_eq!(classify("DELETE", "/api/me/pair-code"), Class::Secret);
+        assert_eq!(classify("GET", "/api/bank/callback"), Class::Public);
+        for (m, p) in [("GET", "/api/bank"), ("PUT", "/api/bank/key"), ("GET", "/api/bank/banks"), ("POST", "/api/bank/connect"),
+                       ("POST", "/api/bank/finish"), ("DELETE", "/api/bank/links/a1"), ("POST", "/api/bank/callback")] {
+            assert_eq!(classify(m, p), Class::Secret, "{m} {p}");
+        }
         assert_eq!(classify("GET", "/api/profile/avatar"), Class::Read);
         assert_eq!(classify("PUT", "/api/profile/avatar"), Class::Write);
     }

@@ -5,7 +5,8 @@
 <p align="center"><sub>Rust · NSH · SQLite · coded primarily with <a href="https://www.anthropic.com/claude">Claude Opus 5.5</a> via <a href="https://claude.com/claude-code">Claude Code</a>, with <a href="https://x.ai/grok">Grok</a> and Astra via Codex</sub></p>
 
 A private, local-first personal-finance app. It brings bank accounts and
-cards (N26, HSBC, Revolut, Mox, plus any bank through a format definition),
+cards (N26, HSBC, Revolut, Mox, plus any bank through a format definition;
+European banks can also send their rows themselves),
 brokers (Interactive Brokers, HSBC FlexInvest) and crypto (Binance, OKX, a
 Trezor cold wallet) into one net-worth view in your base currency, with
 spending, budgets, subscriptions, travel, cash flow and investment pages on
@@ -26,7 +27,8 @@ small VPS) and on your own devices:
   `anser-server`, with a compact layout for phones.
 
 The only outbound calls are read-only: exchange and broker APIs, IBKR's Flex
-Web Service, frankfurter.dev for FX and Yahoo Finance for closes. Nothing is
+Web Service, Enable Banking for the banks you connect, frankfurter.dev for FX
+and Yahoo Finance for closes. Nothing is
 uploaded anywhere else.
 
 ## Install
@@ -135,6 +137,14 @@ Files need no setup: drop them on the Upload page or into `transactions/`.
 Step by step, per source: [desktop/README.md](desktop/README.md#supported-sources).
 (Generated from the catalog; `ANSER_BLESS_DOCS=1 cargo test -p anser-engine --test catalog_docs` rewrites it.)
 
+European banks can be connected instead of exporting files: through
+[Enable Banking](https://enablebanking.com), a licensed open-banking service,
+free for your own accounts. You register there yourself (Anser ships no key),
+approve each bank at the bank, and renew that every six months at most. Anser
+asks it for balances and transactions only, never for a payment. The setup
+wizard and Settings, Data sources walk through it. Rows you imported from a
+file before stay, and none is counted twice.
+
 Keys are entered in the app (Settings, Data sources), tested by the server
 (a key that can trade, withdraw or transfer is refused) and stored in an
 encrypted secrets store; `.env` (see `.env.example`) still works as a
@@ -198,7 +208,7 @@ From a checkout, `ANSER_HOME` defaults to the repo root (`data/`,
 `transactions/` and `.env` there, all gitignored). On first start the app
 opens a setup wizard: where the data lives, your account, currency, sources.
 
-The web app needs NSH 0.10.1 with the web component, `rustup target add wasm32-unknown-unknown`, the matching
+The web app needs NSH 0.11.0 with the web component, `rustup target add wasm32-unknown-unknown`, the matching
 `wasm-bindgen-cli`, then `desktop/scripts/build-web.sh --install URL` (or the
 Doctor page's *Install web app on the server*).
 

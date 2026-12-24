@@ -60,6 +60,9 @@ pub struct FileSource {
     /// YYYY-MM-DD of its newest row
     pub newest: Option<String>,
     pub rows: i64,
+    /// its bank sends the rows itself (banklink): never stale for want of a file
+    #[serde(default)]
+    pub linked: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

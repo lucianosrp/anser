@@ -385,12 +385,24 @@ pub struct NewBankTxn {
     pub ingested_at: i64,
 }
 
+/// `f` as one write: no other one comes between what it reads and what it
+/// writes, and none of it stays if it fails. Within a transaction it is a part
+/// of that.
+pub fn atomic<T>(conn: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    if !conn.is_autocommit() {
+        return f();
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
+    let out = f()?;
+    tx.commit()?;
+    Ok(out)
+}
+
 /// INSERT OR IGNORE against UNIQUE(source, raw_hash). Returns rows added.
 pub fn insert_bank_transactions(conn: &Connection, rows: &[NewBankTxn]) -> Result<usize> {
-    let tx = conn.unchecked_transaction()?;
-    let mut added = 0;
-    {
-        let mut st = tx.prepare(
+    atomic(conn, || {
+        let mut added = 0;
+        let mut st = conn.prepare(
             "INSERT OR IGNORE INTO bank_transactions\
              (source,account,currency,txn_date,amount,balance,description,raw_hash,source_file,ingested_at)\
              VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -409,9 +421,8 @@ pub fn insert_bank_transactions(conn: &Connection, rows: &[NewBankTxn]) -> Resul
                 r.ingested_at
             ])?;
         }
-    }
-    tx.commit()?;
-    Ok(added)
+        Ok(added)
+    })
 }
 
 /// Was this content read at this path, by the parser as it is now

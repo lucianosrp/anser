@@ -83,6 +83,8 @@ pub struct Set {
     conn: Signal<Conn>,
     note: Signal<Option<String>>,
     pub(crate) src: super::sources::Src,
+    /// European banks (the setup wizard has the same one)
+    pub(crate) banks: crate::banklink::Links,
     pub mcp: super::assistants::Mcp,
     home: super::home_setup::Home,
     pub(crate) acct: super::account::Acct,
@@ -103,6 +105,7 @@ impl Set {
             conn: signal(Conn::Idle),
             note: signal(None),
             src: super::sources::Src::new(),
+            banks: crate::banklink::Links::new(),
             mcp: super::assistants::Mcp::new(),
             home: super::home_setup::Home::new(),
             acct: super::account::Acct::new(),
@@ -282,6 +285,7 @@ pub fn render(set: Set, hooks: Hooks, dark: bool, synced: Option<i64>, caps: ans
             }), setup)
         }
         Tab::Data => view().gap(px(sp::M))
+            .child(view().max_w(px(820.0)).child(crate::banklink::settings(set.banks, anser_core::base::get().country.clone().unwrap_or_default(), hooks.sync_now.clone())))
             .child(super::sources::render(set.src, hooks.sync_now.clone(), hooks.refresh_live.clone(), hooks.sync.get() == Sync::Running))
             .child(ui::section("Downloads", "new bank exports, suggested"))
             .child(hooks.dl.settings_card()),

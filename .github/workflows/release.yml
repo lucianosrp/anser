@@ -202,10 +202,10 @@ jobs:
         run: |
           mkdir -p "$HOME/.nsh"
           for name in nsh-linux-x86_64 nsh-web; do
-            curl -fsSL --retry 4 "https://github.com/longbridge/nsh/releases/download/v0.10.1/$name.tar.gz" -o "$name.tar.gz"
+            curl -fsSL --retry 4 "https://github.com/longbridge/nsh/releases/download/v0.11.0/$name.tar.gz" -o "$name.tar.gz"
           done
-          echo "2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6  nsh-linux-x86_64.tar.gz" | sha256sum -c -
-          echo "e116f1238110b28cc9418fbd09a467998222819ac1ed259925b755b9c8b9c79f  nsh-web.tar.gz" | sha256sum -c -
+          echo "518c8536ce9c4bbcf47b5827af70404027a2bb7d287c05f1537d0dbbdd4dc287  nsh-linux-x86_64.tar.gz" | sha256sum -c -
+          echo "f40b0face8d8f6cbe5e2f0a1a9aa76c3906d915b2d586dafd8b25ce10572b10d  nsh-web.tar.gz" | sha256sum -c -
           for name in nsh-linux-x86_64 nsh-web; do
             tar xzf "$name.tar.gz" -C "$HOME/.nsh" --strip-components=1
           done

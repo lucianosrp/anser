@@ -99,10 +99,11 @@ pub fn compute_rolling_avg(sheet: &Sheet) -> Vec<Value> {
         .collect()
 }
 
-/// (month, inflow, outflow) per month of one source, sorted by month.
-fn monthly_flows(bank: &[super::store::BankRow], source: &str) -> Vec<(String, f64, f64)> {
+/// (month, inflow, outflow) per month of one source's `ccy` rows, sorted by
+/// month.
+fn monthly_flows(bank: &[super::store::BankRow], source: &str, ccy: &str) -> Vec<(String, f64, f64)> {
     let mut by: std::collections::BTreeMap<&str, (f64, f64)> = std::collections::BTreeMap::new();
-    for b in bank.iter().filter(|b| b.source == source) {
+    for b in bank.iter().filter(|b| b.source == source && b.currency == ccy) {
         let e = by.entry(b.ym()).or_insert((0.0, 0.0));
         match b.amount {
             Some(a) if a > 0.0 => e.0 += a,
@@ -122,12 +123,17 @@ fn monthly_flows(bank: &[super::store::BankRow], source: &str) -> Vec<(String, f
 pub fn compute_cashflows(ctx: &Ctx, rates: Option<&MonthlyRates>) -> Vec<Value> {
     let bank = ctx.bank();
     let mut per_source: Vec<std::collections::BTreeMap<String, (f64, f64)>> = Vec::new();
-    for spec in crate::sources::file_sources().iter().map(|s| s.spec().clone()) {
-        if spec.kind != crate::sources::Kind::Bank || spec.balance_method == crate::sources::BalanceMethod::None || !spec.cashflow {
-            continue;
-        }
-        let Some(ccy) = spec.currency else { continue };
-        let flows = monthly_flows(&bank, spec.key);
+    let mut accounts: Vec<(&str, String)> = crate::sources::file_sources().iter().map(|s| s.spec().clone())
+        .filter(|s| s.kind == crate::sources::Kind::Bank && s.balance_method != crate::sources::BalanceMethod::None && s.cashflow)
+        .filter_map(|s| Some((s.key, s.currency?.to_string()))).collect();
+    // a bank only the connection feeds may hold several currencies
+    for spec in crate::bankfeed::sources(ctx.conn) {
+        let held: std::collections::BTreeSet<&str> = bank.iter().filter(|b| b.source == spec.key).map(|b| b.currency.as_str()).collect();
+        accounts.extend(held.into_iter().map(|c| (spec.key, c.to_string())));
+    }
+    for (key, ccy) in &accounts {
+        let ccy = ccy.as_str();
+        let flows = monthly_flows(&bank, key, ccy);
         let base = rates.map(|r| r.base.clone()).unwrap_or_else(|| super::fx::base_currency(ctx.conn));
         let converted = if ccy == base {
             flows.into_iter().map(|(m, i, o)| (m, (i, o))).collect()

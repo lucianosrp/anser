@@ -33,6 +33,11 @@ fn answered() -> Signal<u32> {
     ANSWERED.with(|s| *s)
 }
 
+/// A setting was just sent: the lines say so at once.
+pub fn sent() {
+    answered().update(|n| *n += 1);
+}
+
 /// The line for `key`; `retry` replaces sending the value again.
 pub fn line(key: &'static str, said: Option<String>, retry: Option<Rc<dyn Fn()>>) -> AnyElement {
     let tick = answered();
