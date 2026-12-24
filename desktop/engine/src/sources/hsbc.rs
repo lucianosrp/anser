@@ -73,6 +73,7 @@ impl FileSource for HsbcSource {
                     amount,
                     balance,
                     description: description.unwrap_or_default(),
+                    fee: 0.0,
                     dedup: String::new(),
                 });
             }

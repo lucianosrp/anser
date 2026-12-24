@@ -127,6 +127,7 @@ impl FileSource for RevolutOldGbpSource {
                 amount: Some(r.amount),
                 balance: Some(r.balance),
                 description: r.description,
+                fee: 0.0,
                 dedup: String::new(),
             });
         }
@@ -215,12 +216,13 @@ impl FileSource for RevolutNewSource {
             } else {
                 read_table(&std::fs::read(f)?)?
             };
-            let (prod, state, ccy, done, amt, bal, desc) = (
+            let (prod, state, ccy, done, amt, fee, bal, desc) = (
                 t.col("Product")?,
                 t.col("State")?,
                 t.col("Currency")?,
                 t.col("Completed Date")?,
                 t.col("Amount")?,
+                t.col("Fee")?,
                 t.col("Balance")?,
                 t.col("Description")?,
             );
@@ -260,6 +262,7 @@ impl FileSource for RevolutNewSource {
                     amount,
                     balance,
                     description: r[desc].clone().unwrap_or_default(),
+                    fee: cast_f64(&r[fee])?.unwrap_or(0.0),
                     dedup: String::new(),
                 });
             }

@@ -73,6 +73,7 @@ pub fn reading(source: &str) -> i64 {
         "n26" => 1,      // identical payments on one day
         "hsbc_sms" => 1, // messages next to an emoji
         "trezor" => 1,   // other coins than Bitcoin
+        "revolut_new" => 1, // fees
         _ => 0,
     }
 }
@@ -86,8 +87,21 @@ pub struct BankRow {
     pub amount: Option<f64>,
     pub balance: Option<f64>,
     pub description: String,
+    /// charged on top of `amount`, in the export's own column: the ledger
+    /// stores the two together, the natural key keeps `amount` as exported
+    pub fee: f64,
     /// optional natural-key discriminator (see ingest::natural_key)
     pub dedup: String,
+}
+
+impl BankRow {
+    /// What left or reached the account: the amount less its fee.
+    pub fn moved(&self) -> Option<f64> {
+        if self.fee == 0.0 {
+            return self.amount;
+        }
+        self.amount.map(|a| ((a - self.fee) * 1e8).round() / 1e8)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

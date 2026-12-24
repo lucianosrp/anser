@@ -95,6 +95,7 @@ impl FileSource for N26Source {
                     amount,
                     balance: None,
                     description: r[pn].clone().unwrap_or_default(),
+                    fee: 0.0,
                     dedup,
                 });
             }
