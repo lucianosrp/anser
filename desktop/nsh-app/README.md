@@ -25,11 +25,18 @@ cargo test --locked
   JSON), the zoom, and the terminal palette's look (the bundled JetBrains
   Mono, square corners, the `> page` prompt, ruled headings, bracketed
   chips).
+- **Privacy (Ctrl+H):** every amount is masked, and so is what else says how
+  much you have: quantities and prices in a trade's description (and what a
+  coin buy paid; a bank's text stays), the bitcoin bought in Year in review,
+  and the fields holding a saved amount (the Cash flow threshold, budgets,
+  Settings › Home), which show dots. Percentages, counts, market prices and
+  the amounts you type into a search or a filter stay.
 - **The search palette (Ctrl+K):** one box over the window: arrows, Enter,
   Esc, a click outside closes. It finds pages, actions (sync, fetch, dark / light,
   hide amounts), themes (apply a palette or mode), trips (opens Travel on
   that trip) and transactions (the same searcher as the table; opens
-  Transactions on the row's description with its detail sheet). No live
+  Transactions on the row's description, a trade's without its quantities,
+  with its detail sheet). No live
   theme preview, no Ctrl+Enter plot yet.
 - **Overview, complete:** the hero (net worth, its changes, the allocation, the
   3-year chart with its hover), the Cash / Investments / Crypto / Owed / Home

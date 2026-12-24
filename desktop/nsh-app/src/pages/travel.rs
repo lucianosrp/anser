@@ -345,7 +345,7 @@ fn transport(s: &Store, r: &Route, txn: Txn) -> View {
         let e = s.ledger.entries.get(x.row)?;
         Some(row(e.date.get(..10).unwrap_or(&e.date).to_string(),
             view().w(px(22.0)).items_center().child(crate::icon::icon(mode_icon(x.mode), 14.0).text_color(theme().muted_foreground)),
-            e.description.clone(), x.mode.label().to_string(), x.hkd, txn, x.row))
+            fmt::description(e), x.mode.label().to_string(), x.hkd, txn, x.row))
     }))
 }
 
@@ -358,7 +358,7 @@ fn rows(s: &Store, t: &Trip, txn: Txn) -> View {
         let e = ledger.entries.get(i)?;
         let booked = t.booked_rows.contains(&i);
         let mine = drill::my_hkd(e).unwrap_or(e.amount);
-        Some(row(e.date.clone(), logo::tile(logo::for_entry(e), 22.0), e.description.clone(),
+        Some(row(e.date.clone(), logo::tile(logo::for_entry(e), 22.0), fmt::description(e),
             format!("{} · {}{}", e.category, e.currency, if booked { " · booked ahead" } else { "" }), -mine, txn, i))
     }))
 }

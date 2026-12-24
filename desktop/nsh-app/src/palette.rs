@@ -200,7 +200,7 @@ impl Pal {
             }
             Entry::Hit(i) => {
                 let desc = ui.store.with_untracked(|s| match s {
-                    Some(Ok(s)) => s.ledger.entries.get(i).map(|e| e.description.clone()),
+                    Some(Ok(s)) => s.ledger.entries.get(i).map(crate::fmt::description_query),
                     _ => None,
                 });
                 if let Some(d) = desc {
@@ -377,7 +377,7 @@ impl Pal {
                         view().flex_row().items_center().gap(px(10.0)).flex_1().min_w(px(0.0))
                             .child(ui::caption(en.date.clone()).w(px(82.0)).flex_shrink_0().tabular_nums())
                             .child(crate::logo::tile(crate::logo::for_entry(en), 20.0))
-                            .child(name(en.description.clone()))
+                            .child(name(crate::fmt::description(en)))
                             .when(!crate::shell::compact(), |d| d.child(view().max_w(px(150.0)).child(crate::category::label(&en.category))))
                             .child(text(fmt::signed_money(hkd)).w(px(110.0)).text_right().flex_shrink_0().text_size(px(ts::BODY)).tabular_nums().text_color(ui::signed_color(hkd)))
                     }

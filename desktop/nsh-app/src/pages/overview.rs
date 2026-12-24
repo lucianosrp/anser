@@ -318,7 +318,7 @@ fn activity_row(e: &Entry) -> View {
         .hover(|s| s.bg(theme().accent.opacity(0.6)))
         .child(logo::tile(logo::for_entry(e), 30.0))
         .child(view().flex_1().min_w(px(0.0))
-            .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+            .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(ui::caption(format!("{} · {}", e.category, e.source))))
         .child(text(fmt::signed_money(amount)).text_size(px(ts::BODY)).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(ui::signed_color(amount)))
 }

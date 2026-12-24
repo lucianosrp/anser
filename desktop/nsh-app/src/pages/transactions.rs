@@ -341,9 +341,9 @@ fn cell(e: &Entry, key: &str) -> View {
         "date" => base.child(body(e.date.clone()).tabular_nums().text_color(theme().muted_foreground)),
         "desc" if crate::shell::compact() => base.child(logo::tile(logo::for_entry(e), 22.0)).child(
             view().flex_1().min_w(px(0.0))
-                .child(body(e.description.clone()))
+                .child(body(fmt::description(e)))
                 .child(ui::caption(e.date.clone()).tabular_nums())),
-        "desc" => base.child(logo::tile(logo::for_entry(e), 18.0)).child(body(e.description.clone()).flex_1().min_w(px(0.0))),
+        "desc" => base.child(logo::tile(logo::for_entry(e), 18.0)).child(body(fmt::description(e)).flex_1().min_w(px(0.0))),
         "amt" => {
             let h = e.hkd.unwrap_or(0.);
             let mine = if e.share < 1. { format!(" · {:.0}%", e.share * 100.) } else { String::new() };
@@ -539,7 +539,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
 
     let mut fields = view()
         .child(field("Date", value(e.date.clone()).tabular_nums()))
-        .child(field("Description", value(e.description.clone())))
+        .child(field("Description", value(fmt::description(e))))
         .child(field("Category", category::label(&e.category)))
         .child(field("Source", value(format!("{} · {}", e.kind.label(), e.source))));
     if !e.account.is_empty() {
@@ -578,7 +578,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
                     .gap(px(12.0))
                     .py(px(3.0))
                     .child(ui::caption(x.date.clone()).w(px(84.0)).tabular_nums())
-                    .child(ui::caption(x.description.clone()).flex_1().min_w(px(0.0)))
+                    .child(ui::caption(fmt::description(x)).flex_1().min_w(px(0.0)))
                     .child(text(fmt::signed_money(v)).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32)
                         .font_weight(if me { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
                         .text_color(ui::signed_color(v))),
@@ -619,7 +619,7 @@ fn detail_body(l: &Ledger, ix: usize, e: &Entry, txn: Txn) -> View {
     view()
         .p(px(sp::XL))
         .gap(px(sp::L))
-        .child(ui::title(e.description.clone()).number_of_lines(2u32))
+        .child(ui::title(fmt::description(e)).number_of_lines(2u32))
         .child(view().gap(px(4.0))
             .child(text(fmt::signed_money(headline)).text_size(px(30.0)).font_weight(FontWeight::BOLD).tabular_nums()
                 .text_color(ui::signed_color(headline)))

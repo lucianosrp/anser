@@ -4,6 +4,8 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use anser_core::{Entry, Kind};
+
 fn group(int: u64) -> String {
     let s = int.to_string();
     let mut out = String::with_capacity(s.len() + s.len() / 3);
@@ -27,6 +29,54 @@ pub fn private() -> bool {
 
 pub fn set_private(on: bool) {
     PRIVATE.store(on, Ordering::Relaxed);
+}
+
+/// A figure that says how much someone has without being money (coins,
+/// shares, a suggested rent): masked like an amount.
+pub fn held(s: String) -> String {
+    if private() { MASK.into() } else { s }
+}
+
+/// A ledger row's description as every page draws it: in privacy mode its
+/// quantities are masked, as Holdings masks a buy's units and price. A
+/// bank's text stays.
+pub fn description(e: &Entry) -> String {
+    if private() { redact(e.kind, &e.description, MASK) } else { e.description.clone() }
+}
+
+/// The description without its quantities: what the search box is filled
+/// with to show a row, so no amount is left standing in it.
+pub fn description_query(e: &Entry) -> String {
+    redact(e.kind, &e.description, "")
+}
+
+/// `desc` with its quantities replaced by `with` (empty: taken out, with the
+/// "@"): a broker trade's "Buy 10 X @ 150.00 USD" and what a coin buy paid,
+/// "… | exchange_out=GBP 50.00".
+fn redact(kind: Kind, desc: &str, with: &str) -> String {
+    let join = |words: Vec<&str>| words.into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    let number = |w: &str| w.chars().any(|c| c.is_ascii_digit());
+    match kind {
+        Kind::Broker => {
+            let mut words: Vec<&str> = desc.split(' ').collect();
+            // by place, not by shape: a symbol may be digits too
+            let Some(at) = words.iter().position(|w| *w == "@").filter(|at| *at >= 3 && at + 1 < words.len()) else { return desc.to_string() };
+            words[1] = with;
+            words[at + 1] = with;
+            if with.is_empty() {
+                words[at] = with;
+            }
+            join(words)
+        }
+        Kind::Crypto => match desc.split_once("exchange_out=") {
+            Some((head, paid)) => {
+                let paid = join(paid.split(' ').map(|w| if number(w) { with } else { w }).collect());
+                format!("{head}exchange_out={paid}")
+            }
+            None => desc.to_string(),
+        },
+        Kind::Bank | Kind::Card => desc.to_string(),
+    }
 }
 
 /// A count of things (rows, files): never masked.
@@ -157,5 +207,20 @@ mod tests {
         assert_eq!(compact(12345.), "12.3k");
         assert_eq!(compact(-2_500_000.), "−2.50M");
         assert_eq!(month_label("2026-09"), "Sep 26");
+    }
+
+    #[test]
+    fn descriptions_lose_their_quantities() {
+        let trade = "Buy 10 VWRA @ 150.00 USD";
+        assert_eq!(redact(Kind::Broker, trade, MASK), "Buy ••••• VWRA @ ••••• USD");
+        assert_eq!(redact(Kind::Broker, trade, ""), "Buy VWRA USD");
+        // a numbered symbol and one with a space stay
+        assert_eq!(redact(Kind::Broker, "Sell 500 700 @ 320.00 HKD", MASK), "Sell ••••• 700 @ ••••• HKD");
+        assert_eq!(redact(Kind::Broker, "Buy 3 BRK B @ 400.00 USD", MASK), "Buy ••••• BRK B @ ••••• USD");
+        let coin = "revolut-btc · Exchanged | exchange_out=GBP 1,050.00";
+        assert_eq!(redact(Kind::Crypto, coin, MASK), "revolut-btc · Exchanged | exchange_out=GBP •••••");
+        assert_eq!(redact(Kind::Crypto, coin, ""), "revolut-btc · Exchanged | exchange_out=GBP");
+        assert_eq!(redact(Kind::Crypto, "trezor-tx · SENT txid=ab12", MASK), "trezor-tx · SENT txid=ab12");
+        assert_eq!(redact(Kind::Card, "BBMSL*042 SHOP 17 @ 3", MASK), "BBMSL*042 SHOP 17 @ 3");
     }
 }

@@ -493,7 +493,8 @@ fn entries(cal: &Calendar, series: &[recurring::Series], form_open: bool, note: 
 fn field(sig: Signal<String>, placeholder: &str, min_w: f32, set: impl Fn(String) + 'static, submit: impl Fn() + 'static) -> View {
     view().w(px(min_w)).h(px(30.0)).px(px(8.0)).justify_center()
         .rounded(ui::r(6.0)).border_1().border_color(theme().input)
-        .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned())
+        // its one user is the threshold, a saved amount: dots in privacy mode
+        .child(input().w_full().text_size(px(ts::BODY)).placeholder(placeholder.to_owned()).masked(fmt::private())
             .value(move || sig.get())
             .on_change(move |v: &str| set(v.to_owned()))
             .on_submit(move |_: &str| submit()))

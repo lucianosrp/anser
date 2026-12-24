@@ -441,7 +441,7 @@ fn big_row(e: &Entry) -> View {
         .child(ui::caption(e.date.get(5..).unwrap_or("").to_string()).w(px(40.0)).tabular_nums())
         .child(logo::tile(logo::for_entry(e), 26.0))
         .child(view().flex_1().min_w(px(0.0)).gap(px(1.0))
-            .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+            .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(view().flex_row().items_center().gap(px(5.0))
                 .child(crate::icon::icon(&category::icon(&e.category), 11.0).text_color(theme().muted_foreground))
                 .child(ui::caption(cat))))
