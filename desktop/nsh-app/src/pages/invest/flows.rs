@@ -124,9 +124,13 @@ fn money_in(m: &Model, scope: Option<Account>) -> View {
                 if p.cost_usd() >= 0. { "cost" } else { "saved" }, usd(p.cost_usd().abs()))))
         })
         .child(note(if from_file {
-            "The plan is from invest.toml.".to_string()
+            "The plan is from your saved settings.".to_string()
         } else {
-            format!("No plan set, so the usual pace is each account's median of its last 3 complete months. Set a plan in invest.toml ([plan], one line per account, in {} a month).", fmt::base_ccy())
+            // a server that keeps settings has its own copy: the file's [plan] isn't read
+            let how = if anser_core::user_settings::server_side() { String::new() } else {
+                format!(" Set a plan in invest.toml ([plan], one line per account, in {} a month).", fmt::base_ccy())
+            };
+            format!("No plan set, so the usual pace is each account's median of its last 3 complete months.{how}")
         }));
 
     view().gap(px(sp::GRID))

@@ -1,7 +1,7 @@
 //! What the Investments page shows, computed once per data load (off the
 //! UI thread, with the rest of the store): the portfolio
 //! (`anser_core::portfolio`), the simulations' inputs, the asset mix. And
-//! `invest.toml`, the page's assumptions.
+//! the page's assumptions: the server's `invest` setting, or `invest.toml`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -10,13 +10,16 @@ use anser_core::exposure::class::{Classification, Mix};
 use anser_core::invest::{self, Extra, MonthSplit, Split};
 use anser_core::jkb as sim;
 use anser_core::portfolio::{Account, DipCase, Holding, Pause, Portfolio};
-use anser_core::{Bundle, Ledger};
+use anser_core::{Bundle, Ledger, user_settings};
 use serde::{Deserialize, Serialize};
 
 use crate::pages::projection::{self, Pace};
 
-/// `~/.config/anser/invest.toml` (`ANSER_DESKTOP_INVEST`
-/// overrides), as the GPUI app keeps it:
+/// The server's `user_settings.invest` when it keeps settings, so every
+/// device and the web app share it. `~/.config/anser/invest.toml`
+/// (`ANSER_DESKTOP_INVEST` overrides), as the GPUI app keeps it, is read when
+/// the server keeps none, or has no `invest` yet and this is the computer's
+/// first account; that account's changes are written to it too.
 ///
 /// ```toml
 /// return_pct = 6        # the expected annual return (milestones, crossover)
@@ -51,7 +54,10 @@ pub struct Config {
 pub const DEFAULT_RETURN_PCT: f64 = 6.;
 pub const DEFAULT_BUFFER_MONTHS: f64 = 6.;
 
-const HEADER: &str = "# anser: the Investments page's assumptions (edited by the app; hand edits are fine).\n\
+const KEY: &str = "invest";
+
+const HEADER: &str = "# anser: the Investments page's assumptions (edited by the app).\n\
+# A server that keeps settings has its own copy, which wins over hand edits here.\n\
 # return_pct: expected annual return. buffer_months: bank cash kept aside. [plan]: HKD a month per account (flexinvest, ibkr, crypto).\n\
 # include_bank_cash: the asset mix counts bank cash. [mix]: target asset mix (equity, bond, cash, crypto, commodity), normalized to 100%.\n\
 # contribution: the next broker contribution, split by [weights]: symbol = target weight inside the broker, normalized to 100%.\n\n";
@@ -66,10 +72,60 @@ pub fn config_path() -> PathBuf {
         .unwrap_or_else(|| dirs::config_dir().unwrap_or_default().join("anser").join("invest.toml"))
 }
 
+/// The settings the server's answer stands for. None: read the file.
+fn from_server(value: Option<serde_json::Value>, server_side: bool, first_account: impl FnOnce() -> bool) -> Option<Config> {
+    match value {
+        _ if !server_side => None,
+        Some(v) => Some(serde_json::from_value(v).unwrap_or_default()),
+        // another account starts empty, not on someone else's targets
+        None => (!first_account()).then(Config::default),
+    }
+}
+
+/// Is the file's content to be sent: a server that keeps settings and has no
+/// `invest` (as a copy under an hour old says), nothing sent yet, and the
+/// first account's own file with something in it.
+fn to_send(file: &Config, server_side: bool, value: bool, sent: bool, fresh: bool, first_account: impl FnOnce() -> bool) -> bool {
+    server_side && !value && !sent && fresh && *file != Config::default() && first_account()
+}
+
+fn first_account() -> bool {
+    #[cfg(not(target_family = "wasm"))]
+    return anser_core::profiles::is_first_account();
+    // a browser has no file
+    #[cfg(target_family = "wasm")]
+    false
+}
+
+/// Send invest.toml to a server that has no `invest` yet, once.
+pub fn migrate(bundle: &Bundle) {
+    if crate::store::demo() {
+        return;
+    }
+    // an older copy may predate another device's: the start-up sync comes first
+    let fresh = bundle.generated_at().is_some_and(|ms| chrono::Utc::now().timestamp_millis() - ms <= 3_600_000);
+    let file = Config::from_file();
+    let (has, sent) = (user_settings::get(KEY).is_some(), user_settings::status(KEY).is_some());
+    if to_send(&file, user_settings::server_side(), has, sent, fresh, first_account)
+        && let Ok(v) = serde_json::to_value(&file)
+    {
+        user_settings::save(KEY, v);
+    }
+}
+
 impl Config {
     /// The saved assumptions. The demo reads only the file its env var
     /// names, else what this session changed: never the owner's own.
     pub fn load() -> Config {
+        if !crate::store::demo()
+            && let Some(c) = from_server(user_settings::get(KEY), user_settings::server_side(), first_account)
+        {
+            return c;
+        }
+        Config::from_file()
+    }
+
+    fn from_file() -> Config {
         let Some(path) = crate::store::setting_file("ANSER_DESKTOP_INVEST", config_path()) else {
             return SESSION.with(|s| s.borrow().clone()).unwrap_or_default();
         };
@@ -92,18 +148,22 @@ impl Config {
         c
     }
 
-    /// Kept in the file; the demo keeps it for the session only.
-    pub fn save(&self) -> String {
+    /// Kept with the server's settings, and in the file for the first account
+    /// (so an older server still works); the demo keeps it for the session only.
+    pub fn save(&self) {
         let Some(p) = crate::store::setting_file("ANSER_DESKTOP_INVEST", config_path()) else {
             SESSION.with(|s| *s.borrow_mut() = Some(self.clone()));
-            return "this session (the demo saves nothing)".into();
+            return;
         };
-        match toml::to_string(self) {
-            Ok(s) => match anser_core::replica::write_text(&p, &format!("{HEADER}{s}")) {
-                Ok(()) => p.display().to_string(),
-                Err(e) => format!("nowhere: {e:#}"),
-            },
-            Err(e) => format!("nowhere: {e:#}"),
+        let server = !crate::store::demo() && serde_json::to_value(self).is_ok_and(|v| user_settings::save(KEY, v));
+        // a browser has no file; another account's doesn't go over the first's
+        if cfg!(target_family = "wasm") || (server && !first_account()) {
+            return;
+        }
+        let written = toml::to_string(self).map_err(anyhow::Error::from)
+            .and_then(|s| anser_core::replica::write_text(&p, &format!("{HEADER}{s}")));
+        if let Err(e) = written {
+            log::warn!("invest.toml: {e:#}");
         }
     }
 
@@ -254,6 +314,27 @@ mod tests {
         assert_eq!((c.return_pct, c.buffer_months, c.include_bank_cash), (Some(5.), None, Some(true)));
         assert_eq!((c.plan.get("flexinvest"), c.mix.get("equity")), (Some(&10000.), Some(&80.)));
         assert_eq!(toml::from_str::<Config>(&toml::to_string(&c).unwrap()).unwrap(), c);
+    }
+
+    #[test]
+    fn where_the_settings_come_from() {
+        let v = serde_json::json!({"return_pct": 4.0, "buffer_months": null, "weights": {"VWRA": 1.0}});
+        assert_eq!(from_server(None, false, || false), None, "no settings on the server: the file");
+        assert_eq!(from_server(Some(v), true, || false).unwrap().return_pct, Some(4.));
+        assert_eq!(from_server(None, true, || true), None, "the first account falls back to the file");
+        assert_eq!(from_server(None, true, || false), Some(Config::default()), "another account starts empty");
+    }
+
+    #[test]
+    fn the_file_is_sent_once_and_only_as_the_first_accounts() {
+        let file = Config { return_pct: Some(5.), ..Default::default() };
+        assert!(to_send(&file, true, false, false, true, || true));
+        assert!(!to_send(&file, false, false, false, true, || true), "a server without settings");
+        assert!(!to_send(&file, true, true, false, true, || true), "the server has one");
+        assert!(!to_send(&file, true, false, true, true, || true), "sent already");
+        assert!(!to_send(&file, true, false, false, false, || true), "an old copy");
+        assert!(!to_send(&file, true, false, false, true, || false), "someone else's");
+        assert!(!to_send(&Config::default(), true, false, false, true, || true), "nothing to send");
     }
 
     #[test]

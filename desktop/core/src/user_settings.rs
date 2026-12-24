@@ -20,6 +20,10 @@ use serde_json::{Map, Value};
 use crate::client::{self, BoxFuture, Reply, Request, Response, Sender};
 use crate::Bundle;
 
+/// Keys a server older than them refuses (404) without that being an error:
+/// the value stays here for the session, and the app's local file has it.
+const NEWER_KEYS: [&str; 1] = ["invest"];
+
 /// Where a key's last write stands.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Status {
@@ -37,6 +41,8 @@ enum State {
     Unsent(String),
     Refused(String),
     Saved,
+    /// an older server that doesn't know the key: never an error
+    Unsupported,
 }
 
 struct Write {
@@ -50,7 +56,7 @@ struct Write {
 
 impl Write {
     fn pending(&self) -> bool {
-        matches!(self.state, State::Sending | State::Unsent(_))
+        matches!(self.state, State::Sending | State::Unsent(_) | State::Unsupported)
     }
 }
 
@@ -66,7 +72,11 @@ impl Settings {
     /// A bundle's section, with what is pending laid over it.
     fn load(&mut self, mut server: Option<Map<String, Value>>) {
         match server.as_mut() {
-            Some(m) => self.lay_over(m),
+            Some(m) => {
+                // a server that has the key now does know it
+                self.writes.retain(|k, w| !(w.state == State::Unsupported && m.contains_key(k)));
+                self.lay_over(m);
+            }
             // (one in flight still has someone waiting for its answer)
             None => self.writes.retain(|_, w| w.state == State::Sending),
         }
@@ -80,13 +90,13 @@ impl Settings {
     }
 
     /// Change `key` here. True when the caller must start sending it (else a
-    /// write is in flight and takes this value next).
+    /// write is in flight and takes this value next, or the server can't).
     fn change(&mut self, key: &str, value: Value) -> Option<bool> {
         self.values.as_mut()?.insert(key.to_string(), value.clone());
         let w = self.writes.entry(key.to_string()).or_insert_with(|| Write { value: Value::Null, version: 0, state: State::Saved, waiters: Vec::new() });
         w.value = value;
         w.version += 1;
-        if w.state == State::Sending {
+        if matches!(w.state, State::Sending | State::Unsupported) {
             return Some(false);
         }
         w.state = State::Sending;
@@ -107,6 +117,7 @@ impl Settings {
         }
         w.state = match reply {
             Ok(r) if r.ok() => State::Saved,
+            Ok(r) if r.status == 404 && NEWER_KEYS.contains(&key) => State::Unsupported,
             Ok(r) if (400..500).contains(&r.status) => State::Refused(r.error()),
             Ok(r) => State::Unsent(r.error()),
             Err(e) => State::Unsent(e.clone()),
@@ -131,6 +142,7 @@ impl Settings {
             State::Saved => Status::Saved,
             State::Unsent(e) => Status::NotSaved(e.clone()),
             State::Refused(e) => Status::Refused(e.clone()),
+            State::Unsupported => return None,
         })
     }
 }
@@ -187,8 +199,10 @@ pub fn put(key: &str, value: Value) -> Option<BoxFuture> {
     let go = {
         let mut s = state();
         let go = s.change(key, value)?;
-        if let Some(w) = s.writes.get_mut(key) {
-            w.waiters.push(tx);
+        match s.writes.get_mut(key) {
+            Some(w) if w.state == State::Sending => w.waiters.push(tx),
+            // an older server: nothing is sent
+            _ => tx.send(Ok(Response { status: 404, body: Vec::new() })),
         }
         go
     };
@@ -315,5 +329,25 @@ mod tests {
             s.answer("budgets", ver, &reply(200, ""));
             assert_eq!(s.status("budgets"), Some(Status::Saved));
         }
+    }
+
+    #[test]
+    fn an_older_server_refusing_a_newer_key_is_no_error() {
+        let mut s = loaded();
+        s.change("invest", json!({"return_pct": 5}));
+        let (_, ver) = s.next("invest").unwrap();
+        s.answer("invest", ver, &reply(404, "no such setting"));
+        assert_eq!(s.status("invest"), None);
+        s.load(section(json!({})));
+        assert_eq!(value(&s, "invest"), json!({"return_pct": 5}), "kept for the session");
+        assert!(s.resend(None).is_empty());
+        assert_eq!(s.change("invest", json!({"return_pct": 4})), Some(false), "not sent again");
+        s.load(section(json!({"invest": {"return_pct": 7}})));
+        assert_eq!(value(&s, "invest"), json!({"return_pct": 7}), "an updated server");
+        // any other key's 404 is a refusal
+        s.change("budgets", json!(2));
+        let (_, ver) = s.next("budgets").unwrap();
+        s.answer("budgets", ver, &reply(404, "no such setting"));
+        assert!(matches!(s.status("budgets"), Some(Status::Refused(_))));
     }
 }

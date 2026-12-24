@@ -77,11 +77,23 @@ pub struct Profiles {
     /// account goes back to
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub previous: String,
+    /// the computer's first account, noted before any account is removed
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub first: String,
 }
 
 impl Profiles {
     pub fn active(&self) -> Option<&Profile> {
         self.profiles.iter().find(|p| p.id == self.active).or(self.profiles.first())
+    }
+
+    /// The computer's first account: the one whose settings the files next
+    /// to theme.toml are. Once it is removed, no account is.
+    pub fn first_id(&self) -> &str {
+        if !self.first.is_empty() {
+            return &self.first;
+        }
+        self.profiles.iter().find(|p| !is_demo(p)).map_or("", |p| &p.id)
     }
 }
 
@@ -174,6 +186,12 @@ pub fn list() -> Vec<Profile> {
     load().profiles
 }
 
+/// Is the profile in use the computer's first account?
+pub fn is_first_account() -> bool {
+    let ps = load();
+    ps.active().is_some_and(|a| a.id == ps.first_id())
+}
+
 /// The profile in use.
 pub fn active() -> Profile {
     let ps = load();
@@ -231,6 +249,7 @@ pub fn remove(id: &str) -> Result<()> {
 /// When the active one goes, `previous` (with `back`, else the first one
 /// left) is active again.
 fn drop_profiles(mut ps: Profiles, ids: &[String], back: bool) -> Result<()> {
+    ps.first = ps.first_id().to_string();
     let (gone, keep): (Vec<Profile>, Vec<Profile>) = std::mem::take(&mut ps.profiles).into_iter().partition(|p| ids.contains(&p.id));
     ps.profiles = keep;
     anyhow::ensure!(!ps.profiles.is_empty(), "the only account on this computer: sign out instead");
@@ -380,9 +399,12 @@ impl Profiles {
         if a.user_id.is_none() {
             return vec![];
         }
-        let (dupes, keep) = std::mem::take(&mut self.profiles).into_iter()
+        let first = self.first_id().to_string();
+        let (dupes, keep): (Vec<Profile>, _) = std::mem::take(&mut self.profiles).into_iter()
             .partition(|p: &Profile| p.id != a.id && p.url == a.url && p.user_id == a.user_id);
         self.profiles = keep;
+        // the same person signed in again: still the first account
+        self.first = if dupes.iter().any(|d| d.id == first) { a.id.clone() } else { first };
         dupes
     }
 }
@@ -548,5 +570,19 @@ mod tests {
         // an account not identified yet never takes another out
         ps.active = "new".into();
         assert!(ps.drop_duplicates().is_empty());
+    }
+
+    #[test]
+    fn the_first_account_is_never_passed_on() {
+        let p = |id: &str, url: &str, uid: Option<i64>| Profile { id: id.into(), url: url.into(), label: "A".into(), user_id: uid, token_key: id.into() };
+        let mut ps = Profiles { active: "srv".into(), profiles: vec![p("demo", crate::demo::URL, None), p("srv", "https://srv", Some(1)), p("sam", "https://srv", Some(2))], ..Default::default() };
+        assert_eq!(ps.first_id(), "srv", "the demo is nobody's");
+        ps.first = ps.first_id().into();
+        ps.profiles.retain(|p| p.id != "srv");
+        assert_eq!(ps.first_id(), "srv", "removed: no account is first");
+        // signing in again as the same user keeps being first
+        let mut ps = Profiles { active: "srv-account".into(), profiles: vec![p("srv", "https://srv", Some(1)), p("srv-account", "https://srv", Some(1))], ..Default::default() };
+        ps.drop_duplicates();
+        assert_eq!(ps.first_id(), "srv-account");
     }
 }

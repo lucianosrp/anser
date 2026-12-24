@@ -27,7 +27,7 @@
 //!   admin, so the tab is not even shown; the guard is for the day it is).
 //! * "Import keys from .env" refreshes Data sources only: the GPUI app also
 //!   refreshed its investment-accounts form, which this app does not have
-//!   (investment settings live in invest.toml).
+//!   (investment settings are the server's `invest`, else invest.toml).
 //! * One `Adm` of signals instead of entity fields and `Option<(bool,
 //!   String)>` notes; a reply fills the lists itself.
 //! * After "Lock reads" the tab asks the server who we are again, instead of

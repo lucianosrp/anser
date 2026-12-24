@@ -476,6 +476,7 @@ fn show(ui: Ui, s: Result<Rc<Store>, Missing>) {
     if let Ok(st) = &s {
         ui.bud.budgets.set(st.budgets.clone());
         ui.cf.load(st.calendar.clone());
+        ui.inv.load(&st.bundle);
     }
     // an empty server (no data, no configured source, onboarding not done): the wizard, once
     if let Ok(st) = &s {

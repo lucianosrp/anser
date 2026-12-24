@@ -111,6 +111,8 @@ pub struct Inv {
     pub contribution: Signal<Option<f64>>,
     /// BTC's buys: the current plan or every BTC buy
     pub btc_scope: Signal<anser_core::dca::Scope>,
+    /// bumps on each save: the line about it draws again
+    saves: Signal<u32>,
 }
 
 impl Inv {
@@ -134,6 +136,7 @@ impl Inv {
             bank_cash: signal(c.include_bank_cash.unwrap_or(false)),
             weights: signal(c.weights.clone()),
             contribution: signal(c.contribution),
+            saves: signal(0),
         }
     }
 
@@ -149,15 +152,29 @@ impl Inv {
         self.holding.set(Some(key.to_string()));
     }
 
-    /// Change the settings file (and the signals it feeds).
-    pub fn edit(self, f: impl FnOnce(&mut Config)) {
-        let mut c = Config::load();
-        f(&mut c);
-        c.save();
+    /// A newly loaded copy: its settings. This computer's invest.toml is
+    /// first sent to a server that has none yet.
+    pub fn load(self, bundle: &anser_core::Bundle) {
+        model::migrate(bundle);
+        self.apply(&Config::load());
+    }
+
+    fn apply(self, c: &Config) {
+        self.return_pct.set(c.return_pct.unwrap_or(model::DEFAULT_RETURN_PCT));
+        self.buffer.set(c.buffer_months.unwrap_or(model::DEFAULT_BUFFER_MONTHS));
         self.mix_target.set(c.mix.clone());
         self.bank_cash.set(c.include_bank_cash.unwrap_or(false));
         self.weights.set(c.weights.clone());
         self.contribution.set(c.contribution);
+    }
+
+    /// Change the settings (and the signals they feed).
+    pub fn edit(self, f: impl FnOnce(&mut Config)) {
+        let mut c = Config::load();
+        f(&mut c);
+        c.save();
+        self.apply(&c);
+        self.saves.update(|n| *n += 1);
     }
 
     pub fn set_buffer(self, months: f64) {
@@ -166,6 +183,7 @@ impl Inv {
         let mut c = Config::load();
         c.buffer_months = Some(v);
         c.save();
+        self.saves.update(|n| *n += 1);
     }
 
     pub fn set_return(self, r: f64) {
@@ -174,6 +192,7 @@ impl Inv {
         let mut c = Config::load();
         c.return_pct = Some(r);
         c.save();
+        self.saves.update(|n| *n += 1);
     }
 }
 
@@ -207,6 +226,10 @@ pub fn render(s: &Rc<Store>, inv: Inv, go: overview::Go) -> Vec<AnyElement> {
                 .child(scope_picker(m, scope, inv))
                 .child(view().flex_1())
                 .child(ui::segmented(&Tab::ALL.map(|t| (t.label(), t)), tab, move |t| inv.tab.set(t))))
+            .child(dynamic(move || {
+                let _ = inv.saves.get();
+                vec![crate::saving::line("invest", Some(String::new()), None)]
+            }))
             .children(body)
     }).into_element()]
 }

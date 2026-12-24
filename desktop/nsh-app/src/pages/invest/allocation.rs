@@ -2,9 +2,9 @@
 //! for it. First the asset mix (equity, bonds, cash, crypto, commodities)
 //! with an optional target mix and the drift from it; then, inside the
 //! broker, optional target weights per holding and how the next
-//! contribution would split without selling. Both live in invest.toml (the
-//! GPUI app had the mix on Investments and the weights in a separate
-//! targets.toml under Broker › Deep dive). Then the exposure looked
+//! contribution would split without selling. Both are settings
+//! (`model::Config`; the GPUI app had the mix on Investments and the weights
+//! in a separate targets.toml under Broker › Deep dive). Then the exposure looked
 //! through the funds (currencies, regions, sectors, overlaps) and how the
 //! holdings move together. Facts and arithmetic on targets the owner
 //! chose, never advice.
@@ -229,7 +229,7 @@ fn mix_section(s: Rc<Store>, scope: Option<Account>, inv: Inv) -> View {
         view().gap(px(sp::GRID))
             .child(view().flex_row().flex_wrap().items_end().justify_between().gap(px(8.0))
                 .child(view().flex_1().min_w(px(300.0)).child(head("Asset mix", "equity, bonds, cash, crypto, and your target",
-                    &format!("Every holding classified by a small table of known symbols (index ETFs, widely held stocks, T-bill, gilt, aggregate and corporate bond funds, gold), else by its description's words (Treasury, T-Bill, Gilt, Bond, Gold). {}Cash is {}{}. {}Stock : bond compares equity with bonds only. The target is yours, saved in invest.toml under [mix]; drift is the share now minus the target, and the money it is above or below at today's total.",
+                    &format!("Every holding classified by a small table of known symbols (index ETFs, widely held stocks, T-bill, gilt, aggregate and corporate bond funds, gold), else by its description's words (Treasury, T-Bill, Gilt, Bond, Gold). {}Cash is {}{}. {}Stock : bond compares equity with bonds only. The target is yours, saved with your settings; drift is the share now minus the target, and the money it is above or below at today's total.",
                         if m.has(Account::FlexInvest) { "The FlexInvest fund is equity (an MSCI World tracker). " } else { "" },
                         if cash_own.is_empty() { "the bank balances when included".to_string() } else { cash_own },
                         if m.has(Account::Ibkr) || m.has(Account::Crypto) { ", plus the bank balances when included" } else { "" },
@@ -282,7 +282,7 @@ fn weights_section(s: Rc<Store>, inv: Inv) -> View {
             let rows: Vec<Vec<Cell>> = values.iter().map(|(s, v)| vec![cell(s.clone()), cell(fmt::int(*v)), cell(format!("{:.1}%", if total > 0. { v / total * 100. } else { 0. }))]).collect();
             return view().gap(px(sp::GRID))
                 .child(head("Weights inside the broker", "optional: a target per holding",
-                    "The second layer of the target: a weight per broker holding. With them set, each holding's drift and how a contribution would split without selling. Saved in invest.toml under [weights].",
+                    "The second layer of the target: a weight per broker holding. With them set, each holding's drift and how a contribution would split without selling. Saved with your settings.",
                     "No holding weights set. Set them to see each holding's drift and how the next contribution would split without selling."))
                 .child(ui::card().gap(px(8.0))
                     .child(ui::section("Weights now", "the broker's holdings, cash aside"))
@@ -363,7 +363,7 @@ fn weights_section(s: Rc<Store>, inv: Inv) -> View {
             .child(table(&[("Holding", 0.), ("Buy", 80.), ("Order", 110.), ("Fixed fee", 130.), ("Weight after", 90.)], split_rows));
         view().gap(px(sp::GRID))
             .child(head("Weights inside the broker", "your target per holding, and the next contribution",
-                "The second layer of the target: a weight per broker holding, saved in invest.toml under [weights] (any numbers, scaled to 100%). Arithmetic on your own weights, not a recommendation.",
+                "The second layer of the target: a weight per broker holding, saved with your settings (any numbers, scaled to 100%). Arithmetic on your own weights, not a recommendation.",
                 line))
             .child(drift_card)
             .child(split_card)
