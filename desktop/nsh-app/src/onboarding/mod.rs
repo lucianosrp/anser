@@ -14,7 +14,7 @@
 //! (a pairing code, or a new account) → your name → currency and home → your
 //! picture → European banks (connect them, or go on: crate::banklink) → your
 //! money (logo chips) → one card per API source (its key) →
-//! bank exports (how to get them) → protect this computer's copy (encrypt
+//! "do you have bank exports?" (and how to get them) → protect this computer's copy (encrypt
 //! it; the key in the OS keyring or a passphrase; on Android always a
 //! passphrase) → first sync → you're all set. Each step is saved in the
 //! profile's `onboarding_step`, so it resumes where it was left.
@@ -141,6 +141,8 @@ pub struct Wiz {
     // the catalog
     files: Signal<Vec<Source>>,
     how_toggled: Signal<BTreeSet<String>>,
+    /// "Yes, add them" on the exports card: Upload opens once the setup is done
+    add_files: Signal<bool>,
     catalog_note: Signal<Option<String>>,
     /// the money step asked for the list itself (once per opening)
     pub(crate) catalog_asked: Signal<bool>,
@@ -196,6 +198,7 @@ impl Wiz {
             no_data: signal(None),
             files: signal(Vec::new()),
             how_toggled: signal(BTreeSet::new()),
+            add_files: signal(false),
             catalog_note: signal(None),
             catalog_asked: signal(false),
             src: Src::new(),
@@ -313,6 +316,7 @@ impl Wiz {
         self.no_data.set(None);
         self.files.set(Vec::new());
         self.how_toggled.set(BTreeSet::new());
+        self.add_files.set(false);
         self.catalog_note.set(None);
         self.catalog_asked.set(false);
         for s in [self.more, self.why, self.qr, self.passphrase, self.protected, self.busy] {
@@ -637,7 +641,12 @@ impl Wiz {
             }
             Step::Protect if !w.web && !self.protected.get_untracked() => self.protect(),
             Step::FirstSync if !w.synced => self.first_sync(),
-            Step::Done => self.close(),
+            Step::Done => {
+                self.close();
+                if let Some(h) = hooks().filter(|_| self.add_files.get_untracked()) {
+                    (h.upload)();
+                }
+            }
             _ => self.advance(),
         }
     }

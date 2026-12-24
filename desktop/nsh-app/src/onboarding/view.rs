@@ -232,9 +232,10 @@ fn heading(wiz: Wiz, w: &Wizard) -> (String, String) {
             let label = w.current_api().map(|c| c.label.clone()).unwrap_or_default();
             (format!("Connect {label}"), "Paste a read-only key. One that can trade or withdraw is refused.".into())
         }
-        Step::FileSources => s("Bring in your exports", "Download one from each, then add the files on the Upload page."),
+        Step::FileSources => s("Do you have bank exports?", "Files saved from a bank, card or wallet: CSV, Excel or PDF."),
         Step::Protect => s("Protect this computer's copy", "This computer keeps a copy of your data. Encrypt it, in case the disk isn't."),
         Step::FirstSync => s("Fetch your data", "Anser gets each account's history. It can take a few minutes."),
+        Step::Done if wiz.add_files.get() => s("You're all set", "Next, add your files. Anser finds which bank each one is from."),
         Step::Done => s("You're all set", "Pages appear as their data arrives; the Doctor shows how each source is doing."),
     }
 }
@@ -267,8 +268,11 @@ fn primary_label(wiz: Wiz, w: &Wizard) -> Option<String> {
             Some(false) => s("Create account"),
         },
         Step::ApiSources => s("Save and continue"),
+        // its two choices are the ways on
+        Step::FileSources => None,
         Step::Protect if !wiz.protected.get() && wiz.protect_on.get() && !wiz.sealed.get() => s("Encrypt and continue"),
         Step::FirstSync if !w.synced => s("Sync now"),
+        Step::Done if wiz.add_files.get() => s("Add your files"),
         Step::Done => s("Open the dashboard"),
         _ => s("Continue"),
     }
@@ -381,7 +385,7 @@ fn actions(wiz: Wiz, w: &Wizard) -> Option<View> {
             view().flex_row().gap(px(12.0)).justify_center().children(primary).child(demo)
         });
     }
-    let skip = (w.step.skippable() && !(w.step == Step::FirstSync && w.synced))
+    let skip = (w.step.skippable() && w.step != Step::FileSources && !(w.step == Step::FirstSync && w.synced))
         .then(|| big(if w.step == Step::ApiSources { "Skip this one" } else { "Skip" }, Btn::Ghost, false, move || wiz.skip()));
     let back = wiz.can_go_back().then(|| big("Back", Btn::Ghost, false, move || wiz.go_back()));
     if primary.is_none() && skip.is_none() && back.is_none() {
@@ -606,7 +610,21 @@ fn files_body(wiz: Wiz, w: &Wizard) -> View {
     let one = picked.len() == 1;
     let toggled = wiz.how_toggled.get();
     let shown: Vec<_> = wiz.files.get().into_iter().filter(|f| picked.contains(&f.key)).collect();
+    let why = if w.linked.is_empty() {
+        "Files may overlap: a payment that is in two of them counts once."
+    } else {
+        "Also for a bank you connected: its files can reach back further than it shows. A payment that is in both counts once."
+    };
+    let answer = move |yes: bool| {
+        wiz.add_files.set(yes);
+        wiz.skip();
+    };
     view().gap(px(16.0))
+        .child(ui::caption_wrap(why).text_size(px(ts::BODY)))
+        .child(view().gap(px(8.0))
+            .child(choice("arrow-up", "Yes, add them", "The Upload page opens once this setup is done", wiz.add_files.get(), move || answer(true)))
+            .child(choice("arrow-right", "Not now", "You can add files any time on the Upload page", false, move || answer(false))))
+        .when(!shown.is_empty(), |d| d.child(ui::eyebrow("How to get them")))
         .children(shown.into_iter().map(|f| {
             // one source: its steps are open; several: closed until asked for
             let open = one != toggled.contains(&f.key);
@@ -628,12 +646,6 @@ fn files_body(wiz: Wiz, w: &Wizard) -> View {
                             .child(icon::icon(if open { "chevron-down" } else { "chevron-right" }, 13.0).text_color(t.muted_foreground))
                             .child(ui::caption(if open { "Fewer details" } else { "All the steps" }))))))
         }))
-        .child(view().flex_row().child(big_ghost("Open Upload now", "arrow-up", move || {
-            if let Some(h) = super::hooks() {
-                wiz.open.set(false);
-                (h.upload)();
-            }
-        })))
 }
 
 /// The Protect card (desktop and Android): the switch, on; "use a

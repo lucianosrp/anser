@@ -37,6 +37,8 @@ pub enum Step {
     Banks,
     Money,
     ApiSources,
+    /// "Do you have bank exports?": files saved earlier, a connected bank's
+    /// too (they can reach back further than it shows), or go on
     FileSources,
     /// encrypt this computer's copy (desktop only), before any data lands
     Protect,
@@ -286,7 +288,6 @@ impl Wizard {
             Step::SignIn => self.sign_in,
             Step::Banks => self.banks,
             Step::ApiSources => self.chosen_api().next().is_some(),
-            Step::FileSources => self.chosen_files().next().is_some(),
             _ => true,
         }
     }
@@ -436,7 +437,7 @@ mod tests {
         let mut w = Wizard::new(false);
         w.catalog = catalog();
         assert_eq!(w.step, Step::Welcome);
-        assert_eq!(w.progress(), (0, 9), "the welcome isn't counted");
+        assert_eq!(w.progress(), (0, 10), "the welcome isn't counted");
         assert!(!w.back_possible());
         assert_eq!(w.next(), Ok(Step::Where));
         assert!(w.back_possible());
@@ -455,11 +456,14 @@ mod tests {
         assert_eq!(w.next(), Ok(Step::Banks));
         assert!(Step::Banks.skippable());
         assert_eq!(w.next(), Ok(Step::Money));
-        // nothing chosen: straight to protecting the copy, then the first sync
+        // nothing chosen: older exports are asked for all the same
+        assert_eq!(w.next(), Ok(Step::FileSources));
+        assert!(Step::FileSources.skippable() && w.files_to_export().is_empty());
         assert_eq!(w.next(), Ok(Step::Protect));
         assert!(Step::Protect.skippable());
         assert_eq!(w.next(), Ok(Step::FirstSync));
         assert_eq!(w.back(), Step::Protect);
+        assert_eq!(w.back(), Step::FileSources);
         assert_eq!(w.back(), Step::Money);
         w.toggle("n26");
         assert_eq!(w.next(), Ok(Step::FileSources));
@@ -486,17 +490,17 @@ mod tests {
         w.toggle("okx");
         assert_eq!(w.next(), Ok(Step::ApiSources));
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("binance"));
-        assert_eq!(w.progress(), (6, 9), "You, Home, Picture, Banks, Money, Binance, OKX, First sync, Done");
+        assert_eq!(w.progress(), (6, 10), "You, Home, Picture, Banks, Money, Binance, OKX, Files, First sync, Done");
         assert_eq!(w.next(), Ok(Step::ApiSources));
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("okx"));
-        assert_eq!(w.progress(), (7, 9));
+        assert_eq!(w.progress(), (7, 10));
         assert_eq!(w.back(), Step::ApiSources);
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("binance"));
         assert!(w.back_possible());
         assert_eq!(w.back(), Step::Money);
         assert_eq!(w.next(), Ok(Step::ApiSources));
         w.next().unwrap();
-        assert_eq!(w.next(), Ok(Step::FirstSync), "no file source chosen");
+        assert_eq!(w.next(), Ok(Step::FileSources));
         // back from after the keys lands on the last source's card
         assert_eq!(w.back(), Step::ApiSources);
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("okx"));
@@ -512,7 +516,8 @@ mod tests {
         w.linked.insert("n26".into());
         assert_eq!(w.next(), Ok(Step::Money));
         assert!(w.offered().all(|c| c.key != "n26"));
-        assert_eq!(w.next(), Ok(Step::FirstSync), "nothing to export");
+        assert_eq!(w.next(), Ok(Step::FileSources), "exports it already has are welcome");
+        assert!(w.files_to_export().is_empty(), "but it needs none");
         // a server from before it: no such card
         w.banks = false;
         w.step = Step::Picture;
@@ -526,8 +531,8 @@ mod tests {
         assert_eq!(w.next(), Ok(Step::You), "no where step, no protect step");
         assert_eq!(w.back(), Step::Welcome);
         assert_eq!(w.next(), Ok(Step::You));
-        // You, Home, Picture, Banks, Money, First sync, Done
-        assert_eq!(w.progress(), (1, 7));
+        // You, Home, Picture, Banks, Money, exports, First sync, Done
+        assert_eq!(w.progress(), (1, 8));
         assert_eq!(w.next(), Ok(Step::Home));
         w.profile.home_country = "Hong Kong".into();
         assert!(w.next().is_err(), "a 2-letter country");
@@ -545,9 +550,9 @@ mod tests {
         w.server_answered(false);
         assert_eq!(w.next(), Ok(Step::SignIn));
         assert_eq!(w.next(), Err("Sign in first: enter a pairing code, or create an account."));
-        assert_eq!(w.progress(), (2, 10));
+        assert_eq!(w.progress(), (2, 11));
         w.server_answered(true);
-        assert_eq!(w.progress(), (2, 10), "signed in: the step still counts");
+        assert_eq!(w.progress(), (2, 11), "signed in: the step still counts");
         assert_eq!(w.next(), Ok(Step::You));
         assert_eq!(w.back(), Step::SignIn);
     }

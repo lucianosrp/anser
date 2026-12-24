@@ -177,8 +177,10 @@ cargo test --locked
   European banks (below; "Not now" or Skip goes on, and a server without
   `/api/bank` has no such card) → your money (logo chips, without what a
   connected bank already fills) → one card per API key (Settings, Data sources' form)
-  → bank exports → protect this computer's copy (keyring or passphrase; on
-  Android always a passphrase) → first sync → done. It opens by itself on an
+  → "Do you have bank exports?" (CSV, Excel or PDF, a connected bank's too;
+  *Yes* opens Upload once the setup is done, and what was picked without a
+  connection says how to get its file) → protect this computer's copy
+  (keyring or passphrase; on Android always a passphrase) → first sync → done. It opens by itself on an
   empty server and, with no local copy, when the sync fails; on the sign-in
   step when the server answers 401; from Settings, Account ("Run setup
   again", with an X); after "Add an account" (its X cancels the account);
