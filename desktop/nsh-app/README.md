@@ -197,7 +197,10 @@ cargo test --locked
   devices, this one first, each with Rename and Sign out; "Pair another
   device": a code with its QR code (a phone's camera opens the web app with
   the code filled in) and the time left, until a device used it; Sign out all
-  others; signing this one out gives a code to jump back in, or none; Delete
+  others; signing this one out gives a code to jump back in, or none (the
+  token and the local copy go as soon as the server confirms; the code stays
+  on screen until Done, and quitting instead starts at this account's
+  sign-in next time); Delete
   my account; confirmations are panels in the card,
   not dialogs; the demo has nobody to sign out; this tab is the only place
   that pairs, Doctor's "Pair this device…" opens it); Admin (admins only:
@@ -308,6 +311,9 @@ How the desktop-only parts are kept out (all `cfg(target_family = "wasm")`):
   Assistants, This computer's copy (vault), Downloads, the unlock screen.
 * `account.rs` / `onboarding`: sign-in is `POST /api/login`, sign-up `/api/signup/session`, sign-out
   `/api/logout` then a reload. `ui::blocking` runs inline on wasm.
+  A browser keeps nothing of the account after that: the session cookie is
+  cleared, the data was only in memory (every `/api` reply is `no-store`), and
+  localStorage holds just the look and the resume key the code needs.
 
 Not done: Doctor (its checks need the machine), dropping files on the page (*Choose files…* only),
 and mapping an unknown bank's columns.

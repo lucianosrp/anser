@@ -272,6 +272,7 @@ pub fn pair(server: &str, code: &str, device_name: &str) -> Result<DeviceInfo> {
     }
     let token = v.get("token").and_then(|t| t.as_str()).context("no token in the reply")?;
     save_token(&s, token)?;
+    crate::replica::take_back();
     Ok(serde_json::from_value(v.get("device").cloned().unwrap_or_default()).unwrap_or_default())
 }
 
@@ -306,6 +307,7 @@ pub fn signup(server: &str, name: &str, email: &str, invite: &str, device_name: 
     }
     let token = v.get("token").and_then(|t| t.as_str()).context("no token in the reply")?;
     save_token(&s, token)?;
+    crate::replica::take_back();
     Ok(NewAccount {
         device: serde_json::from_value(v.get("device").cloned().unwrap_or_default()).unwrap_or_default(),
         first: v["first"].as_bool().unwrap_or(false),

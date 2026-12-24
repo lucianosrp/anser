@@ -353,7 +353,7 @@ pub fn App() -> impl IntoElement {
     onboarding::install(onboarding::Hooks {
         synced: Rc::new(move || ui.sync_now()),
         signed_in: Rc::new(move || {
-            ui.set.acct.refresh();
+            ui.set.acct.signed_in_again();
             ui.sync_now();
         }),
         upload: Rc::new(move || ui.go(Page::Upload)),
