@@ -465,6 +465,40 @@ pub fn match_rule<'a>(desc: &str, amount: f64, rules: &'a [Rule]) -> (&'a str, O
     }
 }
 
+/// Moves between the accounts of one connected bank: a row there names the
+/// other account, and people call those as they like ("Holidays").
+struct Moves {
+    /// (source, account in lower case)
+    accounts: HashSet<(String, String)>,
+    /// what a move to the main account is; None: no rule says
+    category: Option<String>,
+}
+
+impl Moves {
+    fn load(conn: &Connection, rules: &[Rule]) -> Result<Moves> {
+        let mut accounts = HashSet::new();
+        if crate::categories::has_table(conn, "bank_ledgers") {
+            let mut st = conn.prepare("SELECT DISTINCT source, account FROM bank_ledgers WHERE account <> ''")?;
+            for r in st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+                let (source, account) = r?;
+                accounts.insert((source, account.to_lowercase()));
+            }
+        }
+        let category = Some(match_rule("main account", -1.0, rules).0).filter(|c| *c != UNCATEGORIZED).map(str::to_string);
+        Ok(Moves { accounts, category })
+    }
+
+    /// (category, share) of a row: the first matching rule's, else a move's.
+    fn or_rule<'a>(&'a self, source: &str, desc: &str, amount: f64, rules: &'a [Rule]) -> (&'a str, Option<f64>) {
+        let ruled = match_rule(desc, amount, rules);
+        match &self.category {
+            Some(c) if ruled.0 == UNCATEGORIZED && !self.accounts.is_empty()
+                && self.accounts.contains(&(source.to_string(), desc.trim().to_lowercase())) => (c, None),
+            _ => ruled,
+        }
+    }
+}
+
 /// (source, raw_hash) -> (category, share) of every override.
 pub fn load_overrides(conn: &Connection) -> Result<HashMap<(String, String), (String, Option<f64>)>> {
     let mut overrides = HashMap::new();
@@ -482,6 +516,7 @@ pub fn categorize_all(conn: &Connection) -> Result<Vec<(String, usize)>> {
     ensure_rules(conn)?;
     let rules = load_rules(conn)?;
     let overrides = load_overrides(conn)?;
+    let moves = Moves::load(conn, &rules)?;
     let rows: Vec<(i64, String, String, Option<String>, Option<f64>)> = {
         let mut st = conn.prepare("SELECT id, source, raw_hash, description, amount FROM bank_transactions")?;
         let v = st
@@ -495,9 +530,10 @@ pub fn categorize_all(conn: &Connection) -> Result<Vec<(String, usize)>> {
     {
         let mut up = tx.prepare("UPDATE bank_transactions SET category=?, share=? WHERE id=?")?;
         for (id, source, raw_hash, desc, amount) in rows {
-            let (cat, share) = match overrides.get(&(source, raw_hash)) {
+            let key = (source, raw_hash);
+            let (cat, share) = match overrides.get(&key) {
                 Some((c, s)) => (c.as_str(), *s),
-                None => match_rule(desc.as_deref().unwrap_or(""), amount.unwrap_or(0.0), &rules),
+                None => moves.or_rule(&key.0, desc.as_deref().unwrap_or(""), amount.unwrap_or(0.0), &rules),
             };
             up.execute(params![cat, share, id])?;
             let i = *slot.entry(cat.to_string()).or_insert_with(|| {
@@ -518,6 +554,7 @@ pub fn recategorize(conn: &Connection) -> Result<Vec<crate::categories::Changed>
     ensure_rules(conn)?;
     let rules = load_rules(conn)?;
     let overrides = load_overrides(conn)?;
+    let moves = Moves::load(conn, &rules)?;
     type Row = (i64, String, String, Option<String>, Option<f64>, Option<String>, Option<f64>);
     let rows: Vec<Row> = {
         let mut st = conn.prepare("SELECT id, source, raw_hash, description, amount, category, share FROM bank_transactions")?;
@@ -532,7 +569,7 @@ pub fn recategorize(conn: &Connection) -> Result<Vec<crate::categories::Changed>
         let key = (source, raw_hash);
         let (cat, share) = match overrides.get(&key) {
             Some((c, s)) => (c.as_str(), *s),
-            None => match_rule(desc.as_deref().unwrap_or(""), amount.unwrap_or(0.0), &rules),
+            None => moves.or_rule(&key.0, desc.as_deref().unwrap_or(""), amount.unwrap_or(0.0), &rules),
         };
         if old_cat.as_deref() != Some(cat) || old_share != share {
             up.execute(params![cat, share, id])?;

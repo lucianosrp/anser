@@ -383,6 +383,9 @@ registers their own application there: Anser ships no key.
     put away in `bank_hidden` only where a row of the bank's stands for it (an
     amount before its fee). Else it stays: it may be of an account the user
     didn't tick, and the connection's `notice` says so.
+  - A row named like another of the bank's accounts ("Holidays") is a move
+    between the two: Internal transfer, unless a rule of the user's says
+    something else.
   - Not solved: one account whose files are read by two formats is joined with
     one of them only, and the other's rows count twice.
 - **Balances** are what the bank says (`bank_ledgers`), and older months

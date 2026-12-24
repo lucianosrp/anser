@@ -523,3 +523,22 @@ fn a_file_of_an_account_the_bank_tells_no_payments_of() {
     // its balance, and nothing of what happened in it
     either_way(|c| { n26(c, "Savings", &rent()); }, |c| { read(c, "N26", &[answer("h1", "Savings", &[])]); }, &[("n26/Savings", 5)]);
 }
+
+#[test]
+fn a_move_to_ones_own_account_is_no_spending() {
+    let c = crate::db::memory().unwrap();
+    let of = |who: &str| -> String { c.query_row("SELECT category FROM bank_transactions WHERE description=?", [who], |r| r.get(0)).unwrap() };
+    // the other account has no rows at all: its name is enough
+    let main = answer("h1", "Main Account", &list(&[("06-08", -44.47, "Holidays"), ("06-09", -3.5, "Holidays Kiosk")]));
+    read(&c, "N26", &[main, answer("h2", "Holidays", &[])]);
+    assert_eq!((of("Holidays").as_str(), of("Holidays Kiosk").as_str()), ("Internal transfer", crate::categorize::UNCATEGORIZED));
+    // the same name on another bank's rows says nothing
+    c.execute("INSERT INTO bank_transactions(source, account, currency, txn_date, amount, description, raw_hash, source_file, ingested_at)
+               VALUES('hsbc', '', 'HKD', '2026-06-08', -9, 'HOLIDAYS', 'x', 'f', 0)", []).unwrap();
+    crate::categorize::categorize_all(&c).unwrap();
+    assert_eq!((of("Holidays").as_str(), of("HOLIDAYS").as_str()), ("Internal transfer", crate::categorize::UNCATEGORIZED));
+    // the owner's own rule goes first
+    c.execute("INSERT INTO category_rules(priority, pattern, category, is_transfer) VALUES(1, '=holidays', 'Travel', 0)", []).unwrap();
+    crate::categorize::recategorize(&c).unwrap();
+    assert_eq!(of("Holidays"), "Travel");
+}
