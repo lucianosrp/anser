@@ -516,7 +516,23 @@ fn show(ui: Ui, s: Result<Rc<Store>, Missing>) {
     if matches!(&s, Err(Missing::NoCopy(w)) if w.is_empty()) && !store::demo() && anser_core::signin::needed() {
         ui.wiz.open_sign_in();
     }
+    // the new copy numbers its rows and trips anew: what is open follows
+    let old = ui.store.get_untracked().and_then(Result::ok);
+    match (&old, &s) {
+        (Some(old), Ok(new)) => {
+            ui.txn.carry(&old.ledger, &new.ledger);
+            ui.trav.carry(&old.trip_list, &new.trip_list);
+        }
+        _ => {
+            ui.txn.close();
+            ui.trav.open.set(None);
+        }
+    }
+    let new = s.as_ref().ok().cloned();
     ui.store.set(Some(s));
+    if let (Some(old), Some(new)) = (old, new) {
+        ui.palette.carry(ui, &old, &new);
+    }
 }
 
 /// Is the server empty, so the wizard opens by itself? (`should_run`: no

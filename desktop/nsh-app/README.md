@@ -8,7 +8,10 @@ server fetch from the exchanges, the broker and the price feeds. The web client
 fetches the ledger and export from the server serving the page. A sync asked
 for while one runs (Ctrl+R, an upload, a rule edit) is followed by exactly one
 more, also when the first failed for another reason than being signed out; a
-live refresh asked for meanwhile runs then too.
+live refresh asked for meanwhile runs then too. When a new copy shows, an open
+transaction, the palette's highlighted hit and an open trip are found again (a
+bank or card row by its source and key; other rows by what they say) and stay
+open, else they close; the row menu closes.
 
 ```sh
 cd desktop/nsh-app
