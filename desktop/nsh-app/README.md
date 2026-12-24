@@ -114,7 +114,8 @@ cargo test --locked
   opens the transaction sheet, and a button shows the trip in Transactions.
   A year control narrows all of it.
 - **Year in review:** one calendar year as a story: earned, spent, kept
-  (against the year before), net worth from January to December, money in
+  (against the year before; the running year compares complete months only,
+  Jan–Nov against Jan–Nov, and nothing in January), net worth from January to December, money in
   and out per month in one chart, where it went and the favourite places
   (each opens its rows in Transactions), the biggest one-off purchases
   (merchants paid three times or more are left out, so it isn't the rent
