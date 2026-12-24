@@ -31,6 +31,7 @@ pub mod onboarding;
 pub mod pages;
 pub mod palette;
 pub mod saved;
+pub mod schedule;
 pub mod shell;
 pub mod store;
 pub mod theme;
@@ -104,6 +105,8 @@ struct Ui {
     cats: pages::categories::Cats,
     sync: Signal<Sync>,
     live: Signal<Live>,
+    /// asked for while a sync ran: run when it ends
+    asked: Signal<schedule::Asked>,
     doc: pages::doctor::Doc,
     set: pages::settings::Set,
     /// the first-run setup wizard, over the whole window while it is open
@@ -138,11 +141,18 @@ impl Ui {
     }
 
     /// Pull a fresh copy from the server, then show it (Ctrl+R, the status
-    /// pill, Doctor). Never in the demo, nor while the copy is locked.
+    /// pill, Doctor). Never in the demo, nor while the copy is locked. While
+    /// one runs, another follows it: what was just uploaded or changed may be
+    /// missing from it.
     fn sync_now(self) {
-        if store::demo() || self.sync.get_untracked() == Sync::Running || anser_core::replica::locked() {
+        if store::demo() || anser_core::replica::locked() {
             return;
         }
+        if self.sync.get_untracked() == Sync::Running {
+            self.asked.update(|a| a.sync = true);
+            return;
+        }
+        self.asked.update(|a| a.sync = false);
         anser_core::signin::user_action();
         self.sync.set(Sync::Running);
         ui::task(async move {
@@ -171,7 +181,17 @@ impl Ui {
                 Err(_) => self.sync_failed(anser_core::signin::NOT_SIGNED_IN.into()),
             }
             self.doc.synced();
+            self.sync_next();
         });
+    }
+
+    /// The run asked for during the one that just ended.
+    fn sync_next(self) {
+        match schedule::next(self.asked.get_untracked(), anser_core::signin::needed()) {
+            schedule::Next::Nothing => self.asked.set(Default::default()),
+            schedule::Next::Sync => self.sync_now(),
+            schedule::Next::Live => self.refresh_live(),
+        }
     }
 
     /// Have the server fetch from the exchanges, the broker and the price
@@ -181,9 +201,17 @@ impl Ui {
         if signed_out(self) {
             return self.wiz.open_sign_in_again();
         }
-        if store::demo() || self.sync.get_untracked() == Sync::Running || anser_core::replica::locked() {
+        if store::demo() || anser_core::replica::locked() {
             return;
         }
+        if self.sync.get_untracked() == Sync::Running {
+            // one asking the accounts right now answers this too
+            if self.live.get_untracked() != Live::Running {
+                self.asked.update(|a| a.live = true);
+            }
+            return;
+        }
+        self.asked.update(|a| a.live = false);
         anser_core::signin::user_action();
         self.sync.set(Sync::Running);
         self.live.set(Live::Running);
@@ -342,6 +370,7 @@ pub fn App() -> impl IntoElement {
         cats: pages::categories::Cats::new(),
         sync: signal(Sync::Idle),
         live: signal(Live::Idle),
+        asked: signal(Default::default()),
         doc: pages::doctor::Doc::new(),
         set,
         wiz: onboarding::Wiz::new(set.acct),

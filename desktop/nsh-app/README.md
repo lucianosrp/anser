@@ -5,7 +5,10 @@ app reads the local replica and syncs on startup when it is over an hour
 old. Ctrl+R or the status pill requests a fresh copy. Ctrl+Shift+K (also in
 the search palette, and Settings › Data sources › Fetch now) first has the
 server fetch from the exchanges, the broker and the price feeds. The web client
-fetches the ledger and export from the server serving the page.
+fetches the ledger and export from the server serving the page. A sync asked
+for while one runs (Ctrl+R, an upload, a rule edit) is followed by exactly one
+more, also when the first failed for another reason than being signed out; a
+live refresh asked for meanwhile runs then too.
 
 ```sh
 cd desktop/nsh-app
