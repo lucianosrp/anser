@@ -57,7 +57,9 @@ cargo test --locked
   table"). Not yet: changing a row's category, the deep dives, the custom date and amount prompts, the plot, the phone list.
 - **Spending:** the month (← → or [ ] and the arrows), its four numbers,
   the 12-month chart with the month highlighted, where the money went (NSH's
-  `Sankey`), fixed against variable with the active and ended commitments,
+  `Sankey`), fixed against variable with the active and ended commitments
+  (ended by the rule under Subscriptions; a payment reference that changes
+  doesn't make a second commitment),
   where it went by category, the biggest outflows, and the month-by-month
   and averages tables. The filter bar (accounts and categories, kept or
   excluded) works every figure out from the ledger. The Home tab: the lease
@@ -76,7 +78,10 @@ cargo test --locked
   forget), the yearly cost by category, the active list sorted by yearly
   cost, next due or name, and the ended list. The account menu and the
   status switch narrow the lists; a row opens its latest charge's detail
-  sheet.
+  sheet. Ended means nothing for two months (1.5 periods for longer cadences)
+  up to the newest row of the bank or card that pays it, so a statement not
+  yet uploaded ends nothing; one quiet for more than 90 days counts as
+  closed, and the ledger's newest row is used.
 - **Cash flow:** this month or next as a calendar (paid, expected, on the
   card, the days under the threshold), the four tiles, the projected cash
   day by day (steps, the threshold across when it comes near), the next 30
@@ -93,7 +98,9 @@ cargo test --locked
   benchmarks, the accounts, the next milestones; one account its value and
   result (the broker adds net deposits, both return figures, the latest
   trades). Holdings: one sortable table and the movers; a row opens the
-  holding: its price with your buys, the regular-buying analysis
+  holding (a broker holding's cost is what the shares still held cost, at
+  average cost and each buy's rate; what selling earned stays in the
+  account's gain): its price with your buys, the regular-buying analysis
   (`dca_view.rs`, the same view for a broker holding's plan and BTC's), its
   costs and swings. BTC's view heads each block with what it covers: all the
   BTC you hold in your currency, then the current plan (or every buy) in
@@ -121,7 +128,8 @@ cargo test --locked
   opens the transaction sheet, and a button shows the trip in Transactions.
   A year control narrows all of it.
 - **Year in review:** one calendar year as a story: earned, spent, kept
-  (against the year before), net worth from January to December, money in
+  (against the year before; the running year compares complete months only,
+  Jan–Nov against Jan–Nov, and nothing in January), net worth from January to December, money in
   and out per month in one chart, where it went and the favourite places
   (each opens its rows in Transactions), the biggest one-off purchases
   (merchants paid three times or more are left out, so it isn't the rent

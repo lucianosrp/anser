@@ -248,7 +248,7 @@ complete months.
 | `breakdown` | totals by `category`, `merchant`, `account` or `currency`, for spending or income: share, count and the change against the previous period of equal length; top N and the rest as Other |
 | `transactions` | bank and card rows, filtered (text, account, category, dates, absolute amount, direction), newest or largest first, paged by `next_cursor`; the matching total |
 | `recurring` | subscriptions, bills and other recurring charges (core `recurring::detect`): cadence, typical amount, monthly cost, last and next date, price changes, and the monthly total |
-| `holdings` | positions across every broker, fund and exchange: quantity, price, value, cost, unrealised gain, weight; filter by account or asset class, or group by account, asset class or currency |
+| `holdings` | positions across every broker, fund and exchange: quantity, price, value, cost (of what is still held, at average cost), unrealised gain, weight; filter by account or asset class, or group by account, asset class or currency |
 | `performance` | value per month, contributions and gain, time-weighted and money-weighted return, the benchmark, income received, fees and cash drag; for the whole portfolio or one account; approximations are labelled in `notes` |
 | `activity` | the investment ledger, newest first: buys, sells, deposits, withdrawals, dividends, interest, fees, taxes, crypto rewards; with a symbol, the DCA summary (core `dca`) |
 

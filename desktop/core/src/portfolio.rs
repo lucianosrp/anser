@@ -76,6 +76,8 @@ pub struct Holding {
     pub symbol: String,
     pub account: Option<Account>,
     pub value_hkd: f64,
+    /// a broker holding: what the units still held cost, at average cost and
+    /// each buy's rate (what selling earned is in the account's total)
     pub cost_hkd: f64,
     pub first_buy: Option<String>,
     /// price returns, %
@@ -316,6 +318,7 @@ impl Portfolio {
         let marks: HashMap<String, f64> = b.arr(&["ibkr", "snapshot", "positions"]).iter()
             .filter_map(|p| Some((p.get("symbol")?.as_str()?.to_string(), f(p, "mark_price")?))).collect();
         let plans = crate::invest::holding_plans(ledger, &x.fx, today, &marks);
+        let lots = crate::broker::holdings(ledger);
         let mut holdings = Vec::new();
         for p in b.arr(&["ibkr", "snapshot", "positions"]) {
             let Some(sym) = p.get("symbol").and_then(Value::as_str) else { continue };
@@ -328,7 +331,8 @@ impl Portfolio {
                 symbol: sym.to_string(),
                 account: Some(Account::Ibkr),
                 value_hkd: value,
-                cost_hkd: plan.map(|h| h.cost_hkd() - h.dca.sold * h.fx_now).unwrap_or(value),
+                // without a plan (no bars) the holding is shown at cost
+                cost_hkd: plan.and_then(|_| lots.iter().find(|l| l.symbol == sym)).map(|l| l.cost_hkd).unwrap_or(value),
                 first_buy: plan.and_then(|h| h.dca.buys.first()).map(|b| b.date.clone()),
                 ret_1w: ret_since(bars, &w1, now),
                 ret_1m: ret_since(bars, &m1, now),
@@ -701,6 +705,35 @@ mod tests {
 
     fn bar(date: &str, close: f64) -> Bar {
         Bar { date: date.into(), open: close, high: close, low: close, close }
+    }
+
+    #[test]
+    fn a_broker_holding_costs_what_its_units_cost() {
+        let trade = |date: &str, qty: f64, price: f64, fx: f64| crate::ledger::Trade {
+            date: date.into(), symbol: "X".into(), currency: "USD".into(), qty, price,
+            amount: -qty * price, commission: 0., fx_to_base: fx,
+        };
+        let built = |trades: Vec<crate::ledger::Trade>, value: f64| {
+            let mut l = Ledger { trades, ..Ledger::default() };
+            l.bars.insert("X".into(), vec![bar("2026-01-02", 100.), bar("2026-04-01", 130.)]);
+            let b = Bundle(serde_json::json!({"ibkr": {"snapshot": {"positions": [{"symbol": "X", "value_base": value}]}}}));
+            let p = Portfolio::build(&b, &l, &Extra::default(), "2026-04-02");
+            let h = &p.holdings[0];
+            (h.cost_hkd, h.gain_hkd())
+        };
+        let near = |(cost, gain): (f64, f64), want: (f64, f64)| assert!((cost - want.0).abs() < 1e-9 && (gain - want.1).abs() < 1e-9, "{cost} {gain} {want:?}");
+        let buys = || vec![trade("2026-01-02", 2., 100., 7.), trade("2026-02-02", 2., 110., 8.)];
+        // no sale: every buy at its own rate, as the plan adds them up
+        near(built(buys(), 4000.), (3160., 840.));
+        // half sold at a gain: half the cost stays, the sale's gain isn't taken off it
+        let mut t = buys();
+        t.push(trade("2026-03-02", -2., 130., 8.));
+        near(built(t.clone(), 2000.), (1580., 420.));
+        // sold out, then bought again: only the new buy
+        t.push(trade("2026-03-03", -2., 130., 8.));
+        t.push(trade("2026-03-04", 1., 120., 7.5));
+        near(built(t.clone(), 1000.), (900., 100.));
+        near(built(t[..4].to_vec(), 0.), (0., 0.));
     }
 
     #[test]

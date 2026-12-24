@@ -48,6 +48,8 @@ fn summary(b: &Bundle, m: &Model, scope: Option<Account>, rows: &[&Holding]) -> 
     let on = |a: f64, b: f64| if b.abs() > 1e-9 { a / b * 100. } else { 0. };
     let broker = scope == Some(Account::Ibkr);
     let fees = m.p.plans.iter().filter(|p| p.dca.position_qty() > 1e-9).fold(0., |a, p| a + p.fees_hkd());
+    // commissions are set against everything bought, sold units included
+    let bought: f64 = rows.iter().map(|h| m.p.plans.iter().find(|p| p.symbol == h.symbol).map_or(h.cost_hkd, |p| p.cost_hkd())).sum();
     let fee_yr = rows.iter().filter_map(|h| ter(b, &h.symbol).and_then(|t| t.1)).fold(0., |a, v| a + v);
     let tiles = view().flex_row().flex_wrap().gap(px(sp::GRID))
         .child(Tile::explained("Market value", "Every holding at today's prices: the broker's marks, the coins' last price, the fund's units × NAV.", fmt::money(value))
@@ -57,7 +59,7 @@ fn summary(b: &Bundle, m: &Model, scope: Option<Account>, rows: &[&Holding]) -> 
             .tone(ui::signed_color(gain)).sub(format!("{} on cost", pct(on(gain, cost)))).min_w(150.).render())
         .when(broker, |v| v
             .child(Tile::explained("Commissions paid", "Every IBKR commission on these holdings. Small orders hit the per-order minimum, so fewer, larger buys cost less.", fmt::money(fees))
-                .sub(format!("{:.2}% of cost", on(fees, cost))).min_w(150.).render())
+                .sub(format!("{:.2}% of buys", on(fees, bought))).min_w(150.).render())
             .child(Tile::explained("Fund fees / yr", "Each fund's yearly fee (TER) at today's value. It is taken inside the fund price, so it never shows as a transaction.", format!("{}/yr", fmt::money(fee_yr)))
                 .sub(format!("{:.2}% of value", on(fee_yr, value))).min_w(150.).render())
             .child(Tile::explained("Uninvested cash", "Cash in the broker account, not in any position.", fmt::money(m.broker_cash))
@@ -160,7 +162,7 @@ fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
     }).collect::<Vec<_>>();
     view().gap(px(sp::GRID))
         .child(head("Holdings", "every fund, ETF, stock and coin · a row opens it",
-            &format!("Value at today's prices ({}). Gain = value minus what went in, each buy at its own exchange rate. 1M and YTD are price returns of each holding's own listing{}.{} Click a column to sort; \"buys\" marks the holdings with the regular-buying analysis.",
+            &format!("Value at today's prices ({}). Gain = value minus cost, each buy at its own exchange rate; a broker holding's cost is what the shares still held cost, on average, so what selling earned is in the account's gain, not here. 1M and YTD are price returns of each holding's own listing{}.{} Click a column to sort; \"buys\" marks the holdings with the regular-buying analysis.",
                 words(&m.mine(&[(Account::Ibkr, "the broker's marks"), (Account::Crypto, "the coins' last price"), (Account::FlexInvest, "FlexInvest units × NAV")]), "and"),
                 if m.has(Account::FlexInvest) { ": the FlexInvest fund through MSCI World (URTH), its proxy" } else { "" },
                 if m.has(Account::Crypto) { " The coins are split to add up to the server's crypto total." } else { "" }),
