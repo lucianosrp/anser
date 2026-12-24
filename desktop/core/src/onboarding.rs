@@ -3,8 +3,8 @@
 //!
 //! Steps: a welcome, where the data lives (desktop only: run a server locally, or
 //! connect to one), sign in (a pairing code, or a new account), your name,
-//! currency and home, your picture, your money (a checklist from the source
-//! catalog), API sources (one card per chosen source: test then save its
+//! currency and home, your picture, European banks (connect them, or go on),
+//! your money (a checklist from the source catalog), API sources (one card per chosen source: test then save its
 //! key), file sources (export instructions, then upload), protect this
 //! computer's copy (desktop only), the first sync, done. The app draws each as one small card (at most three fields), so
 //! the count it shows ([`Wizard::progress`]) is of cards, not steps.
@@ -33,6 +33,8 @@ pub enum Step {
     /// base currency, home country and city
     Home,
     Picture,
+    /// "Do you use a European bank?": connect it (banklink), or go on
+    Banks,
     Money,
     ApiSources,
     FileSources,
@@ -43,9 +45,9 @@ pub enum Step {
 }
 
 impl Step {
-    pub const ALL: [Step; 12] = [
-        Step::Welcome, Step::Where, Step::SignIn, Step::You, Step::Home, Step::Picture, Step::Money, Step::ApiSources, Step::FileSources,
-        Step::Protect, Step::FirstSync, Step::Done,
+    pub const ALL: [Step; 13] = [
+        Step::Welcome, Step::Where, Step::SignIn, Step::You, Step::Home, Step::Picture, Step::Banks, Step::Money, Step::ApiSources,
+        Step::FileSources, Step::Protect, Step::FirstSync, Step::Done,
     ];
 
     pub fn title(self) -> &'static str {
@@ -56,6 +58,7 @@ impl Step {
             Step::You => "What's your name?",
             Step::Home => "Where you are",
             Step::Picture => "Your picture",
+            Step::Banks => "Do you use a European bank?",
             Step::Money => "Where is your money?",
             Step::ApiSources => "Connect accounts",
             Step::FileSources => "Bank exports",
@@ -74,6 +77,7 @@ impl Step {
             Step::You => "you",
             Step::Home => "home",
             Step::Picture => "picture",
+            Step::Banks => "banks",
             Step::Money => "money",
             Step::ApiSources => "api_sources",
             Step::FileSources => "file_sources",
@@ -89,7 +93,7 @@ impl Step {
 
     /// Can be left without doing it (the card shows Skip).
     pub fn skippable(self) -> bool {
-        matches!(self, Step::Picture | Step::ApiSources | Step::FileSources | Step::Protect | Step::FirstSync)
+        matches!(self, Step::Picture | Step::Banks | Step::ApiSources | Step::FileSources | Step::Protect | Step::FirstSync)
     }
 }
 
@@ -195,6 +199,10 @@ pub struct Wizard {
     /// which chosen API source's card is showing (ApiSources has one each)
     pub api_ix: usize,
     pub synced: bool,
+    /// this server can connect European banks (an older one can't)
+    pub banks: bool,
+    /// the sources a connected bank already fills: no export to ask for
+    pub linked: BTreeSet<String>,
 }
 
 impl Wizard {
@@ -213,6 +221,8 @@ impl Wizard {
             saved: BTreeSet::new(),
             api_ix: 0,
             synced: false,
+            banks: true,
+            linked: BTreeSet::new(),
         }
     }
 
@@ -247,7 +257,12 @@ impl Wizard {
     }
 
     fn chosen_files(&self) -> impl Iterator<Item = &Choice> {
-        self.catalog.iter().filter(|c| !c.api && self.chosen.contains(&c.key))
+        self.offered().filter(|c| !c.api && self.chosen.contains(&c.key))
+    }
+
+    /// The checklist: the catalog without what a connected bank brings.
+    pub fn offered(&self) -> impl Iterator<Item = &Choice> {
+        self.catalog.iter().filter(|c| !self.linked.contains(&c.key))
     }
 
     pub fn api_to_set_up(&self) -> Vec<&Choice> {
@@ -269,6 +284,7 @@ impl Wizard {
             Step::Where => !self.web,
             Step::Protect => !self.web,
             Step::SignIn => self.sign_in,
+            Step::Banks => self.banks,
             Step::ApiSources => self.chosen_api().next().is_some(),
             Step::FileSources => self.chosen_files().next().is_some(),
             _ => true,
@@ -420,7 +436,7 @@ mod tests {
         let mut w = Wizard::new(false);
         w.catalog = catalog();
         assert_eq!(w.step, Step::Welcome);
-        assert_eq!(w.progress(), (0, 8), "the welcome isn't counted");
+        assert_eq!(w.progress(), (0, 9), "the welcome isn't counted");
         assert!(!w.back_possible());
         assert_eq!(w.next(), Ok(Step::Where));
         assert!(w.back_possible());
@@ -436,6 +452,8 @@ mod tests {
         w.profile.base_currency = "EUR".into();
         assert_eq!(w.next(), Ok(Step::Picture));
         assert!(Step::Picture.skippable() && !Step::Home.skippable());
+        assert_eq!(w.next(), Ok(Step::Banks));
+        assert!(Step::Banks.skippable());
         assert_eq!(w.next(), Ok(Step::Money));
         // nothing chosen: straight to protecting the copy, then the first sync
         assert_eq!(w.next(), Ok(Step::Protect));
@@ -448,9 +466,9 @@ mod tests {
         assert_eq!(w.back(), Step::Money);
         w.toggle("binance");
         assert_eq!(w.next(), Ok(Step::ApiSources));
-        // Where, You, Home, Picture, Money, Binance, Files, Protect, First sync, Done
-        assert_eq!(w.progress(), (6, 10));
-        assert_eq!(w.card_names()[5], "Connect Binance");
+        // Where, You, Home, Picture, Banks, Money, Binance, Files, Protect, First sync, Done
+        assert_eq!(w.progress(), (7, 11));
+        assert_eq!(w.card_names()[6], "Connect Binance");
         assert_eq!(Step::from_key("sign_in"), Some(Step::SignIn));
         assert_eq!(w.next(), Ok(Step::FileSources));
         assert_eq!(w.next(), Ok(Step::Protect));
@@ -468,10 +486,10 @@ mod tests {
         w.toggle("okx");
         assert_eq!(w.next(), Ok(Step::ApiSources));
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("binance"));
-        assert_eq!(w.progress(), (5, 8), "You, Home, Picture, Money, Binance, OKX, First sync, Done");
+        assert_eq!(w.progress(), (6, 9), "You, Home, Picture, Banks, Money, Binance, OKX, First sync, Done");
         assert_eq!(w.next(), Ok(Step::ApiSources));
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("okx"));
-        assert_eq!(w.progress(), (6, 8));
+        assert_eq!(w.progress(), (7, 9));
         assert_eq!(w.back(), Step::ApiSources);
         assert_eq!(w.current_api().map(|c| c.key.as_str()), Some("binance"));
         assert!(w.back_possible());
@@ -485,14 +503,31 @@ mod tests {
     }
 
     #[test]
+    fn a_connected_bank_needs_no_export() {
+        let mut w = Wizard::new(true);
+        w.catalog = catalog();
+        w.step = Step::Picture;
+        w.toggle("n26");
+        assert_eq!(w.next(), Ok(Step::Banks));
+        w.linked.insert("n26".into());
+        assert_eq!(w.next(), Ok(Step::Money));
+        assert!(w.offered().all(|c| c.key != "n26"));
+        assert_eq!(w.next(), Ok(Step::FirstSync), "nothing to export");
+        // a server from before it: no such card
+        w.banks = false;
+        w.step = Step::Picture;
+        assert_eq!(w.next(), Ok(Step::Money));
+    }
+
+    #[test]
     fn web_has_no_where_step() {
         let mut w = Wizard::new(true);
         assert_eq!(w.step, Step::Welcome);
         assert_eq!(w.next(), Ok(Step::You), "no where step, no protect step");
         assert_eq!(w.back(), Step::Welcome);
         assert_eq!(w.next(), Ok(Step::You));
-        // You, Home, Picture, Money, First sync, Done
-        assert_eq!(w.progress(), (1, 6));
+        // You, Home, Picture, Banks, Money, First sync, Done
+        assert_eq!(w.progress(), (1, 7));
         assert_eq!(w.next(), Ok(Step::Home));
         w.profile.home_country = "Hong Kong".into();
         assert!(w.next().is_err(), "a 2-letter country");
@@ -510,9 +545,9 @@ mod tests {
         w.server_answered(false);
         assert_eq!(w.next(), Ok(Step::SignIn));
         assert_eq!(w.next(), Err("Sign in first: enter a pairing code, or create an account."));
-        assert_eq!(w.progress(), (2, 9));
+        assert_eq!(w.progress(), (2, 10));
         w.server_answered(true);
-        assert_eq!(w.progress(), (2, 9), "signed in: the step still counts");
+        assert_eq!(w.progress(), (2, 10), "signed in: the step still counts");
         assert_eq!(w.next(), Ok(Step::You));
         assert_eq!(w.back(), Step::SignIn);
     }
