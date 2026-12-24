@@ -297,6 +297,20 @@ fn drop_booked_as_btc(conn: &Connection, events: &[db::Event]) -> Result<()> {
     Ok(())
 }
 
+/// Revolut's exports carry a fee in a column of its own, which was once left
+/// out of the stored amount. The balance after it pins the row (as in
+/// [`reject_known_duplicates`]), so whichever file has it corrects it.
+fn add_missed_fees(conn: &Connection, source: &str, rows: &[BankRow], now_ms: i64) -> Result<()> {
+    let mut st = conn.prepare(
+        "UPDATE bank_transactions SET amount=?1, ingested_at=?2 WHERE source=?3 AND account=?4 AND currency=?5 AND amount=?6
+         AND ROUND(balance,2)=ROUND(?7,2) AND ABS(julianday(txn_date)-julianday(?8))<=?9",
+    )?;
+    for r in rows.iter().filter(|r| r.fee != 0.0 && r.balance.is_some()) {
+        st.execute(rusqlite::params![r.moved(), now_ms, source, r.account, r.currency, r.amount, r.balance, r.txn_date, NEAR_DUP_DAYS])?;
+    }
+    Ok(())
+}
+
 /// What loading one file's rows did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FileLoad {
@@ -320,6 +334,7 @@ pub fn load_parsed(conn: &Connection, spec: &SourceSpec, parsed: Parsed, file_na
     let mut load = FileLoad { rows: parsed.len(), ..FileLoad::default() };
     load.added = match (spec.kind, parsed) {
         (Kind::Bank, Parsed::Bank(rows)) => {
+            add_missed_fees(conn, key, &rows, now_ms)?;
             let rows: Vec<NewBankTxn> = rows
                 .iter()
                 .map(|r| NewBankTxn {
@@ -327,7 +342,7 @@ pub fn load_parsed(conn: &Connection, spec: &SourceSpec, parsed: Parsed, file_na
                     account: r.account.clone(),
                     currency: r.currency.clone(),
                     txn_date: r.txn_date.clone(),
-                    amount: r.amount,
+                    amount: r.moved(),
                     balance: r.balance,
                     description: r.description.clone(),
                     raw_hash: raw_hash(key, r),

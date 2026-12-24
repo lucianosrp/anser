@@ -200,6 +200,7 @@ pub fn parse_statement_text(text: &str) -> Result<Vec<BankRow>> {
                 amount: Some(*a as f64 / 100.0),
                 balance: b.map(|b| b as f64 / 100.0),
                 description: desc.clone(),
+                fee: 0.0,
                 dedup: String::new(),
             };
             // the CSV reader's own de-duplication of identical rows
