@@ -253,6 +253,11 @@ pub fn pick_files() -> Pin<Box<dyn Future<Output = Result<Vec<String>, String>>>
     pick(".csv,.xml,.pdf,.xlsx,.xls")
 }
 
+/// The bank key file (banklink).
+pub fn pick_key() -> Pin<Box<dyn Future<Output = Result<Vec<String>, String>>>> {
+    pick(".pem")
+}
+
 /// One picture for the avatar.
 pub fn pick_image() -> Pin<Box<dyn Future<Output = Result<Vec<String>, String>>>> {
     pick("image/png,image/jpeg,image/webp")

@@ -172,6 +172,47 @@ impl Stage {
     }
 }
 
+/// The stage the guide draws: `peek` when the reader went back to an earlier
+/// one, else as far as they are.
+pub fn shown(status: &Status, at: Stage, peek: Option<Stage>) -> Stage {
+    let reached = Stage::of(status, at);
+    peek.filter(|p| *p < reached).unwrap_or(reached)
+}
+
+/// Did approving at `bank` come through? True once it has a connection that
+/// wasn't among `before` (a renewed one ends later than the one it replaces).
+pub fn arrived(before: &[Link], now: &Status, bank: &str) -> bool {
+    now.links.iter().filter(|l| l.bank == bank).any(|l| !before.iter().any(|b| b.id == l.id && b.until_ms == l.until_ms && b.ended == l.ended))
+}
+
+/// How long a bank's access lasts, in words.
+pub fn access_words(link: &Link, now_ms: i64) -> String {
+    match link.access(now_ms) {
+        Access::Ended => "Access has ended. Renew to keep it up to date.".into(),
+        Access::Soon(0) => "Access ends today".into(),
+        Access::Soon(1) => "Access ends tomorrow".into(),
+        Access::Soon(n) => format!("Access ends in {n} days"),
+        Access::Good => match chrono::DateTime::from_timestamp_millis(link.until_ms) {
+            Some(d) => format!("Access until {}", d.format("%-d %b %Y")),
+            None => "Connected".into(),
+        },
+    }
+}
+
+/// "912 rows since Feb 2023"
+pub fn rows_words(a: &Account) -> String {
+    let rows = match a.rows {
+        0 => return "no rows yet".into(),
+        1 => "1 row".to_string(),
+        n => format!("{n} rows"),
+    };
+    let since = a.first.as_deref().and_then(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
+    match since {
+        Some(d) => format!("{rows} since {}", d.format("%b %Y")),
+        None => rows,
+    }
+}
+
 /// Where the bank's page returns to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Redirect {
@@ -189,6 +230,17 @@ pub fn redirect(server: &str) -> Redirect {
     match host {
         Some(h) => Redirect { url: format!("https://{h}{CALLBACK}"), returns: true },
         None => Redirect { url: format!("https://localhost{CALLBACK}"), returns: false },
+    }
+}
+
+/// The address to send with a connect: this server's ([`redirect`]) when the
+/// application has it (or lists none), else the first it was registered with
+/// (the key was added from another address of the same server).
+pub fn redirect_for(server: &str, registered: &[String]) -> Redirect {
+    let own = redirect(server);
+    match registered.first() {
+        Some(first) if !registered.contains(&own.url) => Redirect { url: first.clone(), returns: !first.starts_with("https://localhost") },
+        _ => own,
     }
 }
 
@@ -323,6 +375,48 @@ mod tests {
         assert_eq!(l.access(90 * DAY_MS), Access::Soon(10));
         assert_eq!(l.access(100 * DAY_MS), Access::Ended);
         assert_eq!(Link { ended: true, ..l }.access(0), Access::Ended);
+    }
+
+    #[test]
+    fn going_back_only_goes_back() {
+        let s = Status::default();
+        assert_eq!(shown(&s, Stage::Register, Some(Stage::Join)), Stage::Join);
+        assert_eq!(shown(&s, Stage::Register, Some(Stage::Banks)), Stage::Register);
+        let s = Status { key: Some(Key { active: true, ..Default::default() }), ..Default::default() };
+        assert_eq!(shown(&s, Stage::Join, Some(Stage::Register)), Stage::Register);
+        assert_eq!(shown(&s, Stage::Join, None), Stage::Banks);
+    }
+
+    #[test]
+    fn an_approval_is_a_new_or_longer_connection() {
+        let l = |id: &str, bank: &str, until_ms: i64| Link { id: id.into(), bank: bank.into(), until_ms, ..Default::default() };
+        let status = |links| Status { links, ..Default::default() };
+        let before = vec![l("1", "N26", 5)];
+        assert!(!arrived(&before, &status(vec![l("1", "N26", 5), l("2", "ING", 9)]), "N26"));
+        assert!(arrived(&before, &status(vec![l("1", "N26", 9)]), "N26"), "renewed");
+        assert!(arrived(&[], &status(vec![l("1", "N26", 5)]), "N26"));
+    }
+
+    #[test]
+    fn access_and_rows_in_words() {
+        let day = |d: i64| d * DAY_MS;
+        let l = Link { until_ms: day(20_000), ..Default::default() };
+        assert_eq!(access_words(&l, day(19_000)), "Access until 4 Oct 2024");
+        assert_eq!(access_words(&l, day(19_991)), "Access ends in 9 days");
+        assert!(access_words(&l, day(20_001)).starts_with("Access has ended"));
+        let a = Account { rows: 912, first: Some("2023-02-01".into()), ..Default::default() };
+        assert_eq!(rows_words(&a), "912 rows since Feb 2023");
+        assert_eq!(rows_words(&Account::default()), "no rows yet");
+    }
+
+    #[test]
+    fn the_registered_address_wins() {
+        let server = "https://pi.example.ts.net";
+        assert_eq!(redirect_for(server, &[]), redirect(server));
+        let other = vec!["https://localhost/api/bank/callback".to_string()];
+        let r = redirect_for(server, &other);
+        assert_eq!((r.url.as_str(), r.returns), (other[0].as_str(), false));
+        assert!(redirect_for(server, &[other[0].clone(), redirect(server).url]).returns);
     }
 
     #[test]

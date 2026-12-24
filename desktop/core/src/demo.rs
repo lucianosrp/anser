@@ -12,14 +12,16 @@
 //!
 //! While it is active every call a page makes ([`crate::client::send`])
 //! is answered here, never by a server: reads that have an answer get it
-//! (who is signed in, the profile), everything else, and every write, gets
-//! a gentle refusal ([`NOTE`]). Sync, pairing, uploads, backups and the
+//! (who is signed in, the profile), European banks are played through on
+//! made-up state ([`bank_start`]), everything else, and every other write,
+//! gets a gentle refusal ([`NOTE`]). Sync, pairing, uploads, backups and the
 //! web app install refuse with the same words ([`refuse`]).
 
 use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
+use crate::banklink;
 use crate::client::{Request, Response};
 
 /// The demo profile's id (and its replica's folder name): no server's
@@ -121,10 +123,130 @@ fn sources() -> Value {
     json!({"generated_ms": 0, "api": api, "files": []})
 }
 
+// ---------- European banks (banklink) ----------
+
+/// The made-up connections, and when what is under way comes through.
+struct Banks {
+    status: banklink::Status,
+    /// unix ms: the added key works from then (Enable Banking's activation)
+    active_at: i64,
+    /// the bank being approved, and unix ms: it comes back then
+    approving: Option<(String, String, i64)>,
+    /// unix ms: the new connection's history is read by then
+    read_at: i64,
+}
+
+static BANKS: Mutex<Option<Banks>> = Mutex::new(None);
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn made_up(status: banklink::Status) -> Banks {
+    Banks { status, active_at: i64::MAX, approving: None, read_at: 0 }
+}
+
+/// Where the demo's banks start: `stage` is the dev aid's ("join" .. "connected",
+/// see the NSH app's banklink); "" is [`banklink::demo`], what Settings shows.
+pub fn bank_start(stage: &str) {
+    let now = now_ms();
+    let key = |active| Some(banklink::Key { hint: "…4d1e".into(), name: "Anser".into(), active, ..Default::default() });
+    let status = match stage {
+        "" | "connected" => banklink::demo(now),
+        "activate" => banklink::Status { key: key(false), ..Default::default() },
+        "banks" | "chosen" | "waiting" => banklink::Status { key: key(true), ..Default::default() },
+        _ => banklink::Status::default(),
+    };
+    *BANKS.lock().unwrap_or_else(|e| e.into_inner()) = Some(made_up(status));
+}
+
+/// The demo's short bank list.
+fn bank_list(country: &str) -> Vec<banklink::Bank> {
+    let mut names = vec!["N26", "Revolut", "ING", "Wise"];
+    names.extend_from_slice(match country {
+        "DE" => &["Deutsche Bank", "Commerzbank", "DKB", "Sparkasse"],
+        "FR" => &["BNP Paribas", "Crédit Agricole", "Boursorama"],
+        "IT" => &["Intesa Sanpaolo", "UniCredit", "Fineco"],
+        "ES" => &["Santander", "BBVA", "CaixaBank"],
+        _ => &["Example Bank"],
+    });
+    names.into_iter().map(|n| banklink::Bank { name: n.into(), country: country.into(), days: 180 }).collect()
+}
+
+/// The `/api/bank*` calls, answered from made-up state: a key works a few
+/// seconds after it was added, an approval comes back after two.
+fn bank(req: &Request, path: &str, now: i64) -> Option<Value> {
+    let mut held = BANKS.lock().unwrap_or_else(|e| e.into_inner());
+    let b = held.get_or_insert_with(|| made_up(banklink::demo(now)));
+    let body: Value = req.body.as_deref().and_then(|x| serde_json::from_slice(x).ok()).unwrap_or(Value::Null);
+    let text = |k: &str| body[k].as_str().unwrap_or("").to_string();
+    // what came through since the last call
+    if b.status.key.as_ref().is_some_and(|k| !k.active) && now >= b.active_at {
+        b.status.key.iter_mut().for_each(|k| k.active = true);
+    }
+    if let Some((name, country, at)) = b.approving.clone() {
+        if now >= at {
+            b.approving = None;
+            b.status.waiting = None;
+            b.read_at = now + 6_000;
+            let source = match name.as_str() {
+                "N26" => "n26".to_string(),
+                "Revolut" => "revolut_new".to_string(),
+                _ => format!("bank_{}", name.to_lowercase().replace(' ', "_")),
+            };
+            // a renewal keeps what the bank already brought
+            let old = b.status.links.iter().position(|l| l.bank == name).map(|i| b.status.links.remove(i));
+            let account = banklink::Account { name: "Main Account".into(), currency: "EUR".into(), balance: Some(1250.0), ..Default::default() };
+            b.status.links.push(banklink::Link {
+                id: format!("demo-{now}"), bank: name, country, source, until_ms: now + 180 * 86_400_000, importing: true,
+                last_ok_ms: old.as_ref().and_then(|l| l.last_ok_ms), accounts: old.map_or_else(|| vec![account], |l| l.accounts), ..Default::default()
+            });
+        }
+    }
+    if now >= b.read_at {
+        for l in b.status.links.iter_mut().filter(|l| l.importing) {
+            l.importing = false;
+            l.last_ok_ms = Some(now);
+            l.accounts.iter_mut().filter(|a| a.rows == 0).for_each(|a| a.rows = 184);
+        }
+    }
+    match (req.method.as_str(), path) {
+        ("GET", "/api/bank") => {}
+        ("GET", "/api/bank/banks") => {
+            let country = req.path.split("country=").nth(1).unwrap_or("DE");
+            return Some(json!({"banks": bank_list(country)}));
+        }
+        ("PUT", "/api/bank/key") => {
+            b.status.key = Some(banklink::Key { hint: "…4d1e".into(), name: "Anser".into(), ..Default::default() });
+            b.active_at = now + 6_000;
+        }
+        ("DELETE", "/api/bank/key") => *b = made_up(Default::default()),
+        ("POST", "/api/bank/connect") => {
+            let bank = text("bank");
+            b.status.waiting = Some(banklink::Waiting { bank: bank.clone(), since_ms: now, error: None });
+            b.approving = Some((bank, text("country"), now + 2_000));
+            // no address: the demo opens nothing
+            return Some(json!({"url": ""}));
+        }
+        ("POST", "/api/bank/finish") => b.approving.iter_mut().for_each(|a| a.2 = now),
+        ("DELETE", p) => {
+            let id = p.strip_prefix("/api/bank/links/")?;
+            b.status.links.retain(|l| l.id != id);
+        }
+        _ => return None,
+    }
+    serde_json::to_value(&b.status).ok()
+}
+
 /// The answer to a page's call while the demo is on.
 pub fn reply(req: &Request) -> Response {
     let ok = |v: Value| Response { status: 200, body: serde_json::to_vec(&v).unwrap_or_default() };
     let path = req.path.split('?').next().unwrap_or("");
+    if path == "/api/bank" || path.starts_with("/api/bank/") {
+        if let Some(v) = bank(req, path, now_ms()) {
+            return ok(v);
+        }
+    }
     if req.method == "GET" {
         match path {
             "/api/whoami" => return ok(whoami()),
@@ -165,6 +287,24 @@ pub fn leave_web() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_banks_are_played_through() {
+        let call = |m: &str, path: &str, v: Value| reply(&Request::new(m, path).json(&v)).json();
+        bank_start("join");
+        assert!(call("GET", "/api/bank", json!(null))["key"].is_null());
+        assert_eq!(call("PUT", "/api/bank/key", json!({}))["key"]["active"], false);
+        assert!(!call("GET", "/api/bank/banks?country=FR", json!(null))["banks"].as_array().unwrap().is_empty());
+        assert_eq!(call("POST", "/api/bank/connect", json!({"bank": "N26", "country": "DE"}))["url"], "");
+        assert_eq!(call("GET", "/api/bank", json!(null))["waiting"]["bank"], "N26");
+        let s = call("POST", "/api/bank/finish", json!({"address": "x"}));
+        assert_eq!(s["waiting"]["bank"], "N26", "it comes through with the next read");
+        let s = call("GET", "/api/bank", json!(null));
+        assert_eq!((s["links"][0]["source"].as_str(), s["links"][0]["importing"].as_bool()), (Some("n26"), Some(true)));
+        let id = s["links"][0]["id"].as_str().unwrap().to_string();
+        assert!(call("DELETE", &format!("/api/bank/links/{id}"), json!(null))["links"].as_array().unwrap().is_empty());
+        bank_start("");
+    }
 
     #[test]
     fn answers_reads_and_refuses_writes() {
