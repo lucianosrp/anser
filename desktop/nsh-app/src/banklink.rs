@@ -441,6 +441,19 @@ impl Links {
         });
     }
 
+    /// The banks of country `c`.
+    fn load_banks(self, c: String) {
+        self.asked_for.set(c.clone());
+        ui::task(async move {
+            let r = json_of(client::send(Request::new("GET", &format!("/api/bank/banks?country={c}"))).await)
+                .and_then(|v| serde_json::from_value::<Vec<Bank>>(v["banks"].clone()).map_err(|_| "The server's answer couldn't be read.".to_string()));
+            // a slower answer for a country since left is dropped
+            if self.asked_for.get_untracked() == c {
+                self.banks.set(Some((c, r)));
+            }
+        });
+    }
+
     /// Ask for `bank`'s approval page. On the desktop it opens in the browser;
     /// a browser only lets a press open a page, so there it gets a button.
     fn connect(self, bank: String, country: String, place: &Place) {
@@ -725,7 +738,7 @@ fn form_row(l: Links, i: usize, (label, value, copy): (&'static str, String, boo
                         .text_color(if done { ui::money_in() } else { theme().muted_foreground }).into_element()]
                 })))
         });
-    let row = view().py(px(2.0)).border_b_1().border_color(t.border);
+    let row = view().py(px(if compact { 5.0 } else { 2.0 })).border_b_1().border_color(t.border);
     if compact {
         row.child(ui::caption(label)).child(value_row)
     } else {
@@ -807,16 +820,7 @@ fn picker(l: Links, place: &Place) -> View {
         c => c,
     };
     if l.asked_for.get_untracked() != now {
-        l.asked_for.set(now.clone());
-        let c = now.clone();
-        ui::task(async move {
-            let r = json_of(client::send(Request::new("GET", &format!("/api/bank/banks?country={c}"))).await)
-                .and_then(|v| serde_json::from_value::<Vec<Bank>>(v["banks"].clone()).map_err(|_| "The server's answer couldn't be read.".to_string()));
-            // a slower answer for a country since left is dropped
-            if l.asked_for.get_untracked() == c {
-                l.banks.set(Some((c, r)));
-            }
-        });
+        l.load_banks(now.clone());
     }
     let h = if shell::compact() { shell::TOUCH } else { 30.0 };
     let mut countries = menu().popup_class(POPUP).trigger(btn(country_name(&now), Some("chevron-down"), Btn::Outline, || {}));
@@ -853,10 +857,8 @@ fn bank_rows(l: Links, country: &str) -> View {
             return view().gap(px(8.0))
                 .child(red(format!("Couldn't load the banks: {e}")))
                 .child(alone(btn("Try again", Some("rotate-cw"), Btn::Outline, move || {
-                    l.asked_for.set(String::new());
                     l.banks.set(None);
-                    // the picker asks again when it is built
-                    l.country.set(String::new());
+                    l.load_banks(c.clone());
                 })));
         }
         _ => return view().child(muted("Loading the banks…")),
