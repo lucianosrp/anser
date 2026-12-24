@@ -44,16 +44,18 @@ impl SavedFilters {
         std::fs::read_to_string(path()).ok().and_then(|s| toml::from_str(&s).ok()).unwrap_or_default()
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    /// True when it went to the server, which hasn't answered yet.
+    pub fn save(&self) -> Result<bool, String> {
         let json = serde_json::to_value(self).map_err(|e| e.to_string())?;
         if !crate::store::demo() && anser_core::user_settings::save(FILTERS_KEY, json) {
-            return Ok(());
+            return Ok(true);
         }
         let p = path();
         if let Some(dir) = p.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        std::fs::write(&p, toml::to_string(self).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", p.display()))
+        std::fs::write(&p, toml::to_string(self).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", p.display()))?;
+        Ok(false)
     }
 
     /// Add `name`, or replace the filter saved under it (names ignore case).

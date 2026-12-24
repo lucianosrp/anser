@@ -231,6 +231,13 @@ cargo test --locked
   Account for the sign-out. In `--demo` it says what the demo is and offers
   "Leave the demo". Switching, adding and leaving are not exercised in the
   demo checks (they would touch real accounts); the list is unit-tested.
+- **Settings on the server** (`anser_core::user_settings`, `src/saving.rs`):
+  budgets, the calendar, saved filters, account countries and the home setup. A page says "Saving…" until the server answers, then that it is
+  saved, or "Not saved yet: why" with Retry. A change not yet confirmed stays
+  over every synced copy and, after a network error or a 5xx, is sent again
+  after the next load or by Retry; a 4xx is final and the next copy shows the
+  server's value. One write per setting is in flight and the latest value
+  goes last. Pending changes are kept in memory only: quitting drops them.
 - **Saved filters** (`src/saved.rs`, the filter bar's "Saved" popover on
   Transactions and Spending): save the bar's query under a name, apply or
   delete one.

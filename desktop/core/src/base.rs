@@ -138,7 +138,9 @@ pub fn set(home: Home) {
 /// From a whole bundle (its `profile` and `user_settings`).
 pub fn set_from_bundle(bundle: &Value) {
     let null = Value::Null;
-    let mut h = Home::from_sections(bundle.get("profile").unwrap_or(&null), bundle.get("user_settings").unwrap_or(&null));
+    // a country not yet confirmed by the server stays over the bundle's
+    let settings = crate::user_settings::overlaid(bundle.get("user_settings"));
+    let mut h = Home::from_sections(bundle.get("profile").unwrap_or(&null), &settings);
     let fund = |k: &str| bundle.get("flexinvest").and_then(|f| f.get(k)).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string);
     h.fund = fund("holding");
     h.fund_proxy = fund("proxy");

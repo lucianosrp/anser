@@ -413,7 +413,8 @@ fn saved_button(f: &Filter, on_query: OnQuery) -> AnyElement {
     let has = f.has_filters();
     let opened = signal(false);
     let name = signal(String::new());
-    let note: Signal<Option<String>> = signal(None);
+    // (sent to the server, what was done or what is wrong)
+    let note: Signal<Option<(bool, String)>> = signal(None);
     // bumps when the list changes (the file is read again)
     let rev = signal(0u32);
     let save = {
@@ -421,18 +422,18 @@ fn saved_button(f: &Filter, on_query: OnQuery) -> AnyElement {
         move || {
             let n = name.get_untracked().trim().to_owned();
             if n.is_empty() {
-                note.set(Some("Give it a name first.".into()));
+                note.set(Some((false, "Give it a name first.".into())));
                 return;
             }
             let mut list = SavedFilters::load();
             list.put(&n, &query);
             match list.save() {
-                Ok(()) => {
-                    note.set(Some(format!("Saved as \u{201c}{n}\u{201d}.")));
+                Ok(sent) => {
+                    note.set(Some((sent, if sent { format!("\u{201c}{n}\u{201d}.") } else { format!("Saved as \u{201c}{n}\u{201d}.") })));
                     name.set(String::new());
                     rev.update(|r| *r += 1);
                 }
-                Err(e) => note.set(Some(format!("Could not save: {e}"))),
+                Err(e) => note.set(Some((false, format!("Could not save: {e}")))),
             }
         }
     };
@@ -445,9 +446,15 @@ fn saved_button(f: &Filter, on_query: OnQuery) -> AnyElement {
             let _ = rev.get();
             let saved = SavedFilters::load();
             let mut out: Vec<AnyElement> = Vec::new();
-            if let Some(n) = note.get() {
-                out.push(ui::caption_wrap(n).px(px(8.0)).pb(px(4.0)).into_element());
-            }
+            let sent = match note.get() {
+                Some((true, t)) => Some(t),
+                Some((false, t)) => {
+                    out.push(ui::caption_wrap(t).px(px(8.0)).pb(px(4.0)).into_element());
+                    None
+                }
+                None => None,
+            };
+            out.push(view().px(px(8.0)).child(crate::saving::line(crate::saved::FILTERS_KEY, sent, None)).into_element());
             out.push(ui::eyebrow("Saved").px(px(8.0)).pt(px(8.0)).pb(px(4.0)).into_element());
             if saved.filters.is_empty() {
                 out.push(ui::caption_wrap("Nothing saved yet. Set some filters, then save them here.").px(px(8.0)).pb(px(6.0)).into_element());
@@ -486,8 +493,8 @@ fn saved_button(f: &Filter, on_query: OnQuery) -> AnyElement {
                                     let mut l = SavedFilters::load();
                                     l.remove(&gone);
                                     match l.save() {
-                                        Ok(()) => note.set(None),
-                                        Err(e) => note.set(Some(format!("Could not delete: {e}"))),
+                                        Ok(sent) => note.set(sent.then(|| (true, format!("Deleted \u{201c}{gone}\u{201d}.")))),
+                                        Err(e) => note.set(Some((false, format!("Could not delete: {e}")))),
                                     }
                                     rev.update(|r| *r += 1);
                                 })

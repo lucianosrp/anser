@@ -31,6 +31,7 @@ pub mod onboarding;
 pub mod pages;
 pub mod palette;
 pub mod saved;
+pub mod saving;
 pub mod shell;
 pub mod store;
 pub mod theme;

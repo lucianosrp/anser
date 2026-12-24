@@ -205,16 +205,19 @@ impl Calendar {
 /// keeps them (every device shares them), else the local file. The demo
 /// writes only a file its env var names, and otherwise keeps the change
 /// until quit: it never writes over your own settings.
-pub fn keep_setting(key: &str, value: serde_json::Value, file: Option<PathBuf>, body: impl FnOnce() -> anyhow::Result<String>) -> anyhow::Result<String> {
+///
+/// None when it went to the server, which hasn't answered yet
+/// (`crate::saving::line` says how that goes); else where it was written.
+pub fn keep_setting(key: &str, value: serde_json::Value, file: Option<PathBuf>, body: impl FnOnce() -> anyhow::Result<String>) -> anyhow::Result<Option<String>> {
     if !demo() && anser_core::user_settings::save(key, value) {
-        return Ok("the server".into());
+        return Ok(None);
     }
-    let Some(p) = file else { return Ok("this session (the demo saves nothing)".into()) };
+    let Some(p) = file else { return Ok(Some("this session (the demo saves nothing)".into())) };
     if let Some(dir) = p.parent() {
         std::fs::create_dir_all(dir)?;
     }
     std::fs::write(&p, body()?)?;
-    Ok(p.display().to_string())
+    Ok(Some(p.display().to_string()))
 }
 
 /// The file a setting goes to: in the demo only one its env var names.
