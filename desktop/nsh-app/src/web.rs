@@ -111,7 +111,7 @@ fn pick(accept: &'static str) -> std::pin::Pin<Box<dyn std::future::Future<Outpu
         let doc = web_sys::window().and_then(|w| w.document()).ok_or("no document")?;
         let input: web_sys::HtmlInputElement = doc.create_element("input").map_err(err)?.dyn_into().map_err(|_| "not an input".to_string())?;
         input.set_type("file");
-        input.set_multiple(!accept.starts_with("image/"));
+        input.set_multiple(!accept.starts_with("image/") && accept != ".pem");
         input.set_accept(accept);
         let (tx, rx) = client::oneshot::<()>();
         let tx = RefCell::new(Some(tx));
@@ -129,6 +129,17 @@ fn pick(accept: &'static str) -> std::pin::Pin<Box<dyn std::future::Future<Outpu
         PICKED.with(|p| *p.borrow_mut() = Some(files));
         Ok(names)
     })
+}
+
+/// The first picked file's name and bytes, for a small one the page reads
+/// itself (the bank key). The pick is forgotten with it.
+pub async fn take_picked() -> Result<(String, Vec<u8>), String> {
+    let file = PICKED.with(|p| p.borrow_mut().take()).and_then(|f| f.get(0)).ok_or("choose a file first")?;
+    if file.size() > 64. * 1024. {
+        return Ok((file.name(), Vec::new()));
+    }
+    let buf = wasm_bindgen_futures::JsFuture::from(file.array_buffer()).await.map_err(err)?;
+    Ok((file.name(), js_sys::Uint8Array::new(&buf).to_vec()))
 }
 
 fn send_picked(path: String) -> BoxFuture {

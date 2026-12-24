@@ -15,6 +15,7 @@
 
 #[cfg_attr(target_family = "wasm", path = "accounts_menu_web.rs")]
 pub mod accounts_menu;
+pub mod banklink;
 pub mod code_cells;
 pub mod category;
 pub mod charts;
@@ -463,7 +464,7 @@ pub fn App() -> impl IntoElement {
         failed: signal(None),
         doc: pages::doctor::Doc::new(),
         set,
-        wiz: onboarding::Wiz::new(set.acct),
+        wiz: onboarding::Wiz::new(set.acct, set.banks),
         dl: pages::downloads::Dl::new(),
         look: signal(0),
         palette: palette::Pal::new(),
@@ -487,7 +488,7 @@ pub fn App() -> impl IntoElement {
     accounts_menu::adding_at_start(ui);
     // dev/screenshot aid: ANSER_DESKTOP_ONBOARDING=1 (or a step key) opens the wizard;
     // so does leaving the demo with "Set up for real"
-    if (onboarding::dev_aid().is_some() || std::env::var_os(accounts_menu::SETUP_ENV).is_some()) && !store::demo() {
+    if onboarding::dev_aid().is_some() || (std::env::var_os(accounts_menu::SETUP_ENV).is_some() && !store::demo()) {
         ui.wiz.open_fresh(true);
     }
     keys(ui);

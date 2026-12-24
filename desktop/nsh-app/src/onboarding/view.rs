@@ -226,6 +226,7 @@ fn heading(wiz: Wiz, w: &Wizard) -> (String, String) {
         Step::You => s("What's your name?", "As your bank writes it, so transfers to yourself are recognised."),
         Step::Home => s("Where are you based?", "Amounts show in your base currency; trips start from home."),
         Step::Picture => s("Add a picture", "Optional: a photo, your Gravatar, or just your initials."),
+        Step::Banks => s("Do you use a European bank?", "Anser can read it by itself, through a licensed read-only service."),
         Step::Money => s("Where is your money?", "Pick everything that applies. You can add more later."),
         Step::ApiSources => {
             let label = w.current_api().map(|c| c.label.clone()).unwrap_or_default();
@@ -365,6 +366,10 @@ fn dot_line(color: AdaptiveColor, s: String) -> View {
 
 /// The card's buttons (primary, Skip, Back); None when it has none of its own.
 fn actions(wiz: Wiz, w: &Wizard) -> Option<View> {
+    if w.step == Step::Banks {
+        // its buttons follow the guide, not the card
+        return Some(view().child(dynamic(move || vec![bank_actions(wiz).into_element()])));
+    }
     let compact = shell::compact();
     let busy = wiz.busy.get() || (w.step == Step::ApiSources && wiz.src.busy());
     let primary = primary_label(wiz, w).map(|l| big(&l, Btn::Primary, busy || wiz.submit.with(|s| s.pending()), move || wiz.primary()));
@@ -389,6 +394,22 @@ fn actions(wiz: Wiz, w: &Wizard) -> Option<View> {
     })
 }
 
+/// The European banks card's buttons: the stage's, Skip while nothing is
+/// connected (the question has its own "Not now"), Back.
+fn bank_actions(wiz: Wiz) -> View {
+    let compact = shell::compact();
+    let l = wiz.links;
+    let busy = l.busy();
+    let primary = l.primary_label(&wiz.bank_place()).map(|label| big(&label, Btn::Primary, busy, move || wiz.primary()));
+    let skip = (!l.asking() && !l.connected()).then(|| big("Skip", Btn::Ghost, false, move || wiz.skip()));
+    let back = wiz.can_go_back().then(|| big("Back", Btn::Ghost, false, move || wiz.go_back()));
+    if compact {
+        view().gap(px(8.0)).children(primary).children(skip).children(back)
+    } else {
+        view().flex_row().gap(px(8.0)).items_center().pt(px(8.0)).children(back).child(view().flex_1()).children(skip).children(primary)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // the bodies
 // ---------------------------------------------------------------------------
@@ -409,6 +430,7 @@ fn body(wiz: Wiz, w: &Wizard) -> View {
                 .child(view().flex_1().min_w(px(0.0)).child(field("Home country", wiz.country, "US", false, false, move || wiz.primary()))))
             .child(disclosure("More options", wiz.more, field("Home city", wiz.city, "Your city", false, false, move || wiz.primary()))),
         Step::Picture => view().child(crate::pages::account::avatar_editor(wiz.acct)),
+        Step::Banks => view().child(crate::banklink::card(wiz.links, wiz.bank_place(), Rc::new(move || wiz.skip()))),
         Step::Money => money_body(wiz, w),
         Step::ApiSources => {
             let key = w.current_api().map(|c| c.key.clone()).unwrap_or_default();
@@ -556,7 +578,8 @@ fn money_body(wiz: Wiz, w: &Wizard) -> View {
     let chip_w = ((inner - 12.) / 2.).floor().max(120.);
     let formats = wiz.files.get();
     let grid = |group: Group| {
-        let chips: Vec<View> = w.catalog.iter().filter(|c| c.group == group).map(|c| {
+        // without what a connected bank brings
+        let chips: Vec<View> = w.offered().filter(|c| c.group == group).map(|c| {
             let key = c.key.clone();
             let on = w.chosen.contains(&c.key);
             let format = formats.iter().find(|f| f.key == c.key).map(|f| f.format.clone()).filter(|f| !f.is_empty());

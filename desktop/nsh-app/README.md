@@ -173,8 +173,10 @@ cargo test --locked
   with the shared rules of `anser_core::onboarding`: welcome ("Get
   started" / "Just try it") → where (this machine's server, or another; on
   Android only the address) → sign in (pairing code, or a new account) →
-  name → currency and home → picture (Settings, Account's editor) → your
-  money (logo chips) → one card per API key (Settings, Data sources' form)
+  name → currency and home → picture (Settings, Account's editor) →
+  European banks (below; "Not now" or Skip goes on, and a server without
+  `/api/bank` has no such card) → your money (logo chips, without what a
+  connected bank already fills) → one card per API key (Settings, Data sources' form)
   → bank exports → protect this computer's copy (keyring or passphrase; on
   Android always a passphrase) → first sync → done. It opens by itself on an
   empty server and, with no local copy, when the sync fails; on the sign-in
@@ -215,7 +217,7 @@ cargo test --locked
   Start over, and the backups: the backup key, Fetch latest, Export under a
   passphrase, Import with Verify and a dry run; the key and Fetch are for
   admins, and none of it runs in the demo);
-  Data sources (each API key's state, an Add/Edit form with the steps,
+  Data sources (European banks, below; each API key's state, an Add/Edit form with the steps,
   Test, Save and Remove, and each bank or card account's country; and
   the Downloads card: opt-in, folder, days, scan now); Supported sources (each source's steps, a
   tick for what you have, Set up opening its Data sources form; the same
@@ -246,6 +248,31 @@ cargo test --locked
   Delete all the server and/or this computer, behind a typed phrase).
 
 
+
+## European banks
+
+`src/banklink.rs` draws what `anser_core::banklink` describes (reading a bank
+through Enable Banking, read-only, with the user's own key), once for the
+wizard's card and for Settings › Data sources.
+
+- **The guide:** five stages, one open at a time, the done ones ticked and
+  pressable to go back: make an account there, register the application (the
+  form's values with copy buttons), add the `.pem` key file, link the accounts
+  there (read again every few seconds), connect banks (country, search,
+  per-bank advice). The wizard asks "Do you use a European bank?" first.
+- **Approval:** the desktop opens the bank's page; a browser only lets a press
+  open one, so there it is a button. The app polls until the connection shows
+  or the bank refuses. A server the page can't return to gets a field for the
+  address.
+- **Settings:** each connected bank with its accounts, last read and how long
+  access lasts (amber in the last two weeks, red once over), Renew and
+  Disconnect; Add a bank; the key and Remove the key. Confirmations are in
+  the card.
+- **The demo** walks it all on made-up state (`anser_core::demo`), sends
+  nothing and opens no page; the key stage has "Use a made-up key".
+  `ANSER_DESKTOP_BANKS=question|join|register|key|activate|banks|chosen|waiting|connected|none`
+  starts it at a stage, with `ANSER_DESKTOP_ONBOARDING=banks` for the wizard
+  (in a browser: `?demo=1&onboarding=banks&banks=register`).
 
 ## Shell
 
