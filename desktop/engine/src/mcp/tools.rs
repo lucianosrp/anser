@@ -675,6 +675,25 @@ fn class_key(c: anser_core::exposure::class::AssetClass) -> &'static str {
     }
 }
 
+/// Average cost of what is still held, from trades oldest first as (units,
+/// cost): a sale takes its share of the cost with it, whatever it fetched.
+/// None without a buy.
+fn held_cost(trades: impl Iterator<Item = (f64, f64)>) -> Option<f64> {
+    let (mut units, mut cost, mut bought) = (0.0, 0.0, false);
+    for (u, paid) in trades {
+        if u > 0.0 {
+            units += u;
+            cost += paid;
+            bought = true;
+        } else if u < 0.0 && units > 0.0 {
+            let left = (1.0 + u / units).max(0.0);
+            units *= left;
+            cost *= left;
+        }
+    }
+    bought.then_some(cost)
+}
+
 struct Held {
     rows: Vec<Pos>,
     stale: bool,
@@ -709,13 +728,10 @@ fn held(env: &Env) -> Result<Held> {
             let sym = pos["symbol"].as_str().unwrap_or("");
             let value = f(pos, "value_base").unwrap_or(0.0) * snap_fx;
             let value_ccy = f(pos, "value_ccy").unwrap_or(0.0);
-            let lot = hist["symbols"].as_array().into_iter().flatten().find(|s| s["symbol"] == sym);
-            // cost: what the buys cost at their own rates, scaled to what is still held
-            let cost = lot.and_then(|l| {
-                let (pc, ph) = buys.iter().filter(|b| b["symbol"] == sym).fold((0.0, 0.0), |a, b| (a.0 + f(b, "cost_ccy").unwrap_or(0.0), a.1 + f(b, "hkd").unwrap_or(0.0)));
-                let held = f(l, "cost_ccy")?;
-                (pc > 0.0).then(|| ph * held / pc)
-            });
+            // cost: what the units still held cost, at the buys' own rates
+            // (the history's rows are every trade, sells with negative units)
+            let cost = held_cost(buys.iter().filter(|b| b["symbol"] == sym)
+                .map(|b| (f(b, "units").unwrap_or(0.0), f(b, "hkd").unwrap_or(0.0))));
             let cost = cost.or_else(|| f(pos, "cost_ccy").filter(|_| value_ccy > 0.0).map(|c| c * value / value_ccy));
             let desc = pos["description"].as_str().unwrap_or(sym);
             rows.push(Pos {
@@ -1256,4 +1272,19 @@ fn dca_summary(env: &Env, symbol: &str) -> Result<Option<Value>> {
                "invested": m(d.bought), "avg_cost": num(round_n(d.avg_cost(), 4)), "price_now": num(round_n(d.price, 4)),
                "gain": m(d.gain()), "gain_pct": p(d.gain_pct())})
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::held_cost;
+
+    #[test]
+    fn held_cost_is_the_average_of_what_is_left() {
+        let cost = |t: &[(f64, f64)]| held_cost(t.iter().copied());
+        assert_eq!(cost(&[(2.0, 1400.0), (2.0, 1760.0)]), Some(3160.0));
+        assert_eq!(cost(&[(2.0, 1400.0), (2.0, 1760.0), (-2.0, -2080.0)]), Some(1580.0));
+        assert_eq!(cost(&[(2.0, 1400.0), (-2.0, -2080.0)]), Some(0.0));
+        assert_eq!(cost(&[(2.0, 1400.0), (-2.0, -2080.0), (1.0, 900.0)]), Some(900.0));
+        assert_eq!(cost(&[]), None);
+    }
 }

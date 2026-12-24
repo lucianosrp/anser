@@ -306,7 +306,9 @@ fn by_holding(m: &Model, scope: Option<Account>) -> View {
     if let Some(a) = broker {
         let rest = a.gain() - in_broker(&|h| Some(h.gain_hkd()));
         if rest.abs() >= 1. {
-            since.push(("Broker cash, fees".into(), rest, theme().muted_foreground));
+            // what selling shares earned is the account's, not a holding's
+            let sold = m.p.plans.iter().any(|p| p.dca.sold_qty > 0.);
+            since.push((if sold { "Broker sales, cash, fees" } else { "Broker cash, fees" }.into(), rest, theme().muted_foreground));
         }
         if let Some(rest) = a.gain_ytd.map(|g| g - in_broker(&|h| h.gain_ytd_hkd)).filter(|r| r.abs() >= 1.) {
             ytd.push(("Broker cash, fees".into(), rest, theme().muted_foreground));
@@ -333,7 +335,7 @@ fn by_holding(m: &Model, scope: Option<Account>) -> View {
     };
     view().gap(px(sp::GRID))
         .child(head("By holding", "each holding's share of the gain, since the start and this year",
-            "Since the start: each holding's value minus what went into it. This year: the market result since 1 January (units held × each day's or week's price move), so money put in during the year never counts as gain. The broker's account result also includes its cash, commissions and currency moves on cash, shown as their own row.",
+            "Since the start: each holding's value minus its cost (a broker holding: what the shares still held cost; a coin: the net money put in). What selling shares earned is in the broker's row. This year: the market result since 1 January (units held × each day's or week's price move), so money put in during the year never counts as gain. The broker's account result also includes its cash, commissions and currency moves on cash, shown as their own row.",
             line))
         .child(view().flex_row().flex_wrap().items_start().gap(px(sp::GRID))
             .child(block("Since the start", &since, total_since, None))
