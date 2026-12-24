@@ -221,7 +221,13 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
     let figure = |label: &str, v: String, tone: AdaptiveColor| view().gap(px(2.0)).items_end()
         .child(text(v).text_size(px(17.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums().number_of_lines(1u32).text_color(tone))
         .child(ui::caption(label.to_owned()));
-    out.push(view().gap(px(8.0)).child(view().flex_row().child(back)).child(ui::card().p(px(20.0)).flex_row().flex_wrap().items_center().gap(px(sp::XL))
+    // BTC's page has two scopes, so each block says its own
+    let is_btc = h.account == Some(Account::Crypto) && h.symbol == "BTC";
+    let heading = |title: &str, scope: String| view().gap(px(2.0)).child(ui::section(title, "")).child(ui::caption_wrap(scope));
+    out.push(view().gap(px(8.0)).child(view().flex_row().child(back))
+        .when(is_btc, |v| v.child(heading("All your BTC",
+            format!("Every BTC you hold, however you got it · today's value · {}", fmt::base_ccy()))))
+        .child(ui::card().p(px(20.0)).flex_row().flex_wrap().items_center().gap(px(sp::XL))
         .child(view().flex_row().flex_1().min_w(px(240.0)).items_center().gap(px(12.0))
             .child(mark(m, h, 36.0))
             .child(view().flex_1().min_w(px(0.0)).gap(px(2.0))
@@ -236,16 +242,21 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
 
     // BTC: the current plan or every BTC buy ever (mixing eras makes the
     // lump-sum comparison meaningless, so the plan is the default)
-    let btc = (h.account == Some(Account::Crypto) && h.symbol == "BTC").then(|| {
+    let btc = is_btc.then(|| {
         let scope = inv.btc_scope.get();
         let live = s.bundle.f64(&["crypto", "assets", "BTC", "price"]).or_else(|| s.bundle.f64(&["crypto", "price", "BTC"]));
         (scope, anser_core::dca::analyze(&s.ledger, live, scope))
     });
-    if let Some((scope, _)) = &btc {
+    if let Some((scope, d)) = &btc {
         use anser_core::dca::Scope;
-        out.push(view().flex_row().items_center().gap(px(12.0))
-            .child(ui::segmented(&[(Scope::Plan.label(), Scope::Plan), (Scope::All.label(), Scope::All)], *scope, move |v| inv.btc_scope.set(v)))
-            .child(ui::caption("priced in USD on BTC's weekly candles")).into_element());
+        let title = match scope {
+            Scope::Plan => "The current plan",
+            Scope::All => "All BTC buys",
+        };
+        out.push(view().gap(px(8.0))
+            .child(heading(title, btc_caption(*scope, d.as_ref().map(|d| d.buys.as_slice()))))
+            .child(view().flex_row().child(ui::segmented(&[(Scope::Plan.label(), Scope::Plan), (Scope::All.label(), Scope::All)], *scope, move |v| inv.btc_scope.set(v))))
+            .into_element());
     }
     let plan = match &btc {
         Some((_, d)) => d.as_ref().map(|d| (d, "USD".to_string())),
@@ -278,6 +289,19 @@ fn detail(s: &Store, m: &Model, h: &Holding, inv: Inv) -> Vec<AnyElement> {
     out
 }
 
+/// What the BTC analysis under the switch covers: which coins, since when,
+/// in which currency (`dca::analyze`: what was bought, on the exchanges).
+fn btc_caption(scope: anser_core::dca::Scope, buys: Option<&[anser_core::dca::Buy]>) -> String {
+    let Some(buys) = buys.filter(|b| !b.is_empty()) else { return "No BTC buys with prices in the local copy.".into() };
+    // without a recurring buy the current plan is every buy
+    let start = buys.iter().find(|b| b.kind == "auto-invest").filter(|_| scope == anser_core::dca::Scope::Plan);
+    let which = match start {
+        Some(b) => format!("Only BTC bought since the recurring buys began on {}", crate::store::date_label(&b.date)),
+        None => format!("Every BTC buy since {}", crate::store::date_label(&buys[0].date)),
+    };
+    format!("{which} (sales and rewards since then count) · USD, on weekly candles")
+}
+
 /// A broker holding's costs (commissions, the fund's yearly fee) and its
 /// risk from the daily closes.
 fn costs_and_risk(s: &Store, h: &Holding, d: &anser_core::dca::Dca) -> View {
@@ -303,4 +327,21 @@ fn costs_and_risk(s: &Store, h: &Holding, d: &anser_core::dca::Dca) -> View {
                     .sub(format!("{} → {}{}", mon(&r.dd_all_from), mon(&r.dd_all_to), r.dd_since_buy.map(|x| format!(" · {x:.0}% since you bought")).unwrap_or_default())).min_w(170.).render(),
                 Tile::new("vs its high", format!("{:.1}%", r.from_high)).sub(format!("prices from {}", mon(&r.first_bar))).min_w(170.).render(),
             ]).into_iter().flatten()))
+}
+
+#[cfg(test)]
+mod tests {
+    use anser_core::dca::{Buy, Scope};
+
+    #[test]
+    fn the_btc_analysis_says_what_it_covers() {
+        let buy = |date: &str, kind: &str| Buy { date: date.into(), kind: kind.into(), ..Default::default() };
+        let buys = [buy("2024-02-01", "spot-buy"), buy("2025-03-04", "auto-invest")];
+        let says = |scope, b: &[Buy]| super::btc_caption(scope, Some(b));
+        assert!(says(Scope::All, &buys).starts_with("Every BTC buy since 1 Feb 2024"));
+        assert!(says(Scope::Plan, &buys).starts_with("Only BTC bought since the recurring buys began on 4 Mar 2025"));
+        assert!(says(Scope::Plan, &buys).ends_with("· USD, on weekly candles"));
+        // no recurring buy: the plan is every buy
+        assert!(says(Scope::Plan, &buys[..1]).starts_with("Every BTC buy since 1 Feb 2024"));
+    }
 }

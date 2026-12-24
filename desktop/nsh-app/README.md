@@ -95,7 +95,9 @@ cargo test --locked
   trades). Holdings: one sortable table and the movers; a row opens the
   holding: its price with your buys, the regular-buying analysis
   (`dca_view.rs`, the same view for a broker holding's plan and BTC's), its
-  costs and swings. Contributions: money in per month against the plan with
+  costs and swings. BTC's view heads each block with what it covers: all the
+  BTC you hold in your currency, then the current plan (or every buy) in
+  USD. Contributions: money in per month against the plan with
   the streaks, where the value came from (money in, markets, currencies,
   fees; month-ends, or the broker daily) and each holding's share of the
   gain. Income & costs: rewards, interest, dividends per holding, what
