@@ -67,7 +67,8 @@ pub fn biggest_spending(ledger: &Ledger, month: &str, n: usize) -> Vec<usize> {
 pub fn biggest_spending_where(ledger: &Ledger, month: &str, n: usize, keep: impl Fn(usize, &Entry) -> bool) -> Vec<usize> {
     let mut rows: Vec<(f64, usize)> = ledger.entries.iter().enumerate()
         .filter(|(i, e)| e.date.starts_with(month) && is_spending(e) && keep(*i, e))
-        .map(|(i, e)| (-my_hkd(e).unwrap_or(e.amount), i))
+        // a row with no rate goes last: its own currency's figure isn't comparable
+        .map(|(i, e)| (my_hkd(e).map_or(f64::NEG_INFINITY, |v| -v), i))
         .collect();
     rows.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     rows.into_iter().take(n).map(|(_, i)| i).collect()
@@ -207,6 +208,9 @@ mod tests {
         assert_eq!(biggest_spending(&l, "2026-06", 10), vec![1, 0]);
         assert_eq!(biggest_spending(&l, "2026-06", 1), vec![1]);
         assert!(biggest_spending(&l, "2025-01", 10).is_empty());
+        let mut l = l;
+        l.entries[1].hkd = None;
+        assert_eq!(biggest_spending(&l, "2026-06", 10), vec![0, 1]);
     }
 
     #[test]

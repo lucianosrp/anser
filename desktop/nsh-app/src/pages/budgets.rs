@@ -370,7 +370,7 @@ fn edit_list(s: &Store, bud: Bud, st: &MonthStatus, drafts: &BTreeMap<String, St
             .child(view().flex_row().items_center().gap(px(6.0)).w(px(140.0)).h(px(32.0)).px(px(8.0)).flex_shrink_0()
                 .rounded(ui::r(6.0)).border_1().border_color(theme().input)
                 .child(ui::caption(fmt::sym()))
-                .child(input().flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).placeholder("—")
+                .child(input().flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).placeholder("—").masked(fmt::private())
                     .value(move || bud.drafts.with(|d| d.as_ref().and_then(|d| d.get(&key).cloned()).unwrap_or_default()))
                     .on_change(move |v: &str| bud.drafts.update(|d| {
                         if let Some(d) = d.as_mut() {

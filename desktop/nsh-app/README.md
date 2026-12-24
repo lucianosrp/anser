@@ -25,11 +25,18 @@ cargo test --locked
   JSON), the zoom, and the terminal palette's look (the bundled JetBrains
   Mono, square corners, the `> page` prompt, ruled headings, bracketed
   chips).
+- **Privacy (Ctrl+H):** every amount is masked, and so is what else says how
+  much you have: quantities and prices in a trade's description (and what a
+  coin buy paid and its fee; a bank's text stays), the bitcoin bought in Year
+  in review, and the fields holding a saved amount (the Cash flow threshold,
+  budgets, Settings › Home), which show dots. Percentages, counts, market
+  prices and the amounts you type into a search or a filter stay.
 - **The search palette (Ctrl+K):** one box over the window: arrows, Enter,
   Esc, a click outside closes. It finds pages, actions (sync, fetch, dark / light,
   hide amounts), themes (apply a palette or mode), trips (opens Travel on
   that trip) and transactions (the same searcher as the table; opens
-  Transactions on the row's description with its detail sheet). No live
+  Transactions on the row's description, a trade's without its quantities,
+  with its detail sheet). No live
   theme preview, no Ctrl+Enter plot yet.
 - **Overview, complete:** the hero (net worth, its changes, the allocation, the
   3-year chart with its hover), the Cash / Investments / Crypto / Owed / Home
@@ -37,6 +44,9 @@ cargo test --locked
   Budgets / Next 30 days, the year in review card, the projection (its three
   growth choices, milestones and chart) and the latest activity with the
   bundled logos.
+- **Amounts with no rate:** a row that couldn't be converted shows its own
+  amount and currency code ("+1,000 USDC"), stays out of the totals and sorts
+  after the converted ones.
 - **Transactions:** the search box (the whole query language, the same
   `anser_core::search`), the filter bar (chips that remove or flip, "Clear
   all", pickers for account, category, merchant, currency and trip with row
@@ -85,7 +95,9 @@ cargo test --locked
   trades). Holdings: one sortable table and the movers; a row opens the
   holding: its price with your buys, the regular-buying analysis
   (`dca_view.rs`, the same view for a broker holding's plan and BTC's), its
-  costs and swings. Contributions: money in per month against the plan with
+  costs and swings. BTC's view heads each block with what it covers: all the
+  BTC you hold in your currency, then the current plan (or every buy) in
+  USD. Contributions: money in per month against the plan with
   the streaks, where the value came from (money in, markets, currencies,
   fees; month-ends, or the broker daily) and each holding's share of the
   gain. Income & costs: rewards, interest, dividends per holding, what

@@ -151,10 +151,10 @@ fn overview(b: &Bundle, ledger: &Ledger) -> Vec<AnyElement> {
                 .sub(format!("{} on {} put in, net of coins moved out{}", pct(roi_all), put_in, with_usd(pf_all, true)))
                 .tone(ui::signed_color(pf_all)).min_w(220.).render()]
         })
-        .child(Tile::new("BTC avg cost", btc_avg.map(m).unwrap_or_else(|| "—".into()))
+        .child(Tile::new("BTC avg cost · recurring buys", btc_avg.map(m).unwrap_or_else(|| "—".into()))
             .sub(match (btc_avg, price("BTC")) {
                 (Some(a), Some(p)) if a > 0. => format!("now {} · {} vs avg{}", m(p), pct((p / a - 1.) * 100.), btc_avg.map(|a| with_usd(a, false)).unwrap_or_default()),
-                _ => "recurring buys".into(),
+                _ => String::new(),
             }).min_w(220.).render())
         .into_element());
 

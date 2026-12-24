@@ -427,7 +427,7 @@ fn bar_row(c: &str, v: f64, max: f64) -> View {
 
 /// One of the month's biggest outflows.
 fn big_row(e: &Entry) -> View {
-    let mine = drill::my_hkd(e).unwrap_or(e.amount);
+    let (_, amount) = fmt::entry_amount(e, e.share, true, |v| fmt::signed_money(-v.abs()));
     let cat = if e.share < 1. { format!("{} · your {:.0}%", e.category, e.share * 100.) } else { e.category.clone() };
     view()
         .flex_row()
@@ -441,11 +441,11 @@ fn big_row(e: &Entry) -> View {
         .child(ui::caption(e.date.get(5..).unwrap_or("").to_string()).w(px(40.0)).tabular_nums())
         .child(logo::tile(logo::for_entry(e), 26.0))
         .child(view().flex_1().min_w(px(0.0)).gap(px(1.0))
-            .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+            .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
             .child(view().flex_row().items_center().gap(px(5.0))
                 .child(crate::icon::icon(&category::icon(&e.category), 11.0).text_color(theme().muted_foreground))
                 .child(ui::caption(cat))))
-        .child(text(fmt::signed_money(-mine.abs())).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32).text_color(ui::money_out()))
+        .child(text(amount).text_size(px(ts::BODY)).tabular_nums().number_of_lines(1u32).text_color(ui::money_out()))
 }
 
 /// Fixed vs variable: the committed part of each month (rent, loans, bills,

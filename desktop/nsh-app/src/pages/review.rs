@@ -371,14 +371,14 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
     // ---- the biggest single purchases ----
     let biggest = view().children(one_offs(s, year).into_iter().filter_map(|i| {
         let e = s.ledger.entries.get(i)?;
-        let v = -drill::my_hkd(e).unwrap_or(e.amount);
+        let (_, amount) = fmt::entry_amount(e, e.share, true, fmt::outflow);
         Some(press_row(move || txn.open(i))
             .child(ui::caption(day(&e.date)).w(px(46.0)).flex_shrink_0())
             .child(category::tile(&e.category, 24.0))
             .child(view().flex_1().min_w(px(0.0))
-                .child(text(e.description.clone()).text_size(px(ts::BODY)).number_of_lines(1u32))
+                .child(text(fmt::description(e)).text_size(px(ts::BODY)).number_of_lines(1u32))
                 .child(ui::caption(e.category.clone()).number_of_lines(1u32)))
-            .child(text(fmt::outflow(v)).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
+            .child(text(amount).text_size(px(ts::BODY)).tabular_nums().text_color(ui::money_out())))
     }));
 
     // ---- away, invested, BTC ----
@@ -401,7 +401,7 @@ fn page(s: &Store, rv: Rev, txn: Txn, go_travel: Rc<dyn Fn(i32)>, picked: Option
     let btc = &r.btc;
     let btc_card = (btc.buys > 0).then(|| ui::card().flex_1().min_w(px(260.0)).gap(px(8.0))
         .child(card_head("bitcoin", ui::tok("chart-5"), "Bitcoin bought"))
-        .child(text(format!("₿ {:.5}", btc.btc)).text_size(px(30.0)).line_height(px(36.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums())
+        .child(text(format!("₿ {}", fmt::held(format!("{:.5}", btc.btc)))).text_size(px(30.0)).line_height(px(36.0)).font_weight(FontWeight::SEMIBOLD).tabular_nums())
         .child(ui::caption(format!("{} · US$ {} · average US$ {}", plural(btc.buys, "buy"), fmt::int(btc.usd), fmt::int(btc.usd / btc.btc.max(1e-12))))));
 
     // ---- fun facts ----
