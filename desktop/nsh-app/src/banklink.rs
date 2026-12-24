@@ -552,6 +552,13 @@ fn red(s: impl Into<SharedString>) -> Text {
     muted(s).text_color(ui::money_out())
 }
 
+/// Something to know, that is not an error.
+fn info(s: impl Into<SharedString>) -> View {
+    view().flex_row().items_start().gap(px(8.0))
+        .child(icon::icon("info", 14.0).text_color(ui::tok("warning")))
+        .child(muted(s).flex_1().min_w(px(0.0)).text_color(theme().foreground))
+}
+
 fn note(l: Links) -> impl IntoElement {
     dynamic(move || {
         l.note.get().map(|(ok, s)| (if ok { muted(s) } else { red(s) }).into_element()).into_iter().collect::<Vec<_>>()
@@ -692,7 +699,7 @@ fn content(l: Links, place: &Place, stage: Stage) -> View {
                     ui::task(l.refresh(None));
                 }
             });
-            col.child(muted("The application starts inactive. On its page there, press Activate by linking accounts, and approve at your bank."))
+            col.child(muted("The application starts inactive. On its page there, press “Activate by linking accounts” and approve at your bank."))
                 .child(muted("This page notices by itself."))
                 .child(site())
         }
@@ -788,19 +795,27 @@ fn poll_history(l: Links, links: &[Link], place: &Place) {
 
 /// A bank just connected: its accounts.
 fn summary(link: &Link) -> View {
-    let accounts = link.accounts.iter().map(account_line);
     view().flex_row().items_start().gap(px(10.0)).p(px(10.0)).rounded(ui::r(8.0)).border_1().border_color(theme().border)
         .child(mark(&link.bank, &link.source, 24.0))
         .child(view().flex_1().min_w(px(0.0)).gap(px(4.0))
             .child(view().flex_row().items_center().gap(px(8.0))
                 .child(say(link.bank.clone()).font_weight(FontWeight::SEMIBOLD))
                 .child(icon::icon("check", 14.0).text_color(ui::money_in())))
-            .children(accounts)
-            .when(link.importing, |d| d.child(ui::caption("Reading its history…"))))
+            .children(account_lines(link))
+            .when_some(link.notice.clone(), |d, n| d.child(info(n))))
 }
 
-/// An account: its name and balance, and under them its rows.
-fn account_line(a: &bl::Account) -> View {
+/// A bank's accounts: name and balance, and under them the rows, once the
+/// first read is through ("no rows yet" would be wrong until then).
+fn account_lines(link: &Link) -> Vec<View> {
+    let mut lines: Vec<View> = link.accounts.iter().map(|a| account_line(a, !link.importing || a.rows > 0)).collect();
+    if link.importing {
+        lines.push(view().child(ui::caption("Reading its history…")));
+    }
+    lines
+}
+
+fn account_line(a: &bl::Account, with_rows: bool) -> View {
     view()
         .child(view().flex_row().items_center().gap(px(8.0))
             .child(say(a.name.clone()).flex_1().min_w(px(0.0)).number_of_lines(1u32))
@@ -808,7 +823,7 @@ fn account_line(a: &bl::Account) -> View {
                 let sign = if b < 0. && !fmt::private() { "−" } else { "" };
                 d.child(say(format!("{sign}{} {}", fmt::symbol_of(&a.currency), fmt::dec2(b.abs()))).tabular_nums().flex_shrink_0())
             }))
-        .child(ui::caption(bl::rows_words(a)))
+        .when(with_rows, |d| d.child(ui::caption(bl::rows_words(a))))
 }
 
 /// Country, search, the banks, and what to know about the chosen one.
@@ -887,9 +902,7 @@ fn bank_rows(l: Links, country: &str) -> View {
         .children(rows)
         .when(none, |d| d.child(muted("No bank by that name here.")))
         .when(more > 0, |d| d.child(ui::caption(format!("{more} more: type to find yours"))))
-        .when_some(advice, |d, a| d.child(view().flex_row().items_start().gap(px(8.0)).pt(px(6.0))
-            .child(icon::icon("info", 14.0).text_color(ui::tok("warning")))
-            .child(muted(a).flex_1().min_w(px(0.0)).text_color(t.foreground))))
+        .when_some(advice, |d, a| d.child(info(a).pt(px(6.0))))
 }
 
 /// The reader is at their bank: look until it is connected.
@@ -1044,12 +1057,12 @@ fn row(l: Links, place: &Place, link: &Link, now: i64) -> View {
             .child(view().flex_row().flex_wrap().items_center().gap(px(8.0))
                 .child(ui::title(link.bank.clone()))
                 .child(ui::caption(format!("{} · {accounts}", country_name(&link.country)))))
-            .child(view().gap(px(4.0)).max_w(px(420.0)).children(link.accounts.iter().map(account_line)))
+            .child(view().gap(px(4.0)).max_w(px(420.0)).children(account_lines(link)))
             .child(view().flex_row().flex_wrap().gap(px(8.0))
                 .when_some(read, |d, r| d.child(ui::caption(r)))
                 .child(ui::caption_wrap(bl::access_words(link, now)).text_color(color)))
-            .when(link.importing, |d| d.child(ui::caption("Reading its history…")))
             .when_some(link.error.clone(), |d, e| d.child(red(format!("Last read failed: {e}"))))
+            .when_some(link.notice.clone(), |d, n| d.child(info(n)))
             .child(actions))
 }
 
