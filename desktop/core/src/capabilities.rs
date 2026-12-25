@@ -14,9 +14,9 @@ use crate::Bundle;
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct CapSource {
     pub key: String,
-    /// bank, card, fund_units, crypto_wallet, exchange, broker
+    /// bank, card, fund_units, crypto_wallet, exchange, broker, shared
     pub kind: String,
-    /// banks, cards, funds, crypto, broker
+    /// banks, cards, funds, crypto, broker, shared
     pub group: String,
     pub label: String,
     #[serde(default)]
@@ -44,6 +44,11 @@ pub struct CapSource {
 }
 
 impl CapSource {
+    /// The server fetches it by itself: no file to upload.
+    pub fn is_api(&self) -> bool {
+        matches!(self.kind.as_str(), "exchange" | "broker" | "shared")
+    }
+
     /// "N26 stops updating in 9 days. Renew its access." in the last two weeks.
     pub fn renew_soon(&self, now_ms: i64) -> Option<String> {
         use crate::banklink::{Access, Link};
@@ -168,8 +173,8 @@ impl Capabilities {
                 "mox" => "Mox (monthly PDF)".into(),
                 k if k.starts_with("revolut") => "Revolut (CSV)".into(),
                 "trezor" => "Trezor (CSV)".into(),
-                // API sources (exchanges, the broker) aren't uploaded
-                _ if matches!(s.kind.as_str(), "exchange" | "broker") => continue,
+                // API sources (exchanges, the broker, shared expenses) aren't uploaded
+                _ if s.is_api() => continue,
                 // a format mapped from a bank's own export
                 _ => s.label.clone(),
             };
@@ -214,7 +219,7 @@ impl Capabilities {
         let mut rows = Vec::new();
         let mut empty_api = Vec::new();
         for s in &self.sources {
-            let api = matches!(s.kind.as_str(), "exchange" | "broker");
+            let api = s.is_api();
             let state = match (s.has_data, api, s.configured) {
                 (true, _, _) => format!("{} rows{}{}", s.rows,
                     s.last.as_deref().map(|l| format!(", newest {l}")).unwrap_or_default(),

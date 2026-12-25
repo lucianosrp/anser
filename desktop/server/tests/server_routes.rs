@@ -97,7 +97,7 @@ fn routes_and_push_contract() {
     let (s, _, body) = get("/api/sources");
     assert_eq!(s, 200);
     let src: serde_json::Value = serde_json::from_slice(&body).unwrap();
-    assert_eq!(src["api"].as_array().unwrap().len(), 3);
+    assert_eq!(src["api"].as_array().unwrap().len(), 4);
     assert!(src["api"][0]["configured"].is_boolean());
     let (s, _, body) = get("/api/ledger.json");
     assert_eq!(s, 200);

@@ -19,10 +19,11 @@ use crate::fetch::status;
 use crate::sources::{self, BalanceMethod, Kind};
 
 /// The API sources: key, label, kind, group, the .env keys they need.
-pub const API_SOURCES: [(&str, &str, &str, &str, &[&str]); 3] = [
+pub const API_SOURCES: [(&str, &str, &str, &str, &[&str]); 4] = [
     ("binance", "Binance", "exchange", "crypto", &["BINANCE_API_KEY", "BINANCE_API_SECRET"]),
     ("okx", "OKX", "exchange", "crypto", &["OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE"]),
     ("ibkr", "Interactive Brokers", "broker", "broker", &["IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID"]),
+    ("led", "Shared expenses (led)", "shared", "shared", &["LED_LINK"]),
 ];
 
 /// The features a client turns pages on with.
@@ -78,10 +79,10 @@ fn data(ctx: &Ctx) -> anyhow::Result<Value> {
         out.push(source(spec.key, kind, group, spec.label, rows));
     }
     for (key, label, kind, group, _) in API_SOURCES {
-        let rows = if key == "ibkr" {
-            span_ms(ctx, "SELECT COUNT(*), MIN(ts), MAX(ts) FROM ibkr_trades WHERE ? <> ''", key)
-        } else {
-            span_ms(ctx, "SELECT COUNT(*), MIN(ts), MAX(ts) FROM crypto_events WHERE exchange = ?", key)
+        let rows = match key {
+            "ibkr" => span_ms(ctx, "SELECT COUNT(*), MIN(ts), MAX(ts) FROM ibkr_trades WHERE ? <> ''", key),
+            "led" => span(ctx, "SELECT COUNT(*), MIN(date), MAX(date) FROM shared_entries WHERE ? <> ''", key),
+            _ => span_ms(ctx, "SELECT COUNT(*), MIN(ts), MAX(ts) FROM crypto_events WHERE exchange = ?", key),
         };
         let mut v = source(key, kind, group, label, rows);
         if key == "ibkr" && v["rows"] == 0 {
@@ -156,6 +157,8 @@ pub fn capabilities(ctx: &Ctx) -> Value {
             };
             s["last_sync"] = json!(last_sync);
         }
+        // shared expenses are listed once someone uses them
+        list.retain(|s| s["kind"] != "shared" || s["configured"] == true || s["has_data"] == true);
     }
     let mut out = Map::new();
     out.insert("server".into(), json!({"kind": "anser-server", "version": anser_core::VERSION}));
@@ -189,6 +192,19 @@ mod tests {
         for f in FEATURES {
             assert_eq!(c["features"][f], false, "{f}");
         }
+    }
+
+    #[test]
+    fn a_shared_group_is_a_source_once_there_is_one() {
+        use crate::shared::tests::{answer, entry, group, URL};
+        let conn = crate::db::memory().unwrap();
+        let led = |c: &Value| c["sources"].as_array().unwrap().iter().find(|s| s["key"] == "led").cloned();
+        assert_eq!(led(&capabilities(&Ctx::new(&conn, &Offline))), None);
+        crate::shared::take(&conn, URL, &answer(vec![group(1, true, vec![entry("1", "2026-01-05", "expense", "ann", 1000, json!({"bo": 1000}))])], vec![])).unwrap();
+        let c = capabilities(&Ctx::new(&conn, &Offline));
+        let s = led(&c).unwrap();
+        assert_eq!((s["kind"].as_str(), s["rows"].as_i64(), s["last"].as_str()), (Some("shared"), Some(1), Some("2026-01-05")));
+        assert_eq!((c["features"]["receivables"].as_bool(), c["features"]["banks"].as_bool()), (Some(true), Some(false)));
     }
 
     #[test]

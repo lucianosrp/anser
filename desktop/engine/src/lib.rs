@@ -21,6 +21,7 @@ pub mod invest_setup;
 pub mod rules;
 pub mod ingest;
 pub mod preview;
+pub mod shared;
 pub mod sources;
 pub mod views;
 pub mod export;

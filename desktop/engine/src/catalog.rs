@@ -25,9 +25,9 @@ pub struct Field {
 pub struct ApiEntry {
     pub key: &'static str,
     pub label: &'static str,
-    /// exchange, broker
+    /// exchange, broker, shared
     pub kind: &'static str,
-    /// crypto, broker
+    /// crypto, broker, shared
     pub group: &'static str,
     pub fields: Vec<Field>,
     pub instructions: Vec<&'static str>,
@@ -128,6 +128,22 @@ pub fn api() -> Vec<ApiEntry> {
             ],
             refuses: "nothing: a Flex token is reporting-only by design; the test checks the statement and the sections in it",
             docs_url: "https://www.ibkrguides.com/clientportal/performanceandstatements/flex.htm",
+        },
+        ApiEntry {
+            key: "led",
+            label: "Shared expenses (led)",
+            kind: "shared",
+            group: "shared",
+            fields: vec![
+                Field { key: "LED_LINK", label: "Personal link", help: "https://…/u/ and a long key. It is you, so keep it to yourself.", secret: true },
+            ],
+            instructions: vec![
+                "led is a small app for expenses shared with others, on your own server. A Tricount can be brought into it and is followed from then on.",
+                "Open led's settings and copy your personal link (or use the one your invitation printed).",
+                "Paste it here. What each group owes you, or you owe it, then shows in Owed to you with every change, and is read again every half hour.",
+            ],
+            refuses: "nothing: the link could also add expenses, but Anser only reads with it",
+            docs_url: "https://github.com/lucianosrp/led/tree/main/server",
         },
     ]
 }
@@ -282,10 +298,12 @@ pub fn readme_table() -> String {
     for a in api() {
         let what = match a.key {
             "ibkr" => "Flex Web Service (a reporting token, cannot trade): token + query id",
+            "led" => "your personal link; only ever read",
             "okx" => "signed read-only API: key + secret + passphrase",
             _ => "signed read-only API: key + secret",
         };
-        s += &format!("| {} | {} | {} |\n", a.label, a.kind, what);
+        let kind = if a.kind == "shared" { "shared expenses" } else { a.kind };
+        s += &format!("| {} | {} | {} |\n", a.label, kind, what);
     }
     s
 }

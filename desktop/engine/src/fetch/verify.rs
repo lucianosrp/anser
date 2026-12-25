@@ -9,6 +9,7 @@
 //!   `read_only`, then GET /api/v5/account/balance.
 //! * IBKR Flex: SendRequest + GetStatement, reporting the sections the
 //!   statement carries (a Flex token can't trade by design).
+//! * led: GET /api/groups, reporting whose link it is and their groups.
 //!
 //! The verdicts ([`judge_binance`], [`judge_okx`], [`judge_ibkr`]) are pure
 //! functions of the payloads, tested on recorded shapes. Every error is
@@ -20,7 +21,7 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 
-use super::{binance, ibkr, okx, status};
+use super::{binance, ibkr, led, okx, status};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Verdict {
@@ -110,6 +111,14 @@ pub fn judge_ibkr(sections: &status::FlexSections) -> Verdict {
     Verdict { ok: true, detail, sections: present, ..Default::default() }
 }
 
+/// `answer`: led's groups, as the first read gets them.
+pub fn judge_led(answer: &Value) -> Verdict {
+    let names: Vec<&str> = answer["groups"].as_array().into_iter().flatten().filter_map(|g| g["name"].as_str()).collect();
+    let who = answer["name"].as_str().unwrap_or("?");
+    let detail = if names.is_empty() { format!("{who} is in no group yet.") } else { format!("{who}'s groups: {}.", names.join(", ")) };
+    Verdict { ok: true, detail, ..Default::default() }
+}
+
 fn scrubbed(e: &anyhow::Error, values: &[String]) -> String {
     status::scrub(&format!("{e:#}"), values)
 }
@@ -151,6 +160,13 @@ pub fn test(key: &str, fields: &BTreeMap<String, String>) -> Verdict {
             };
             match ibkr::fetch_statement_with(&t, &q) {
                 Ok(root) => judge_ibkr(&ibkr::sections(&root)),
+                Err(e) => Verdict::fail(scrubbed(&e, &values)),
+            }
+        }
+        led::KEY => {
+            let Some(l) = f(led::LINK) else { return Verdict::fail("The personal link is needed.") };
+            match led::Link::parse(&l).map_err(anyhow::Error::msg).and_then(|l| led::read(&l, &BTreeMap::new())) {
+                Ok(a) => judge_led(&a),
                 Err(e) => Verdict::fail(scrubbed(&e, &values)),
             }
         }
@@ -198,6 +214,15 @@ mod tests {
         assert!(j.ok && j.sections.len() == 7, "{j:?}");
         let j = judge_ibkr(&status::FlexSections { trades: 1, ..Default::default() });
         assert!(j.ok && j.detail.contains("Open positions"), "{j:?}");
+    }
+
+    #[test]
+    fn led_says_whose_link_it_is() {
+        let j = judge_led(&json!({"name": "Ann", "groups": [{"name": "Flat"}, {"name": "Trip"}]}));
+        assert_eq!((j.ok, j.detail.as_str()), (true, "Ann's groups: Flat, Trip."));
+        assert!(judge_led(&json!({"name": "Ann", "groups": []})).detail.contains("no group yet"));
+        let j = test("led", &BTreeMap::from([("LED_LINK".to_string(), "https://led.example/g/abc".to_string())]));
+        assert!(!j.ok && j.detail.contains("personal led link"), "{j:?}");
     }
 
     #[test]

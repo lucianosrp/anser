@@ -184,6 +184,19 @@ pub fn amount_in(ccy: &str, v: f64) -> String {
     format!("{} {}", symbol_of(ccy), int(v))
 }
 
+/// An amount in any currency to its last unit: "£ 1,234.50", "¥ 1,200".
+pub fn exact_in(ccy: &str, v: f64) -> String {
+    // the currencies without cents a group is likely to meet
+    let whole = matches!(ccy, "JPY" | "KRW" | "VND" | "ISK" | "CLP" | "XAF" | "XOF" | "XPF");
+    format!("{} {}", symbol_of(ccy), if whole { int(v) } else { dec2(v) })
+}
+
+/// [`exact_in`] with its sign in front: "+£ 12.50", "−£ 12.50".
+pub fn signed_in(ccy: &str, v: f64) -> String {
+    let s = exact_in(ccy, v.abs());
+    if private() { s } else { format!("{}{s}", if v < 0. { "−" } else { "+" }) }
+}
+
 /// Money coming in, always with its sign: "+HK$ 1,234".
 pub fn inflow(v: f64) -> String {
     format!("+{}", money(v.abs()))

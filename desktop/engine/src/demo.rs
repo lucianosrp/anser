@@ -16,7 +16,8 @@
 //!   account, a Revolut card with a pocket per trip currency;
 //! * trips: Japan, London, New York, Thailand, paid on the Revolut pockets
 //!   in local money, flights booked from home;
-//! * receivables: a rental deposit, work expenses (one paid back, two open);
+//! * receivables: a rental deposit, work expenses (one paid back, two open),
+//!   a shared expense group with a friend, Sam (led rows);
 //! * a broker (IBKR rows): a monthly deposit, three ETFs bought every
 //!   month, dividends, daily NAV;
 //! * crypto (Binance rows): a weekly BTC auto-invest and monthly ETH buys,
@@ -493,6 +494,7 @@ pub fn build(conn: &Connection, today: NaiveDate) -> Result<()> {
         )?;
     }
 
+    shared(conn, start, today, &fx)?;
     broker(conn, &mut rng, start, today)?;
     crypto(conn, &mut rng, start, today, &fx)?;
 
@@ -533,6 +535,50 @@ pub fn build(conn: &Connection, today: NaiveDate) -> Result<()> {
                  "lease": {"start": day(start, 1).to_string(), "end": (today + Duration::days(45)).to_string()}},
         "oneoffs": [{"kind": "deposit", "amount": 2400.0, "date": day(start, 2).to_string(), "returned_on": null}],
     }) })?;
+    Ok(())
+}
+
+/// The group with Sam: a few things a month, the trips' big bills in local
+/// money, and Sam paying back now and then.
+fn shared(conn: &Connection, start: NaiveDate, today: NaiveDate, fx: &BTreeMap<(&'static str, String), f64>) -> Result<()> {
+    const EVERYDAY: [(&str, f64, f64); 7] = [("Groceries", 24.0, 68.0), ("Brunch", 26.0, 44.0), ("Concert tickets", 48.0, 96.0), ("Climbing hall", 22.0, 30.0),
+        ("Dinner at home", 18.0, 40.0), ("Cinema", 21.0, 29.0), ("Train to the lake", 19.0, 38.0)];
+    const TRIP: [(&str, &str, f64); 7] = [("JPY", "Ryokan, two nights", 46_000.0), ("JPY", "Rail passes", 28_340.0), ("GBP", "Flat in Hackney", 412.0),
+        ("GBP", "Theatre", 118.0), ("USD", "Hotel in Brooklyn", 640.0), ("THB", "Boat trip", 5_400.0), ("THB", "Cooking class", 3_600.0)];
+    // (day, title, amount, currency, rate, Alex paid, a payment back)
+    let mut rows: Vec<(NaiveDate, &str, f64, &str, f64, bool, bool)> = Vec::new();
+    let mut rng = Rng(SEED ^ 0x1ED);
+    for i in 0..MONTHS {
+        let m = add_months(start, i);
+        for _ in 0..rng.int(3, 5) {
+            let (what, lo, hi) = *rng.pick(&EVERYDAY);
+            let on = day(m, rng.int(1, 28) as u32);
+            rows.push((on, what, r2(rng.range(lo, hi)), BASE, 1.0, rng.chance(0.66), false));
+        }
+        if i % 5 == 4 {
+            rows.push((day(m, 25), "Paid back", rng.int(8, 14) as f64 * 10.0, BASE, 1.0, false, true));
+        }
+    }
+    for (k, (ccy, what, amount)) in TRIP.into_iter().enumerate() {
+        let t = TRIPS.iter().find(|t| t.ccy == ccy).expect("a trip there");
+        let on = day(add_months(start, t.month), t.day + 1 + k as u32 % 2);
+        rows.push((on, what, amount, ccy, fx.get(&(ccy, ym(on))).copied().unwrap_or(1.0), k % 3 != 1, false));
+    }
+    rows.retain(|r| r.0 <= today);
+    let digits = |c: &str| if c == "JPY" { 0 } else { 2 };
+    let entries: Vec<Value> = rows.iter().enumerate().map(|(i, (on, what, amount, ccy, rate, mine, back))| {
+        let total = (amount * rate * 100.0).round() as i64;
+        let half = total / 2;
+        json!({"id": format!("e{i:04}"), "kind": if *back { "payment" } else { "expense" }, "title": what, "date": on.to_string(),
+               "amount": (amount * 10f64.powi(digits(ccy))).round() as i64, "currency": ccy, "by": if *mine { "alex" } else { "sam" },
+               "total": total, "owed": if *back { json!({"alex": total}) } else { json!({"alex": total - half, "sam": half}) },
+               "added_at": ms(*on, 20) / 1000})
+    }).collect();
+    crate::shared::take(conn, "https://led.example", &json!({
+        "gone": [], "digits": {"EUR": 2, "GBP": 2, "USD": 2, "THB": 2, "JPY": 0},
+        "groups": [{"id": "weekends", "name": "Weekends", "emoji": "🏕️", "currency": BASE, "rev": 1, "me": "alex", "full": true, "tricount": null,
+                    "members": [{"id": "alex", "name": "Alex"}, {"id": "sam", "name": "Sam"}], "entries": entries}],
+    }))?;
     Ok(())
 }
 
@@ -838,6 +884,9 @@ mod tests {
         assert!(b["ibkr"]["performance"]["nav"].as_array().unwrap().len() > 300);
         assert!(!b["spending"]["recurring"].as_array().unwrap().is_empty());
         assert!(b["receivables"]["deposits_hkd"].as_f64().unwrap() > 0.0);
+        let group = &b["receivables"]["shared"][0];
+        assert_eq!((group["name"].as_str(), group["people"][0].as_str()), (Some("Weekends"), Some("Sam")));
+        assert!(group["changes"].as_array().unwrap().len() > 60 && group["native_amount"].as_f64().unwrap() > 50.0, "{}", group["native_amount"]);
         assert!(b["investments"]["classes"].as_array().unwrap().len() >= 2, "the broker and crypto");
         assert!(b["user_settings"]["budgets"]["monthly"]["Groceries"].as_f64().is_some());
         // the home setup: rent, a lease ending in 45 days, the deposit one-off

@@ -29,6 +29,7 @@ use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use tiny_http::Request;
 
+use anser_engine::fetch::led;
 use anser_engine::fetch::verify::{self, Verdict};
 use anser_engine::{catalog, config, db, preview, profile, secrets};
 
@@ -474,6 +475,11 @@ fn delete_secret(key: &str) -> Result<Reply> {
     log(&format!("[secrets] {key}: removed from the store"));
     // what is left: a key may still come from .env or the environment
     let still: Vec<&str> = keys.iter().copied().filter(|k| secrets::lookup(k).is_some()).collect();
+    // nobody keeps the shared balance up to date any more: it isn't owed on
+    if key == led::KEY && still.is_empty() {
+        anser_engine::shared::forget(&db::open()?)?;
+        crate::server::warm_async();
+    }
     Ok(Reply::json(&json!({"ok": true, "still_configured_elsewhere": still})))
 }
 

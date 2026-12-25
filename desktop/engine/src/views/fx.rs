@@ -5,10 +5,10 @@
 //! Every amount is converted to the profile's base currency
 //! ([`base_currency`], HKD by default). The pairs ([`fx_pairs`]) are derived
 //! from the currencies in the data (bank rows, the broker's positions,
-//! cash and trades) plus USD (crypto and the index proxies are priced in
-//! it) and EUR (the net worth's second figure), each quoted against the
-//! base. The `_hkd` names (fields, columns) stay in bundle version 1 and
-//! mean "in the base currency".
+//! cash and trades, shared expense groups) plus USD (crypto and the index
+//! proxies are priced in it) and EUR (the net worth's second figure), each
+//! quoted against the base. The `_hkd` names (fields, columns) stay in
+//! bundle version 1 and mean "in the base currency".
 
 use std::collections::{HashMap, HashSet};
 
@@ -46,6 +46,7 @@ pub fn fx_pairs(conn: &Connection) -> Vec<(String, String)> {
         "SELECT DISTINCT currency FROM ibkr_positions UNION SELECT DISTINCT base_ccy FROM ibkr_positions",
         "SELECT DISTINCT currency FROM ibkr_cash",
         "SELECT DISTINCT currency FROM ibkr_trades",
+        "SELECT DISTINCT currency FROM shared_groups",
     ] {
         if let Ok(mut st) = conn.prepare_cached(sql) {
             if let Ok(rows) = st.query_map([], |r| r.get::<_, Option<String>>(0)) {

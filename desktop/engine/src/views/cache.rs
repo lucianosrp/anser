@@ -116,9 +116,10 @@ fn content(conn: &Connection, today: NaiveDate) -> Option<Vec<Sql>> {
     // Phase 4: the investment setup and the profile's base currency and
     // benchmark change what the views compute without moving a row
     // (and the home setup, whose returned deposits the receivables read, and
-    // the accounts the user closed)
+    // the accounts the user closed); a shared group's revision moves with
+    // each of its entries
     for (table, sql) in [("investment_accounts", INVEST_SQL), ("profile", PROFILE_SQL), ("user_settings", SETTINGS_SQL),
-                         ("bank_ledgers", BANKS_SQL)] {
+                         ("bank_ledgers", BANKS_SQL), ("shared_groups", SHARED_SQL)] {
         if crate::categories::has_table(conn, table) {
             let extra = conn
                 .prepare_cached(sql)
@@ -142,6 +143,9 @@ const SETTINGS_SQL: &str = "SELECT COALESCE((SELECT value FROM user_settings WHE
 
 /// What connected banks say is in each account.
 const BANKS_SQL: &str = "SELECT COALESCE(GROUP_CONCAT(source || '|' || account || '|' || currency || '|' || balance || '|' || as_of || '|' || ahead || '|' || COALESCE(closed, ''), ';'), '') FROM bank_ledgers WHERE balance IS NOT NULL";
+
+/// The shared expense groups.
+const SHARED_SQL: &str = "SELECT COALESCE(GROUP_CONCAT(id || '|' || rev || '|' || me || '|' || currency || '|' || name || '|' || people || '|' || COALESCE(trouble, ''), ';'), '') FROM shared_groups";
 
 /// The investment accounts and instruments (made by invest_setup::ensure).
 const INVEST_SQL: &str = "SELECT * FROM
