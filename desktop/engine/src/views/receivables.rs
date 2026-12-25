@@ -1,5 +1,6 @@
-//! Receivables: money the owner paid out but gets back. Deposits held (per counterparty + currency,
-//! refunds close the oldest open one), what shared expense groups say is owed
+//! Receivables: money the owner paid out but gets back. Deposits held (their
+//! own part of them, per counterparty + currency; refunds close the oldest
+//! open one), what shared expense groups say is owed
 //! (crate::shared: the balance, and every entry that moved it), else the
 //! partner's balance worked out from the bank rows (their part of shared bills
 //! less what they paid back), and reimbursable office spend (information
@@ -54,9 +55,11 @@ fn label(key: &str) -> String {
 pub struct Deposit {
     pub key: String,
     pub currency: String,
+    /// what is still out, the owner's part
     pub native: f64,
     pub since: String,
     pub note: Option<String>,
+    /// each payment in full, the others' part included
     pub payments: Vec<(String, f64)>,
     pub refunded: f64,
 }
@@ -64,7 +67,9 @@ pub struct Deposit {
 /// deposits_held: replay deposit rows chronologically up to `until`
 /// (inclusive); outflows open/top up, inflows refund (a differently
 /// described payer closes the oldest open deposit in that currency; with
-/// nothing open, the refund predates the data and is ignored).
+/// nothing open, the refund predates the data and is ignored). Only the
+/// owner's `share` of a deposit is theirs to get back: the rest is owed by, and
+/// goes back to, whoever shares it.
 pub fn deposits_held(rows: &[Row], until: Option<&str>) -> Vec<Deposit> {
     let mut sorted: Vec<&Row> = rows.iter().collect();
     sorted.sort_by(|a, b| (a.txn_date.as_str(), a.id).cmp(&(b.txn_date.as_str(), b.id)));
@@ -98,7 +103,7 @@ pub fn deposits_held(rows: &[Row], until: Option<&str>) -> Vec<Deposit> {
                 }
             };
             let st = &mut open[i];
-            st.native += -amt;
+            st.native += -amt * r.share1().clamp(0.0, 1.0);
             st.payments.push((r.date10().to_string(), r2(-amt)));
             if st.note.as_deref().is_none_or(str::is_empty) {
                 st.note = r.note.clone();
@@ -118,7 +123,7 @@ pub fn deposits_held(rows: &[Row], until: Option<&str>) -> Vec<Deposit> {
                 target = best;
             }
             let Some(t) = target else { continue };
-            let back = amt.min(open[t].native);
+            let back = (amt * r.share1().clamp(0.0, 1.0)).min(open[t].native);
             open[t].native -= back;
             open[t].refunded += back;
         }
@@ -497,6 +502,25 @@ mod tests {
         }]).unwrap();
         c.execute("UPDATE bank_transactions SET category = 'Deposit'", []).unwrap();
         c
+    }
+
+    #[test]
+    fn a_shared_deposit_counts_for_the_owners_part() {
+        let c = conn_with_deposit();
+        c.execute("UPDATE bank_transactions SET share = 0.6", []).unwrap();
+        assert_eq!(held(&c, "2026-09-01"), (1440.0, 1));
+        let v = compute(&Ctx::offline(&c), Some(&[])).unwrap();
+        assert_eq!(v["deposits"][0]["payments"], json!([{"date": "2026-01-02", "native": 2400.0}]), "what was paid, in full");
+        // no shared group: the partner owes the rest, and the whole counts once
+        assert_eq!((v["partner"]["amount_hkd"].as_f64(), v["total_hkd"].as_f64()), (Some(960.0), Some(2400.0)));
+        assert_eq!(monthly_hkd(&Ctx::offline(&c), &["2026-07-01".parse().unwrap()]).unwrap(), [2400.0]);
+        // all of it comes back: nothing is held any more
+        db::insert_bank_transactions(&c, &[NewBankTxn {
+            source: "n26".into(), account: "main".into(), currency: "HKD".into(), txn_date: "2026-08-02".into(), amount: Some(2400.0), balance: None,
+            description: "LINDEN".into(), raw_hash: "back".into(), source_file: "f.csv".into(), ingested_at: 1,
+        }]).unwrap();
+        c.execute("UPDATE bank_transactions SET category = 'Deposit' WHERE raw_hash = 'back'", []).unwrap();
+        assert_eq!(held(&c, "2026-09-01"), (0.0, 0));
     }
 
     fn held(c: &rusqlite::Connection, today: &str) -> (f64, usize) {
