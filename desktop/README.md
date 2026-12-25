@@ -204,9 +204,9 @@ Official guide: <https://www.ibkrguides.com/clientportal/performanceandstatement
 
 1. led is a small app for expenses shared with others, on your own server. A Tricount can be brought into it and is followed from then on.
 2. Open led's settings and copy your personal link (or use the one your invitation printed).
-3. Paste it here. What each group owes you, or you owe it, then shows in Owed to you with every change, and is read again every half hour.
+3. Paste it here. Your groups then have a page of their own, Shared, and what they owe you shows in Owed to you. Both are read again every half hour.
 
-Refused: nothing: the link could also add expenses, but Anser only reads with it.
+Refused: nothing: the link is you in led. Anser reads with it, and changes only the expenses you add, change or delete on the Shared page.
 
 Official guide: <https://github.com/lucianosrp/led/tree/main/server>
 <!-- sources-howto:end -->

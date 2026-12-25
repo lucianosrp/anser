@@ -4,6 +4,11 @@
 //! One GET, `/api/groups`, which changes nothing there and answers with what
 //! changed since the revisions held ([`crate::shared`] keeps them), so asking
 //! often costs next to nothing.
+//!
+//! What the person adds, changes or deletes on the Shared page goes there
+//! with [`change`], and only then: an expense in a ledger the group keeps, no
+//! money moves. Everything else led can do (groups, people, links) is refused
+//! here.
 
 use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
@@ -11,7 +16,7 @@ use std::time::Duration;
 
 use anyhow::{bail, Result};
 use rusqlite::Connection;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{http, Log};
 use crate::{config, shared};
@@ -77,6 +82,39 @@ pub fn read(link: &Link, held: &BTreeMap<String, i64>) -> Result<Value> {
     anyhow::ensure!(v["groups"].is_array(), "led: an answer that isn't understood");
     Ok(v)
 }
+
+/// Ask led for `ops`, in order: `put_entry` {group, entry} adds or changes
+/// one, `del_entry` {group, entry: id} takes one away, in the groups `held`.
+/// Err: why it wasn't done, in words for the person who asked. One sent again
+/// after no answer isn't added twice, since its id is the same.
+pub fn change(link: &Link, held: &BTreeMap<String, i64>, ops: &[Value]) -> Result<()> {
+    let known = |o: &Value| matches!(o["op"].as_str(), Some("put_entry" | "del_entry")) && o["group"].as_str().is_some_and(|g| held.contains_key(g));
+    if ops.is_empty() || ops.len() > MAX_OPS || !ops.iter().all(known) {
+        bail!("Only expenses of your own groups can be changed from here.");
+    }
+    http::ensure_online()?;
+    let body = serde_json::to_vec(&json!({"since": held, "ops": ops}))?;
+    let mut r = http::agent(Duration::from_secs(20))
+        .post(format!("{}/api/sync", link.base))
+        .header("Authorization", format!("Bearer {}", link.key))
+        .content_type("application/json")
+        .send(&body[..])
+        .map_err(|_| anyhow::anyhow!("led didn't answer, so this may not be saved. Try again: it won't be added twice."))?;
+    let body = r.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap_or_default();
+    let answer: Value = serde_json::from_slice(&body).unwrap_or_default();
+    match r.status().as_u16() {
+        200 if answer["refused"].is_array() => {}
+        401 => bail!("Your personal led link doesn't work any more. Set the new one in Settings."),
+        s => bail!("led couldn't save this (HTTP {s})."),
+    }
+    match answer["refused"][0]["why"].as_str() {
+        Some(why) => bail!("{why}"),
+        None => Ok(()),
+    }
+}
+
+/// More than one form can ask for.
+const MAX_OPS: usize = 20;
 
 pub fn connected() -> bool {
     config::env(LINK).is_some_and(|v| !v.trim().is_empty())

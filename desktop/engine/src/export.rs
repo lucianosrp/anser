@@ -110,7 +110,7 @@ fn ibkr_section(ctx: &Ctx) -> anyhow::Result<Value> {
 /// them comes [`capabilities`].
 fn sections(ctx: &Ctx, px: &Px) -> Vec<(&'static str, Arc<Value>)> {
     let own = |f: &dyn Fn() -> anyhow::Result<Value>| safe(|| f().map(Arc::new));
-    let mut out = Vec::with_capacity(11);
+    let mut out = Vec::with_capacity(12);
     out.push(("overview", safe(|| cache::overview(ctx, None, None))));
     out.push(("banks", safe(|| cache::banks(ctx, None, None))));
     out.push(("spending", safe(|| cache::spending(ctx, None, None))));
@@ -122,6 +122,10 @@ fn sections(ctx: &Ctx, px: &Px) -> Vec<(&'static str, Arc<Value>)> {
     out.push(("month_range", safe(|| cache::month_range(ctx))));
     out.push(("receivables", safe(|| cache::receivables(ctx))));
     out.push(("fx", own(&|| fx_section(ctx))));
+    // only for someone in a shared group
+    if let Some(page) = crate::shared::page(ctx.conn) {
+        out.push(("shared", Arc::new(page)));
+    }
     out
 }
 

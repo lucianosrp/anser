@@ -158,7 +158,7 @@ fn price_chart(d: &Dca, u: &Unit) -> View {
     let label = move |v: f64| Unit { ccy: ccy.clone(), asset: String::new(), weekly }.price(v);
     let format: fn(f64) -> String = if u.ccy == "USD" { usd_compact } else { fmt::compact };
     let chart = charts::lines(dates.iter().map(|d| mon(d)).collect(), vec![Line::new(closes, theme().foreground.opacity(0.55)).width(1.4), Line::new(avg, theme().primary).width(1.8)],
-        Some((dv, dr, ui::money_in())), 280., Axis { log, zero: false, format, ticks: date_ticks(&dates) },
+        Some((dv, dr, ui::money_in())), 280., Axis { log, zero: false, format, ticks: date_ticks(&dates), ..Axis::default() },
         &format!("{} close, your average price and every buy", u.asset), move |i| {
             pts.get(i).map(|(dt, c, a)| format!("{} {} · close {} · your average {}", if weekly { "week of" } else { "" }, crate::store::date_label(dt), label(*c), label(*a)).trim().to_string()).unwrap_or_default()
         });

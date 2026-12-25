@@ -1,5 +1,5 @@
 //! A led server and the reader against each other over a real socket: what is
-//! asked, how often, and that nothing but a GET ever goes out.
+//! asked, how often, that reading only ever is a GET, and what a change sends.
 
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -16,6 +16,8 @@ const KEY: &str = "AAAAAAAAAAAAAAAAAAAAAA";
 struct Led {
     answers: Mutex<Vec<(u16, Value)>>,
     asked: Mutex<Vec<String>>,
+    /// the last body
+    sent: Mutex<Value>,
 }
 
 fn serve(led: Arc<Led>) -> String {
@@ -30,7 +32,20 @@ fn serve(led: Arc<Led>) -> String {
                     _ => break,
                 }
             }
-            let text = String::from_utf8_lossy(&got).to_string();
+            // a change has a body
+            let at = got.windows(4).position(|w| w == b"\r\n\r\n").map_or(got.len(), |p| p + 4);
+            let head = String::from_utf8_lossy(&got[..at]).to_lowercase();
+            let long: usize = head.split("content-length: ").nth(1).and_then(|l| l.lines().next()?.trim().parse().ok()).unwrap_or(0);
+            while got.len() < at + long {
+                match s.read(&mut buf) {
+                    Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                    _ => break,
+                }
+            }
+            if long > 0 {
+                *led.sent.lock().unwrap() = serde_json::from_slice(&got[at..]).unwrap_or_default();
+            }
+            let text = String::from_utf8_lossy(&got[..at]).to_string();
             let signed = text.to_lowercase().contains(&format!("authorization: bearer {}", KEY.to_lowercase()));
             led.asked.lock().unwrap().push(format!("{}{}", text.lines().next().unwrap_or(""), if signed { "" } else { " (no key)" }));
             let (status, body) = led.answers.lock().unwrap().remove(0);
@@ -101,6 +116,23 @@ fn only_what_changed_is_asked_for_and_only_with_get() {
     assert_eq!(balance(), Some(-500));
     assert!(fetch::due(&conn, now() + 31 * 60_000).is_empty(), "a server that is down is left alone longer");
     assert!(!std::fs::read_to_string(home.join("data/fetch_status.json")).unwrap().contains(KEY));
+
+    // a change: only an expense of a group that is held, in one request, and a refusal in led's words
+    let link = fetch::led::Link::parse(&format!("http://{at}/u/{KEY}")).unwrap();
+    let held = BTreeMap::from([("flat".to_string(), 6)]);
+    let change = |ops: Value| fetch::led::change(&link, &held, ops.as_array().unwrap()).map_err(|e| e.to_string());
+    let put = json!({"op": "put_entry", "group": "flat", "entry": dinner("3", 700)});
+    answers(vec![(200, json!({"groups": [], "gone": [], "refused": []})), (200, json!({"refused": [{"i": 0, "why": "Choose who paid"}]})), (401, json!({})), (502, json!({}))]);
+    asked();
+    assert_eq!(change(json!([put])), Ok(()));
+    assert_eq!(*led.sent.lock().unwrap(), json!({"since": {"flat": 6}, "ops": [put]}));
+    assert_eq!(change(json!([put])).unwrap_err(), "Choose who paid");
+    assert!(change(json!([put])).unwrap_err().contains("doesn't work any more") && change(json!([put])).unwrap_err().contains("HTTP 502"));
+    assert_eq!(asked(), vec!["POST /api/sync HTTP/1.1".to_string(); 4]);
+    for no in [json!([]), json!([{"op": "leave", "group": "flat"}]), json!([{"op": "del_entry", "group": "other", "entry": "3"}]), json!([put, {"op": "put_group", "group": "flat"}])] {
+        assert!(change(no).unwrap_err().contains("your own groups"));
+    }
+    assert!(asked().is_empty(), "and nothing else is even sent");
 
     // the test before a link is saved
     answers(vec![ok(json!([group(6, true, "bo", json!([]))]))]);

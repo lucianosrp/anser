@@ -108,10 +108,20 @@ cargo test --locked
   accounts and pockets, the currency mix, cash over time, net cashflow per
   month (in up, out down), and what you're owed (deposits, shared groups or
   else the partner, reimbursements; the same card Overview's tile opens). A
-  shared group opens a sheet: the balance, its months as a chart, and every
-  entry that moved it with the balance after. An account with no
+  shared group opens the Shared page. An account with no
   activity for a year can be marked closed: what its last export left in it
   then no longer counts (`user_settings.closed`; Undo brings it back).
+- **Shared:** your [led](https://github.com/lucianosrp/led) groups, with a
+  client's whole job. The page is in the sidebar only when a led link is set
+  (Settings, Data sources, or the setup). The balance and who pays whom, what
+  each month cost with your part of it, the balance over time, and every
+  expense by month, searched as you type (every word has to match a title,
+  person, amount or month). Add, change or delete an expense, a payment or
+  money in: any currency, with what your bank charged when you know it; split
+  the group's usual way, equally, by shares or by amounts; repeated by itself.
+  It is read from the local copy, so it works offline; a change needs the
+  server, which passes it on to led (`POST /api/shared`) and keeps the link to
+  itself.
 - **Investments, with Broker folded in**. An account picker (All, Broker, FlexInvest,
   Crypto, Revolut) over six tabs, every tab reading the picked account; the
   Broker key opens it on the broker. Overview: everything against the
@@ -351,7 +361,9 @@ Glass's transparent window. The web build
 - `src/fmt.rs`, `src/logo.rs`, `src/category.rs`: shared formatting, logo matching and category icons.
 - `src/pages/`: one file per page;
   Investments is a folder (`invest/`: the model computed once per load, a
-  file per tab, the shared table and steppers).
+  file per tab, the shared table and steppers), and so is Shared (`shared/`:
+  the page, and the sheet an expense is written in; what they count is
+  `anser_core::shared`).
 
 NSH notes worth knowing:
 

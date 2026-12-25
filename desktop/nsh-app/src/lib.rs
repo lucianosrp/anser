@@ -95,7 +95,7 @@ struct Ui {
     growth: Signal<Growth>,
     zoom: Signal<f32>,
     txn: pages::transactions::Txn,
-    owed: pages::owed::Owed,
+    shared: pages::shared::Shared,
     spend: pages::spending::Spend,
     bud: pages::budgets::Bud,
     subs: pages::subscriptions::Subs,
@@ -134,7 +134,7 @@ impl Ui {
             self.set.mcp.forget();
         }
         self.txn.close();
-        self.owed.close();
+        self.shared.close();
         // the old Broker page: Investments with the broker picked
         let p = match p {
             Page::Broker => {
@@ -229,7 +229,7 @@ impl Ui {
     }
 
     fn may_show(self) -> bool {
-        let open = self.wiz.open.get_untracked() || self.txn.is_open() || self.owed.is_open() || self.palette.is_open() || self.shell.sheet_open();
+        let open = self.wiz.open.get_untracked() || self.txn.is_open() || self.shared.is_open() || self.palette.is_open() || self.shell.sheet_open();
         schedule::may_show(self.page.get_untracked(), open)
     }
 
@@ -437,7 +437,7 @@ pub fn App() -> impl IntoElement {
     set_color_scheme(theme::appearance(&cfg.mode));
     fmt::set_private(cfg.privacy);
     logo::set_on(cfg.logos);
-    let page = signal(Page::Overview);
+    let page = signal(Page::first());
     let zoom_signal = signal(zoom::get());
     let set = pages::settings::Set::new();
     let ui = Ui {
@@ -447,7 +447,7 @@ pub fn App() -> impl IntoElement {
         growth: signal(Growth::default()),
         zoom: zoom_signal,
         txn: pages::transactions::Txn::new(page),
-        owed: pages::owed::Owed::new(),
+        shared: pages::shared::Shared::new(),
         spend: pages::spending::Spend::new(),
         bud: pages::budgets::Bud::new(),
         subs: pages::subscriptions::Subs::new(),
@@ -536,11 +536,11 @@ pub fn App() -> impl IntoElement {
                     .child(main(ui))
                     .when(compact, |v| v.child(shell::tab_bar(ui)))
                     .child(accounts_menu::add_sheet(ui))
-                    .child(pages::owed::detail(ui.owed, move || {
+                    .child(pages::shared::detail(ui.shared, move || {
                         // tracked: privacy masks what the sheet says too
                         let _ = ui.private.get();
-                        ui.store.get().and_then(Result::ok)
-                    }))
+                        ui.store.get_untracked().and_then(Result::ok)
+                    }, Rc::new(move || ui.sync_now())))
                     .child(pages::upload::drag_overlay(ui.up.over))
                     // last, so it paints over the page
                     .child(ui.dl.banner(
@@ -623,6 +623,7 @@ fn show(ui: Ui, s: Result<Rc<Store>, Missing>) {
         ui.bud.budgets.set(st.budgets.clone());
         ui.cf.load(st.calendar.clone());
         ui.inv.load(&st.bundle);
+        ui.shared.load(&st.bundle);
     }
     // an empty server (no data, no configured source, onboarding not done): the wizard, once
     if let Ok(st) = &s {
@@ -773,6 +774,7 @@ fn failing(s: &store::Store) -> Vec<anser_core::capabilities::CapSource> {
 fn trouble_card(ui: Ui, s: &store::Store, p: Page) -> Option<AnyElement> {
     let on_page = |group: &str| match p {
         Page::Overview => true,
+        Page::Shared => group == "shared",
         Page::Investments => !matches!(group, "banks" | "shared"),
         Page::Banks => matches!(group, "banks" | "shared"),
         Page::Broker => group == "broker",
@@ -889,12 +891,13 @@ fn main(ui: Ui) -> View {
                     ui.inv.tab.set(pages::invest::Tab::Habits);
                     ui.inv.show(None);
                     ui.go(Page::Investments);
-                }), ui.growth, ui.owed),
+                }), ui.growth, open_group(ui, s)),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
-                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload)), std::rc::Rc::new(move || ui.sync_now()), ui.owed),
+                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload)), std::rc::Rc::new(move || ui.sync_now()), open_group(ui, s)),
+                Page::Shared => pages::shared::render(s, ui.shared, std::rc::Rc::new(move || ui.sync_now())),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
                 Page::Settings => settings_page(ui, Some(s)),
                 Page::Doctor => doctor_page(ui),
@@ -928,6 +931,16 @@ fn main(ui: Ui) -> View {
             vec![scroll().key(p.label()).flex_1().min_w(px(0.0)).child(page.w_full().min_w(px(0.0))).into_element()]
         }
     }))
+}
+
+/// Opens a shared group on its page, when the server has that.
+fn open_group(ui: Ui, s: &Store) -> pages::owed::Open {
+    Page::Shared.visible_with(&anser_core::capabilities::Capabilities::of(&s.bundle)).then(|| -> Rc<dyn Fn(String)> {
+        Rc::new(move |group| {
+            ui.shared.show(group);
+            ui.go(Page::Shared);
+        })
+    })
 }
 
 fn settings_page(ui: Ui, s: Option<&Rc<store::Store>>) -> Vec<AnyElement> {

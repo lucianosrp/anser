@@ -179,11 +179,14 @@ pub struct Axis {
     pub format: fn(f64) -> String,
     /// rows labelled under the plot; empty: the ends and three between
     pub ticks: Vec<usize>,
+    /// straight from point to point: a smooth curve swings past the points,
+    /// which on a balance draws a debt nobody had
+    pub straight: bool,
 }
 
 impl Default for Axis {
     fn default() -> Self {
-        Axis { zero: true, log: false, format: fmt::compact, ticks: Vec::new() }
+        Axis { zero: true, log: false, format: fmt::compact, ticks: Vec::new(), straight: false }
     }
 }
 
@@ -223,6 +226,7 @@ pub fn lines(labels: Vec<String>, lines: Vec<Line>, dots: Option<(Vec<f64>, Vec<
     let label_class = format!("text-{} text-muted-foreground", crate::zoom::class_px(11.));
     let format = axis.format;
     let log = axis.log;
+    let curve = if axis.straight { Curve::Linear } else { Curve::Natural };
     let hovered = signal(None::<u32>);
     let accessibility = accessibility.to_owned();
     let draw = move |w: f32| -> AnyElement {
@@ -249,9 +253,9 @@ pub fn lines(labels: Vec<String>, lines: Vec<Line>, dots: Option<(Vec<f64>, Vec<
     for (k, (color, width, fill)) in specs.iter().enumerate() {
         let key = format!("l{k}");
         if *fill {
-            chart = chart.child(area().y1(RowAccessor::key(key.clone())).curve(Curve::Natural).fill_color(color.opacity(0.14)));
+            chart = chart.child(area().y1(RowAccessor::key(key.clone())).curve(curve).fill_color(color.opacity(0.14)));
         }
-        chart = chart.child(line().y(RowAccessor::key(key)).curve(Curve::Natural).stroke_color(*color).stroke_width(px(*width)));
+        chart = chart.child(line().y(RowAccessor::key(key)).curve(curve).stroke_color(*color).stroke_width(px(*width)));
     }
     if let Some(c) = dots_color {
         chart = chart.child(dot().value(RowAccessor::key("dv")).r(DotRadius::Row(RowAccessor::key("dr"))).fill_color(c.opacity(0.75)));
