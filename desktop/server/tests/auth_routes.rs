@@ -158,7 +158,7 @@ fn pairing_login_sources_settings() {
 
     // sources: the catalog, a refused trading key, a saved read-only key
     let (s, _, b) = call("GET", "/api/sources/catalog", auth_h, None);
-    assert_eq!((s, js(&b)["api"].as_array().unwrap().len()), (200, 3));
+    assert_eq!((s, js(&b)["api"].as_array().unwrap().len()), (200, 4));
     assert_eq!(call("PUT", "/api/sources/binance/secret", &[], Some(json!({}))).0, 401, "secret routes always need a device");
     let trading = format!("{SECRET}TRADE");
     let (s, _, b) = call("PUT", "/api/sources/binance/secret", auth_h,
@@ -200,6 +200,16 @@ fn pairing_login_sources_settings() {
     assert_eq!((s, js(&b)["ok"].clone()), (200, json!(true)));
     assert_eq!(call("DELETE", "/api/sources/binance/secret", auth_h, None).0, 200);
     assert_eq!(anser_engine::config::env("BINANCE_API_SECRET"), None);
+    // shared expenses: removing the link takes the balance it kept with it
+    let conn = anser_engine::db::open().unwrap();
+    anser_engine::shared::take(&conn, "https://led.example", &json!({"gone": [], "digits": {"HKD": 2}, "groups": [{
+        "id": "flat", "name": "Flat", "currency": "HKD", "rev": 1, "me": "ann", "full": true, "members": [{"id": "ann", "name": "Ann"}, {"id": "bo", "name": "Bo"}],
+        "entries": [{"id": "1", "kind": "expense", "title": "Rent", "amount": 5000, "currency": "HKD", "date": "2026-01-05", "by": "ann", "total": 5000,
+                     "owed": {"bo": 5000}, "added_at": 1_767_657_600}]}]})).unwrap();
+    let owed = || js(&call("GET", "/api/export.json", auth_h, None).2)["receivables"].clone();
+    assert_eq!((owed()["shared"][0]["native_amount"].clone(), owed()["shared"][0]["people"][0].clone()), (json!(50.0), json!("Bo")));
+    assert_eq!(call("DELETE", "/api/sources/led/secret", auth_h, None).0, 200);
+    assert_eq!(owed().get("shared"), None);
 
     // the auth mode switch is admin-only, and takes effect at once
     let (s, _, _) = call("POST", "/api/admin/auth-mode", auth_h, Some(json!({"mode": "writes"})));

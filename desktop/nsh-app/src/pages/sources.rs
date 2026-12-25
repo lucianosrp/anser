@@ -410,7 +410,7 @@ pub fn render(src: Src, changed: Rc<dyn Fn()>, fetch: Rc<dyn Fn()>, fetching: bo
         .child(ui::section("API sources", "keys the server fetches with"))
         .when(any, |d| d.child(view().flex_row().flex_wrap().items_center().gap(px(10.0))
             .child(ui::button(if fetching { "Fetching…" } else { "Fetch now" }, Some("rotate-cw"), Btn::Outline, move || fetch()))
-            .child(ui::caption_wrap("Asks every source for new data. The server also does it by itself once a day.").flex_1().min_w(px(220.0)))))
+            .child(ui::caption_wrap("Asks every source for new data. The server also does it by itself: once a day, shared expenses every half hour.").flex_1().min_w(px(220.0)))))
         .child(list)
         .when_some(accounts(src, changed), |d, a| d.child(ui::section("Account countries", "where each account is, for trips")).child(a))
 }

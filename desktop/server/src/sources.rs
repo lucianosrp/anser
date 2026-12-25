@@ -16,10 +16,11 @@ use anser_engine::{config, secrets};
 use anser_engine::fetch::status::{self, SourceStatus};
 
 /// The API sources, their labels and the .env keys each reads.
-const API: [(&str, &str, &[&str]); 3] = [
+const API: [(&str, &str, &[&str]); 4] = [
     ("ibkr", "IBKR Flex", &["IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID"]),
     ("binance", "Binance", &["BINANCE_API_KEY", "BINANCE_API_SECRET"]),
     ("okx", "OKX", &["OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE"]),
+    ("led", "Shared expenses (led)", &["LED_LINK"]),
 ];
 
 /// `hints`: give each key's last 4 characters (a paired device asks).

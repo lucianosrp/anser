@@ -106,8 +106,10 @@ cargo test --locked
   `ANSER_DESKTOP_CALENDAR` names (budgets likewise), never your own.
 - **Banks:** the tiles, a banner when an export is stale, each bank's
   accounts and pockets, the currency mix, cash over time, net cashflow per
-  month (in up, out down), and what you're owed (deposits, the partner,
-  reimbursements; the same card Overview's tile opens). An account with no
+  month (in up, out down), and what you're owed (deposits, shared groups or
+  else the partner, reimbursements; the same card Overview's tile opens). A
+  shared group opens a sheet: the balance, its months as a chart, and every
+  entry that moved it with the balance after. An account with no
   activity for a year can be marked closed: what its last export left in it
   then no longer counts (`user_settings.closed`; Undo brings it back).
 - **Investments, with Broker folded in**. An account picker (All, Broker, FlexInvest,

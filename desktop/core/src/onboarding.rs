@@ -112,22 +112,28 @@ pub enum Group {
     Banks,
     Investments,
     Crypto,
+    Shared,
 }
 
 impl Group {
-    pub const ALL: [Group; 3] = [Group::Banks, Group::Investments, Group::Crypto];
+    pub const ALL: [Group; 4] = [Group::Banks, Group::Investments, Group::Crypto, Group::Shared];
 
     pub fn title(self) -> &'static str {
         match self {
             Group::Banks => "Banks",
             Group::Investments => "Investments",
             Group::Crypto => "Crypto",
+            Group::Shared => "Shared expenses",
         }
     }
 
-    /// An API source's catalog `group` (crypto, broker).
+    /// An API source's catalog `group` (crypto, broker, shared).
     pub fn of_api(group: &str) -> Group {
-        if group == "crypto" { Group::Crypto } else { Group::Investments }
+        match group {
+            "crypto" => Group::Crypto,
+            "shared" => Group::Shared,
+            _ => Group::Investments,
+        }
     }
 
     /// A file source's catalog `kind` (bank, card, fund_units, crypto_wallet).
@@ -607,10 +613,11 @@ mod tests {
     }
 
     #[test]
-    fn sources_group_under_banks_investments_crypto() {
-        assert_eq!(Group::ALL.map(Group::title), ["Banks", "Investments", "Crypto"]);
+    fn sources_group_under_their_headings() {
+        assert_eq!(Group::ALL.map(Group::title), ["Banks", "Investments", "Crypto", "Shared expenses"]);
         assert_eq!(Group::of_api("crypto"), Group::Crypto);
         assert_eq!(Group::of_api("broker"), Group::Investments);
+        assert_eq!(Group::of_api("shared"), Group::Shared);
         assert_eq!([("bank"), ("card"), ("fund_units"), ("crypto_wallet")].map(Group::of_file),
             [Group::Banks, Group::Banks, Group::Investments, Group::Crypto]);
     }

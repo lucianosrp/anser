@@ -95,6 +95,7 @@ struct Ui {
     growth: Signal<Growth>,
     zoom: Signal<f32>,
     txn: pages::transactions::Txn,
+    owed: pages::owed::Owed,
     spend: pages::spending::Spend,
     bud: pages::budgets::Bud,
     subs: pages::subscriptions::Subs,
@@ -133,6 +134,7 @@ impl Ui {
             self.set.mcp.forget();
         }
         self.txn.close();
+        self.owed.close();
         // the old Broker page: Investments with the broker picked
         let p = match p {
             Page::Broker => {
@@ -227,7 +229,7 @@ impl Ui {
     }
 
     fn may_show(self) -> bool {
-        let open = self.wiz.open.get_untracked() || self.txn.is_open() || self.palette.is_open() || self.shell.sheet_open();
+        let open = self.wiz.open.get_untracked() || self.txn.is_open() || self.owed.is_open() || self.palette.is_open() || self.shell.sheet_open();
         schedule::may_show(self.page.get_untracked(), open)
     }
 
@@ -445,6 +447,7 @@ pub fn App() -> impl IntoElement {
         growth: signal(Growth::default()),
         zoom: zoom_signal,
         txn: pages::transactions::Txn::new(page),
+        owed: pages::owed::Owed::new(),
         spend: pages::spending::Spend::new(),
         bud: pages::budgets::Bud::new(),
         subs: pages::subscriptions::Subs::new(),
@@ -533,6 +536,11 @@ pub fn App() -> impl IntoElement {
                     .child(main(ui))
                     .when(compact, |v| v.child(shell::tab_bar(ui)))
                     .child(accounts_menu::add_sheet(ui))
+                    .child(pages::owed::detail(ui.owed, move || {
+                        // tracked: privacy masks what the sheet says too
+                        let _ = ui.private.get();
+                        ui.store.get().and_then(Result::ok)
+                    }))
                     .child(pages::upload::drag_overlay(ui.up.over))
                     // last, so it paints over the page
                     .child(ui.dl.banner(
@@ -765,8 +773,8 @@ fn failing(s: &store::Store) -> Vec<anser_core::capabilities::CapSource> {
 fn trouble_card(ui: Ui, s: &store::Store, p: Page) -> Option<AnyElement> {
     let on_page = |group: &str| match p {
         Page::Overview => true,
-        Page::Investments => group != "banks",
-        Page::Banks => group == "banks",
+        Page::Investments => !matches!(group, "banks" | "shared"),
+        Page::Banks => matches!(group, "banks" | "shared"),
         Page::Broker => group == "broker",
         Page::Crypto => group == "crypto",
         _ => false,
@@ -881,12 +889,12 @@ fn main(ui: Ui) -> View {
                     ui.inv.tab.set(pages::invest::Tab::Habits);
                     ui.inv.show(None);
                     ui.go(Page::Investments);
-                }), ui.growth),
+                }), ui.growth, ui.owed),
                 Page::Spending => pages::spending::render(s, ui.spend, ui.txn),
                 Page::Budgets => pages::budgets::render(s, ui.bud),
                 Page::Subscriptions => pages::subscriptions::render(s, ui.subs, ui.txn),
                 Page::CashFlow => pages::cashflow::render(s, ui.cf, ui.txn),
-                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload)), std::rc::Rc::new(move || ui.sync_now())),
+                Page::Banks => pages::banks::render(&s.bundle, std::rc::Rc::new(move || ui.go(Page::Upload)), std::rc::Rc::new(move || ui.sync_now()), ui.owed),
                 Page::Travel => pages::travel::render(s, ui.trav, ui.txn),
                 Page::Settings => settings_page(ui, Some(s)),
                 Page::Doctor => doctor_page(ui),

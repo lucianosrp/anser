@@ -956,6 +956,9 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
     if has_table(&conn, "src", "txn_details") {
         conn.execute_batch(crate::details::SCHEMA)?;
     }
+    if has_table(&conn, "src", "shared_groups") {
+        conn.execute_batch(crate::shared::SCHEMA)?;
+    }
 
     let tx = conn.transaction()?;
     let c: &Connection = &tx;
@@ -964,7 +967,7 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
         "crypto_balance_snapshots", "fx_rates", "ibkr_trades", "ibkr_positions", "ibkr_cash", "ibkr_nav", "ibkr_cash_flows",
         "ibkr_income", "fund_subscriptions", "category_rules", "txn_overrides", "profile", "user_settings", "categories", "app_meta",
         "investment_accounts", "instruments", "bank_accounts", "bank_ledgers", "bank_days", "bank_rows",
-        "bank_hidden", "bank_renamed", "txn_details",
+        "bank_hidden", "bank_renamed", "txn_details", "shared_groups", "shared_entries",
     ].into_iter().collect();
     let src_tables = tables(c, "src")?;
     for t in &src_tables {
@@ -1012,6 +1015,18 @@ fn merge(a: &Archive, tree: &Tree, opts: ImportOpts, rep: &mut ImportReport) -> 
                   "ibkr_trades", "ibkr_nav", "ibkr_cash_flows", "ibkr_income", "fund_subscriptions", "txn_details"] {
         if has(table) && has_table(c, "main", table) {
             rep.tables.push(or_ignore(c, table, &[], "")?);
+        }
+    }
+    // shared groups come whole or not at all: a tree that reads them has them
+    // newer, and the next read brings either up to date
+    if has("shared_groups") {
+        let mine = crate::shared::any(c);
+        for table in ["shared_groups", "shared_entries"] {
+            rep.tables.push(if mine {
+                TableReport { table: table.into(), skipped: count(c, "src", table), ..Default::default() }
+            } else {
+                or_ignore(c, table, &[], "")?
+            });
         }
     }
     // the archive's names may belong to payments this tree has under another

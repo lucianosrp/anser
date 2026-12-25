@@ -73,13 +73,18 @@ impl SourceStatus {
     /// two, four ... up to a day, so a network hiccup costs an hour and an
     /// expired token doesn't hammer anyone.
     pub fn due_ms(&self, stored: Option<i64>) -> i64 {
-        let daily = self.last_ok_ms.or(stored).map_or(0, |t| t + EVERY_MS);
+        self.due_after(stored, EVERY_MS)
+    }
+
+    /// [`Self::due_ms`] for a source asked every `every` ms.
+    pub fn due_after(&self, stored: Option<i64>, every: i64) -> i64 {
+        let regular = self.last_ok_ms.or(stored).map_or(0, |t| t + every);
         let failed = self.runs.iter().rev().take_while(|r| !r.ok).count().max(self.last_error.is_some() as usize);
         let retry = match self.last_attempt_ms {
             Some(t) if failed > 0 => t + (HOUR_MS << (failed - 1).min(5)).min(EVERY_MS),
             _ => 0,
         };
-        daily.max(retry)
+        regular.max(retry)
     }
 
     /// Why there is no new data, in words: the last fetch failed and the last
@@ -233,6 +238,7 @@ mod tests {
         assert_eq!(SourceStatus::default().due_ms(None), 0, "never fetched: now");
         assert_eq!(SourceStatus::default().due_ms(Some(5 * H)), 29 * H, "from before the log");
         let mut s = SourceStatus { last_ok_ms: Some(0), last_attempt_ms: Some(0), runs: vec![run(true)], ..Default::default() };
+        assert_eq!(s.due_after(None, H / 2), H / 2, "a source asked more often");
         // another source's success, or a quick pull that moved the db, changes nothing
         assert_eq!(s.due_ms(Some(20 * H)), 24 * H);
         s.last_error = Some("ibkr: Flex SendRequest: error 1012: Token has expired.".into());

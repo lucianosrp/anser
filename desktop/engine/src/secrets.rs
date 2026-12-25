@@ -36,9 +36,9 @@ pub fn active_user() -> i64 {
 }
 
 /// Every key a source reads. Only these go through the store.
-pub const SECRET_KEYS: [&str; 9] = [
+pub const SECRET_KEYS: [&str; 10] = [
     "IBKR_FLEX_TOKEN", "IBKR_FLEX_QUERY_ID", "BINANCE_API_KEY", "BINANCE_API_SECRET", "OKX_API_KEY", "OKX_API_SECRET", "OKX_PASSPHRASE",
-    "ENABLE_BANKING_APP_ID", "ENABLE_BANKING_KEY",
+    "ENABLE_BANKING_APP_ID", "ENABLE_BANKING_KEY", "LED_LINK",
 ];
 
 const MAGIC: &[u8; 6] = b"FSEC1\n";

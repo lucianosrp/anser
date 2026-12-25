@@ -32,6 +32,7 @@ fn kind(k: &str) -> &'static str {
         "crypto_wallet" => "Crypto wallet",
         "exchange" => "Exchange",
         "broker" => "Broker",
+        "shared" => "Shared expenses",
         _ => "",
     }
 }

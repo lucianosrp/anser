@@ -63,7 +63,7 @@ pub fn parse(catalog: &Value) -> Vec<Source> {
         api: true,
         group: Group::of_api(e["group"].as_str().unwrap_or("")),
         kind: text(e, "kind"),
-        format: "Read-only API key".into(),
+        format: if e["kind"] == "shared" { "Personal link" } else { "Read-only API key" }.into(),
         how: steps(e),
         notes: String::new(),
         docs_url: e["docs_url"].as_str().filter(|u| !u.is_empty()).map(String::from),

@@ -9,6 +9,8 @@
 //!   and the bounded fan-out over every source's live balances
 //! * [`http`]   -- the one GET-only client (offline switch, no secret logging)
 //!
+//! * [`led`]    -- shared expenses: the groups the owner is in
+//!
 //! Connected banks are fetched here too ([`bankfeed::KEY`]); their client is
 //! crate::bankfeed's.
 //!
@@ -19,6 +21,7 @@ pub mod binance;
 pub mod fx;
 pub mod http;
 pub mod ibkr;
+pub mod led;
 pub mod live;
 pub mod okx;
 pub mod prices;
@@ -45,9 +48,13 @@ pub fn connected_apis() -> Vec<&'static str> {
     API_SOURCES.into_iter().filter(|key| entries.iter().any(|e| e.key == *key && e.fields.iter().all(|f| set(f.key)))).collect()
 }
 
-/// All there is to fetch: [`connected_apis`], and the banks when one answers.
+/// All there is to fetch: [`connected_apis`], shared expenses, and the banks
+/// when one answers.
 pub fn connected() -> Vec<&'static str> {
     let mut on = connected_apis();
+    if led::connected() {
+        on.push(led::KEY);
+    }
     if bankfeed::connected() {
         on.push(bankfeed::KEY);
     }
@@ -61,15 +68,19 @@ pub fn due(conn: &Connection, now_ms: i64) -> Vec<&'static str> {
         if *key == bankfeed::KEY {
             return bankfeed::due(now_ms); // each bank has its own clock
         }
+        let state = log.get(*key).cloned().unwrap_or_default();
+        if *key == led::KEY {
+            return state.due_after(None, led::EVERY_MS) <= now_ms;
+        }
         let Ok(stored) = crate::db::last_fetch_ms(conn, Some(key)) else { return false };
-        log.get(*key).cloned().unwrap_or_default().due_ms(stored) <= now_ms
+        state.due_ms(stored) <= now_ms
     }).collect()
 }
 
 /// Whether `key` was ever fetched: a quick refresh leaves the first, long
-/// fetch to the sync.
+/// fetch to the sync (shared expenses are read in a moment, the first time too).
 pub fn seen(conn: &Connection, key: &str) -> bool {
-    key == bankfeed::KEY || crate::db::last_fetch_ms(conn, Some(key)).ok().flatten().is_some()
+    key == bankfeed::KEY || key == led::KEY || crate::db::last_fetch_ms(conn, Some(key)).ok().flatten().is_some()
 }
 
 /// `fetch-crypto` for one source. Only Binance distinguishes a full walk.
@@ -80,6 +91,7 @@ pub fn fetch_source(conn: &Connection, key: &str, full: bool, log: Log) -> anyho
         "binance" => binance::fetch(conn, full, log),
         "okx" => okx::fetch(conn, log),
         "ibkr" => ibkr::fetch(conn, log),
+        led::KEY => led::fetch(conn, log),
         bankfeed::KEY => bankfeed::sync(conn, false, log),
         _ => anyhow::bail!("unknown source {key}"),
     };

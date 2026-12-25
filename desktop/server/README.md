@@ -605,9 +605,21 @@ so paying a deposit is not a drop in net worth:
   Outflows open a deposit, inflows refund it; a refund from a differently
   described payer closes the oldest open deposit in that currency. Balances
   never go below zero.
-- **Partner balance**: from the first row with `share < 1` onward, the
-  partner's part of shared bills, `(1 − share) × |amount|`, minus `Partner`
-  inflows plus `Partner` outflows.
+- **Shared groups** (`engine/src/shared.rs`, read by
+  `engine/src/fetch/led.rs`): a personal link to a
+  [led](https://github.com/lucianosrp/led) server (`LED_LINK`, Settings →
+  Data sources) brings in the groups the person is in, asked every 30 minutes
+  and by every sync, only for what changed. Each group's balance is what its
+  entries come to, in the group's currency and at today's rate in net worth;
+  the month-end history takes each month's rate. `shared[].changes` are the
+  newest 200 entries that moved it, with the effect and the balance after
+  each, and `added` when one was put in more than 3 days after its date.
+  Removing the link removes the groups. A group with no rate shows its own
+  currency and stays out of the total.
+- **Partner balance**, only while there is no shared group (the ledger says
+  who owes whom, transfers or not): from the first row with `share < 1`
+  onward, the partner's part of shared bills, `(1 − share) × |amount|`, minus
+  `Partner` inflows plus `Partner` outflows.
 - **Reimbursements**: `Office (reimbursed)` spend, year to date and trailing 12
   months, as information only (the refunds arrive inside salary).
 

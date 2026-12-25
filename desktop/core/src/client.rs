@@ -318,6 +318,7 @@ impl RefreshSource {
             "okx" => "OKX",
             "ibkr" => "IBKR",
             "prices" => "Prices",
+            "led" => "Shared expenses",
             other => other,
         }
     }

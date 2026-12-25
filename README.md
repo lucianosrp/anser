@@ -129,6 +129,7 @@ server, its API and CLI).
 | Binance | exchange | signed read-only API: key + secret |
 | OKX | exchange | signed read-only API: key + secret + passphrase |
 | Interactive Brokers | broker | Flex Web Service (a reporting token, cannot trade): token + query id |
+| Shared expenses (led) | shared expenses | your personal link; only ever read |
 <!-- sources:end -->
 
 Anything else with a table-shaped export: a format definition (TOML), from
@@ -160,8 +161,8 @@ find more in a file, the files it had read are read again, once.
   the base currency at monthly FX.
 - **Now**: live exchange balances and tickers, broker cash and positions;
   per holding the best mark wins: broker mark > index-proxy estimate > cost
-  basis. Money owed to you (deposits held, a partner's share of bills)
-  counts in net worth.
+  basis. Money owed to you (deposits held, a shared expense group's
+  balance, a partner's share of bills) counts in net worth.
 - **Offline**, everything falls back to the last snapshot with a stale
   badge. Pages never fail on a network error.
 

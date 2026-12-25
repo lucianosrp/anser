@@ -1,7 +1,9 @@
 //! Receivables: money the owner paid out but gets back. Deposits held (per counterparty + currency,
-//! refunds close the oldest open one), the partner's balance (their part of
-//! shared bills less what they paid back), and reimbursable office spend
-//! (information only); the rules are spelled out in desktop/server/README.md.
+//! refunds close the oldest open one), what shared expense groups say is owed
+//! (crate::shared: the balance, and every entry that moved it), else the
+//! partner's balance worked out from the bank rows (their part of shared bills
+//! less what they paid back), and reimbursable office spend (information
+//! only); the rules are spelled out in desktop/server/README.md.
 
 use std::sync::OnceLock;
 
@@ -10,7 +12,9 @@ use regex::Regex;
 use serde_json::{json, Value};
 
 use super::fx::{current_fx_rates, get_rate, Rates};
-use super::{next_month, num, title_case, r2, take_chars, ym_of, Ctx};
+use super::{month_start, next_month, num, title_case, r2, take_chars, ym_of, Ctx};
+
+use crate::shared::{self, Group};
 
 pub use super::store::BankRow as Row;
 
@@ -216,7 +220,73 @@ pub fn reimbursable_spend(rows: &[Row], rates: &Rates, today: NaiveDate, categor
                     shown for information, not counted in net worth"})
 }
 
+/// The newest changes a group is sent with; all of them are in the db.
+const CHANGES: usize = 200;
+/// An entry put in this long after its day says when it was: the balance moved
+/// then, not on that day.
+const LATE_DAYS: i64 = 3;
+
+/// A shared expense group as the pages show it: what it owes the owner (they
+/// owe it: negative), at each month's end, and the changes that made it so,
+/// newest first, each with the balance after it.
+fn shared_group(g: &Group, rate: Option<f64>, today: NaiveDate) -> Value {
+    let name = |m: &str| g.people.get(m).cloned().unwrap_or_default();
+    let mut after = 0;
+    let mut months: Vec<(String, i64)> = Vec::new();
+    let mut changes: Vec<Value> = Vec::with_capacity(g.moves.len());
+    for m in &g.moves {
+        after += m.effect;
+        let ym = take_chars(&m.date, 7);
+        match months.last_mut() {
+            Some(last) if last.0 == ym => last.1 = after,
+            _ => months.push((ym.to_string(), after)),
+        }
+        let added = chrono::DateTime::from_timestamp(m.added_at, 0).map(|t| t.date_naive());
+        let late = added.filter(|a| m.date.parse::<NaiveDate>().is_ok_and(|d| (*a - d).num_days() > LATE_DAYS));
+        changes.push(json!({
+            "date": m.date, "added": late.map(|d| d.to_string()), "kind": m.kind, "title": m.title,
+            "by": (m.payer != g.me).then(|| name(&m.payer)), "amount": num(r2(m.amount)), "currency": m.currency,
+            "effect": num(g.money(m.effect)), "after": num(g.money(after))}));
+    }
+    let total = changes.len();
+    changes.reverse();
+    changes.truncate(CHANGES);
+    let native = g.money(after);
+    json!({
+        "key": g.id, "name": g.name, "emoji": g.emoji, "currency": g.currency,
+        "people": g.people.iter().filter(|(m, _)| **m != g.me).map(|(_, n)| n).collect::<Vec<_>>(),
+        "native_amount": num(native), "amount_hkd": num(rate.map_or(0.0, |r| r2(native * r))), "no_fx": rate.is_none(),
+        "url": g.url, "trouble": g.trouble,
+        "months": every_month(&months, today).into_iter().map(|(ym, b)| json!([ym, num(g.money(b))])).collect::<Vec<_>>(),
+        "changes": changes, "changes_total": total,
+    })
+}
+
+/// (month, balance at its end) for every month from the first (ten years back
+/// at most) to this one: a month without entries keeps the balance before it.
+/// An entry dated ahead counts now, as it does in the group.
+fn every_month(moved: &[(String, i64)], today: NaiveDate) -> Vec<(String, i64)> {
+    let Some(mut m) = moved.first().and_then(|(ym, _)| format!("{ym}-01").parse::<NaiveDate>().ok()) else { return vec![] };
+    let now = ym_of(today);
+    m = m.max(month_start(today) - chrono::Duration::days(3650));
+    m = month_start(m);
+    let mut out = Vec::new();
+    loop {
+        let ym = ym_of(m);
+        if ym >= now {
+            out.push((now, moved.last().map_or(0, |l| l.1)));
+            return out;
+        }
+        let upto = moved.partition_point(|(x, _)| *x <= ym);
+        out.push((ym, moved[upto - 1].1));
+        m = next_month(m);
+    }
+}
+
 struct Loaded {
+    /// they have the balance between the people in them, so none is worked
+    /// out from the bank rows
+    shared: Vec<Group>,
     deposit: Vec<Row>,
     partner: Vec<Row>,
     office: Vec<Row>,
@@ -225,21 +295,23 @@ struct Loaded {
     reimbursed_name: String,
 }
 
-/// Any row a receivable comes from (deposits held, a partner's share, spend
-/// to be reimbursed): the Owed page and the receivables tiles need one.
+/// Anything a receivable comes from (deposits held, a shared group, a partner's
+/// share, spend to be reimbursed): the Owed page and the receivables tiles need one.
 pub fn has_rows(ctx: &Ctx) -> bool {
-    load(ctx).is_ok_and(|l| !(l.deposit.is_empty() && l.partner.is_empty() && l.office.is_empty()))
+    shared::any(ctx.conn) || load(ctx).is_ok_and(|l| !(l.deposit.is_empty() && l.partner.is_empty() && l.office.is_empty()))
 }
 
 fn load(ctx: &Ctx) -> anyhow::Result<Loaded> {
     let bank = ctx.bank();
     let flags = ctx.flags();
     let pick = |f: &dyn Fn(&Row) -> bool| bank.iter().filter(|b| f(b)).cloned().collect::<Vec<Row>>();
+    let shared = shared::groups(ctx.conn);
     Ok(Loaded {
         deposit: pick(&|b| b.category.as_deref().is_some_and(|c| flags.is_deposit(c))),
-        partner: pick(&|b| {
+        partner: if !shared.is_empty() { vec![] } else { pick(&|b| {
             b.category.as_deref().is_some_and(|c| flags.is_partner(c)) || (b.share.is_some_and(|s| s < 1.0) && b.amount.is_some_and(|a| a < 0.0))
-        }),
+        }) },
+        shared,
         office: pick(&|b| b.category.as_deref().is_some_and(|c| flags.is_reimbursable(c))),
         partner_cats: bank.iter().filter_map(|b| b.category.as_deref()).filter(|c| flags.is_partner(c)).map(String::from).collect(),
         reimbursed_name: flags.reimbursed_name(),
@@ -282,16 +354,23 @@ pub fn compute(ctx: &Ctx, fx_now: Option<&[(String, f64)]>) -> anyhow::Result<Va
         .collect();
     deposits.sort_by(|a, b| a.0.cmp(&b.0));
     let partner = partner_balance(&rows.partner, &rates, None, &|c| rows.partner_cats.contains(c));
+    let shared: Vec<Value> = rows.shared.iter().map(|g| shared_group(g, now_rate(&g.currency).filter(|r| *r != 0.0), today)).collect();
+    let shared_hkd = r2(shared.iter().fold(0.0, |a, g| a + g["amount_hkd"].as_f64().unwrap_or(0.0)));
     let deposits_hkd = r2(deposits.iter().fold(0.0, |a, d| a + d.2));
     let p_amt = partner.get("amount_hkd").and_then(Value::as_f64).unwrap_or(0.0);
-    Ok(json!({
+    let mut out = json!({
         "as_of": today.to_string(),
-        "total_hkd": num(r2(deposits_hkd + p_amt)),
+        "total_hkd": num(r2(deposits_hkd + shared_hkd + p_amt)),
         "deposits_hkd": num(deposits_hkd),
         "deposits": deposits.into_iter().map(|d| d.1).collect::<Vec<_>>(),
         "partner": partner,
         "reimbursements": reimbursable_spend(&rows.office, &rates, today, &rows.reimbursed_name),
-    }))
+    });
+    if !shared.is_empty() {
+        out["shared_hkd"] = num(shared_hkd);
+        out["shared"] = json!(shared);
+    }
+    Ok(out)
 }
 
 /// (key, label, currency, native, hkd) net-worth rows.
@@ -308,6 +387,9 @@ pub fn by_source(rec: &Value, base: &str) -> Vec<(String, String, String, f64, f
                 .collect()
         })
         .unwrap_or_default();
+    for g in rec["shared"].as_array().into_iter().flatten().filter(|g| f(g, "native_amount") != 0.0) {
+        out.push((format!("shared_{}", s(g, "key")), format!("Shared · {}", s(g, "name")), s(g, "currency"), f(g, "native_amount"), f(g, "amount_hkd")));
+    }
     let p = f(&rec["partner"], "amount_hkd");
     if p.abs() > 0.005 {
         out.push(("partner_balance".into(), "Partner balance".into(), base.to_string(), p, p));
@@ -315,15 +397,16 @@ pub fn by_source(rec: &Value, base: &str) -> Vec<(String, String, String, f64, f
     out
 }
 
-/// Receivables at each month's end (deposits at
+/// Receivables at each month's end (deposits and shared groups at
 /// that month's rate, the partner balance at each row's own rate).
 pub fn monthly_hkd(ctx: &Ctx, months: &[NaiveDate]) -> anyhow::Result<Vec<f64>> {
     let rows = load(ctx)?;
-    if rows.deposit.is_empty() && rows.partner.is_empty() {
+    if rows.deposit.is_empty() && rows.partner.is_empty() && rows.shared.is_empty() {
         return Ok(vec![0.0; months.len()]);
     }
     let rates = ctx.rates();
     let returned = returns(ctx);
+    let this_month = ym_of(ctx.today);
     Ok(months
         .iter()
         .map(|m| {
@@ -333,7 +416,10 @@ pub fn monthly_hkd(ctx: &Ctx, months: &[NaiveDate]) -> anyhow::Result<Vec<f64>> 
                 .iter()
                 .fold(0.0, |a, s| a + s.native * rates.rate(&s.currency, &ym));
             let p = partner_balance(&rows.partner, &rates, Some(&end), &|c| rows.partner_cats.contains(c))["amount_hkd"].as_f64().unwrap_or(0.0);
-            r2(dep + p)
+            // this month as it is now, an entry dated ahead included
+            let until = (ym < this_month).then_some(end.as_str());
+            let shared = rows.shared.iter().fold(0.0, |a, g| a + g.money(g.balance(until)) * rates.rate(&g.currency, &ym));
+            r2(dep + shared + p)
         })
         .collect())
 }
@@ -360,6 +446,47 @@ mod tests {
         let once = vec![back[0].clone(), back[0].clone()];
         assert_eq!(without_returned(vec![deposit("2026-01-03"), deposit("2026-01-05")], &once, "2026-07-01").len(), 0, "each return closes one");
         assert_eq!(without_returned(vec![deposit("2026-01-03")], &once, "2026-07-01").len(), 0);
+    }
+
+    #[test]
+    fn a_shared_group_has_the_balance_and_its_changes() {
+        use crate::shared::tests::{answer, entry, group, URL};
+        let c = db::memory().unwrap();
+        // a shared bill of their own bank rows, which would make a partner balance
+        db::insert_bank_transactions(&c, &[NewBankTxn {
+            source: "n26".into(), account: "main".into(), currency: "HKD".into(), txn_date: "2026-01-02".into(), amount: Some(-1000.0), balance: None,
+            description: "RENT".into(), raw_hash: "rent".into(), source_file: "f.csv".into(), ingested_at: 1,
+        }]).unwrap();
+        c.execute("UPDATE bank_transactions SET category = 'Rent', share = 0.6", []).unwrap();
+        c.execute("INSERT INTO fx_rates(base, quote, month, rate, fetched_at) VALUES ('GBP','HKD','2026-01-01',10,1),('GBP','HKD','2026-02-01',11,1)", []).unwrap();
+        let mut ctx = Ctx::offline(&c);
+        ctx.today = "2026-03-20".parse().unwrap();
+        let fx = [("GBP".to_string(), 12.0)];
+        assert_eq!(compute(&ctx, Some(&fx)).unwrap()["partner"]["amount_hkd"], 400.0, "no group: worked out from the rows");
+
+        let mut late = entry("3", "2026-01-20", "expense", "ann", 1000, json!({"ann": 0, "bo": 1000}));
+        late["added_at"] = json!(1_773_964_800); // 20 Mar 2026
+        let mut on_time = entry("1", "2026-01-05", "expense", "ann", 4000, json!({"ann": 2000, "bo": 2000}));
+        on_time["added_at"] = json!(1_767_657_600); // 6 Jan 2026
+        let ahead = entry("4", "2026-04-02", "payment", "bo", 500, json!({"ann": 500}));
+        crate::shared::take(&c, URL, &answer(vec![group(3, true, vec![on_time, late, ahead])], vec![])).unwrap();
+        let ctx = { let mut x = Ctx::offline(&c); x.today = ctx.today; x };
+        let v = compute(&ctx, Some(&fx)).unwrap();
+        assert_eq!((v["total_hkd"].as_f64(), v["partner"]["amount_hkd"].as_f64()), (Some(300.0), Some(0.0)), "the group alone says it");
+        let g = &v["shared"][0];
+        assert_eq!((g["native_amount"].as_f64(), g["people"].clone(), g["no_fx"].clone()), (Some(25.0), json!(["Bo"]), json!(false)));
+        assert_eq!(g["months"], json!([["2026-01", 30.0], ["2026-02", 30.0], ["2026-03", 25.0]]));
+        let line = |i: usize| (g["changes"][i]["effect"].as_f64().unwrap(), g["changes"][i]["after"].as_f64().unwrap());
+        assert_eq!((line(0), line(1), line(2)), ((-5.0, 25.0), (10.0, 30.0), (20.0, 20.0)), "newest first, with the balance after each");
+        assert_eq!((g["changes"][0]["by"].as_str(), g["changes"][1]["by"].as_str()), (Some("Bo"), None));
+        assert_eq!((g["changes"][1]["added"].as_str(), g["changes"][2]["added"].as_str()), (Some("2026-03-20"), None), "put in much later than its day");
+        assert_eq!(by_source(&v, "HKD"), [("shared_flat".to_string(), "Shared · Flat".to_string(), "GBP".to_string(), 25.0, 300.0)]);
+        assert!(has_rows(&ctx));
+        let months: Vec<NaiveDate> = ["2025-12-01", "2026-01-01", "2026-02-01", "2026-03-01"].iter().map(|d| d.parse().unwrap()).collect();
+        assert_eq!(monthly_hkd(&ctx, &months).unwrap(), [0.0, 300.0, 330.0, 275.0], "each month's end at its own rate");
+        // no rate for it: named, not guessed
+        let v = compute(&ctx, Some(&[])).unwrap();
+        assert_eq!((v["shared"][0]["no_fx"].clone(), v["shared"][0]["native_amount"].as_f64(), v["total_hkd"].as_f64()), (json!(true), Some(25.0), Some(0.0)));
     }
 
     fn conn_with_deposit() -> rusqlite::Connection {

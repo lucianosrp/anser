@@ -75,8 +75,8 @@ impl Lag {
 }
 
 /// The order the groups are shown in.
-pub const GROUPS: [(&str, &str); 5] =
-    [("banks", "Banks"), ("cards", "Cards"), ("funds", "Funds"), ("crypto", "Crypto"), ("broker", "Broker")];
+pub const GROUPS: [(&str, &str); 6] =
+    [("banks", "Banks"), ("cards", "Cards"), ("funds", "Funds"), ("crypto", "Crypto"), ("broker", "Broker"), ("shared", "Shared expenses")];
 
 fn date(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()
@@ -103,7 +103,7 @@ pub fn tracks(caps: &Capabilities, ledger: &Ledger) -> Vec<Track> {
     let mut out = Vec::new();
     for s in caps.sources.iter().filter(|s| s.has_data) {
         let (Some(first), Some(last_row)) = (s.first.as_deref().and_then(date), s.last.as_deref().and_then(date)) else { continue };
-        let api = s.linked || matches!(s.kind.as_str(), "exchange" | "broker");
+        let api = s.linked || s.is_api();
         // an API source covers up to its last sync, even with nothing new
         let last = if api { s.last_sync.and_then(ms_date).map_or(last_row, |d| d.max(last_row)) } else { last_row };
         // holes only mean something for statements: an exchange, a wallet or
