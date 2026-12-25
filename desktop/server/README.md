@@ -604,7 +604,9 @@ so paying a deposit is not a drop in net worth:
   account number in the description, else its first words) and currency.
   Outflows open a deposit, inflows refund it; a refund from a differently
   described payer closes the oldest open deposit in that currency. Balances
-  never go below zero.
+  never go below zero. A row with a `share` counts for the owner's part only
+  (`override ID Deposit --share 0.5`): the rest is what the others owe, or
+  paid, in the shared group.
 - **Shared groups** (`engine/src/shared.rs`, read by
   `engine/src/fetch/led.rs`): a personal link to a
   [led](https://github.com/lucianosrp/led) server (`LED_LINK`, Settings →

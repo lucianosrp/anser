@@ -14,7 +14,7 @@ use crate::ui::{self, Btn, Tile, sp, ts};
 use crate::zoom::px;
 use crate::{fmt, icon};
 
-pub const EXPLAIN: &str = "Money that is yours but not in your accounts: deposits held by a landlord (until refunded) and what your shared expense groups say you are owed, less what you owe in them. Without a shared group it counts a partner's unpaid part of shared bills instead. It counts in net worth, not in cash. Office costs the employer repays inside salary are not included, because the data can't tell which are still outstanding.";
+pub const EXPLAIN: &str = "Money that is yours but not in your accounts: deposits held by a landlord (your part of them, until refunded) and what your shared expense groups say you are owed, less what you owe in them. Without a shared group it counts a partner's unpaid part of shared bills instead. It counts in net worth, not in cash. Office costs the employer repays inside salary are not included, because the data can't tell which are still outstanding.";
 
 /// How many changes the sheet starts with, and how many more a press adds.
 const SHOWN: usize = 40;
@@ -191,6 +191,13 @@ fn group_line(g: &Value, several: bool, last: bool, owed: Owed) -> View {
         .child(icon::icon("chevron-right", 14.0).flex_shrink_0().text_color(nsh_base::theme().muted_foreground))
 }
 
+/// All that is held of a deposit someone else has a part in; None when it is
+/// the owner's alone.
+fn shared_of(d: &Value) -> Option<f64> {
+    let all = list(d, "payments").iter().map(|p| f(p, "native")).sum::<f64>() - f(d, "refunded_native");
+    (all - f(d, "native_amount") > 0.01).then_some(all)
+}
+
 /// The Banks card: each shared group, each deposit, the partner's share,
 /// reimbursed costs.
 pub fn card(b: &Bundle, owed: Owed) -> Option<View> {
@@ -204,7 +211,8 @@ pub fn card(b: &Bundle, owed: Owed) -> Option<View> {
         let n = list(d, "payments").len();
         let ccy = s(d, "currency").unwrap_or(&base);
         let native = if ccy == base { String::new() } else { format!(" · {}", fmt::amount_in(ccy, f(d, "native_amount"))) };
-        let caption = format!("deposit to {label} · since {}{}{native}", s(d, "since").map(day).unwrap_or_default(),
+        let part = shared_of(d).map(|all| format!(" · your part of {}", fmt::amount_in(ccy, all))).unwrap_or_default();
+        let caption = format!("deposit to {label} · since {}{}{native}{part}", s(d, "since").map(day).unwrap_or_default(),
             if n > 1 { format!(" · {n} payments") } else { String::new() });
         rows.push((title, caption, fmt::money(f(d, "amount_hkd")), None));
     }
@@ -391,6 +399,13 @@ mod tests {
         assert_eq!(standing(&group(10., &["Bo", "Cy"])), "Trip owes you");
         assert_eq!(latest(&group(10., &["Bo"])).as_deref(), Some("Dinner −£ 12.50, 2 Mar 2020"));
         assert_eq!(latest(&json!({"currency": "GBP", "changes": []})), None);
+    }
+
+    #[test]
+    fn a_deposit_says_when_it_is_shared() {
+        let d = |own: f64, back: f64| json!({"native_amount": own, "refunded_native": back, "payments": [{"native": 600.0}, {"native": 200.0}]});
+        assert_eq!(shared_of(&d(400., 0.)), Some(800.));
+        assert_eq!((shared_of(&d(800., 0.)), shared_of(&d(500., 300.))), (None, None), "all theirs, some of it back already");
     }
 
     #[test]
