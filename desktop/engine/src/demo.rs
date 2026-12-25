@@ -566,13 +566,16 @@ fn shared(conn: &Connection, start: NaiveDate, today: NaiveDate, fx: &BTreeMap<(
     }
     rows.retain(|r| r.0 <= today);
     let digits = |c: &str| if c == "JPY" { 0 } else { 2 };
+    let last_climb = rows.iter().rposition(|r| r.1 == "Climbing hall");
     let entries: Vec<Value> = rows.iter().enumerate().map(|(i, (on, what, amount, ccy, rate, mine, back))| {
         let total = (amount * rate * 100.0).round() as i64;
         let half = total / 2;
         json!({"id": format!("e{i:04}"), "kind": if *back { "payment" } else { "expense" }, "title": what, "date": on.to_string(),
                "amount": (amount * 10f64.powi(digits(ccy))).round() as i64, "currency": ccy, "by": if *mine { "alex" } else { "sam" },
                "total": total, "owed": if *back { json!({"alex": total}) } else { json!({"alex": total - half, "sam": half}) },
-               "added_at": ms(*on, 20) / 1000})
+               "split": {"mode": "equal", "of": if *back { json!({"alex": 1}) } else { json!({"alex": 1, "sam": 1}) }},
+               "added_by": if *mine { "alex" } else { "sam" }, "added_at": ms(*on, 20) / 1000,
+               "repeat": if Some(i) == last_climb { json!({"every": "month", "next": (*on + chrono::Months::new(1)).to_string(), "on": on.day()}) } else { Value::Null }})
     }).collect();
     crate::shared::take(conn, "https://led.example", &json!({
         "gone": [], "digits": {"EUR": 2, "GBP": 2, "USD": 2, "THB": 2, "JPY": 0},
@@ -869,7 +872,7 @@ mod tests {
             assert!(v.get("error").is_none(), "section {k} failed: {}", v["error"]);
         }
         let f = &b["capabilities"]["features"];
-        for feat in ["banks", "spending", "crypto", "broker", "receivables", "travel", "cashflow"] {
+        for feat in ["banks", "spending", "crypto", "broker", "receivables", "travel", "cashflow", "shared"] {
             assert_eq!(f[feat], true, "feature {feat}");
         }
         assert!(b["net_worth"]["total_hkd"].as_f64().unwrap_or(0.0) > 10_000.0, "net worth {}", b["net_worth"]);
@@ -887,6 +890,12 @@ mod tests {
         let group = &b["receivables"]["shared"][0];
         assert_eq!((group["name"].as_str(), group["people"][0].as_str()), (Some("Weekends"), Some("Sam")));
         assert!(group["changes"].as_array().unwrap().len() > 60 && group["native_amount"].as_f64().unwrap() > 50.0, "{}", group["native_amount"]);
+        // led's own entries, for the page that is its client
+        let all = anser_core::shared::groups(&anser_core::Bundle(b.clone()));
+        assert_eq!((all.len(), all[0].me.as_str(), all[0].entries.len()), (1, "alex", b["shared"]["groups"][0]["entries"].as_array().unwrap().len()));
+        let balance = anser_core::shared::money(all[0].balance(), BASE);
+        assert!((balance - group["native_amount"].as_f64().unwrap()).abs() < 0.005, "{balance} {}", group["native_amount"]);
+        assert_eq!(all[0].entries.iter().filter(|e| e.repeat.is_some()).count(), 1);
         assert!(b["investments"]["classes"].as_array().unwrap().len() >= 2, "the broker and crypto");
         assert!(b["user_settings"]["budgets"]["monthly"]["Groceries"].as_f64().is_some());
         // the home setup: rent, a lease ending in 45 days, the deposit one-off

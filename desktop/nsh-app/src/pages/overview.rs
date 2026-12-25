@@ -37,7 +37,7 @@ pub fn completed_trend(b: &Bundle) -> Vec<&Value> {
 
 /// The page, top to bottom. `go` opens another page; `growth` is the
 /// projection's choice (kept by the app, so it survives a page switch).
-pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal: &crate::store::Calendar, go: impl Fn(Page) + Clone + 'static, to_habits: std::rc::Rc<dyn Fn()>, growth: Signal<Growth>, owed_sheet: super::owed::Owed) -> Vec<AnyElement> {
+pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal: &crate::store::Calendar, go: impl Fn(Page) + Clone + 'static, to_habits: std::rc::Rc<dyn Fn()>, growth: Signal<Growth>, open_group: super::owed::Open) -> Vec<AnyElement> {
     let b = &s.bundle;
     let nw = |k: &str| b.f64(&["net_worth", k]).unwrap_or(0.);
     let total = nw("total_hkd");
@@ -101,9 +101,9 @@ pub fn render(s: &Store, budgets: &std::collections::BTreeMap<String, f64>, cal:
         .when_some(owed_tile, |d, t| {
             // the shared group that changed last, else the card on Banks
             let (key, banks) = (super::owed::newest(b), to(Page::Banks));
-            d.child(t.min_w(tile_w).open(move || match &key {
-                Some(k) => owed_sheet.show(k.clone()),
-                None => banks(),
+            d.child(t.min_w(tile_w).open(move || match (&key, &open_group) {
+                (Some(k), Some(open)) => open(k.clone()),
+                _ => banks(),
             }).render())
         })
         .when(has_home, |d| d.child(Tile::explained("Home", "Your home's value as you entered it (Settings › Home) less what is left of the mortgage, from the loan's schedule as of today. Both are in net worth: the home as property, the mortgage as a liability. With no home value set it shows only what you owe.",

@@ -90,7 +90,7 @@ impl Default for Capabilities {
 }
 
 /// The features a server reports (engine views::capabilities::FEATURES).
-pub const FEATURES: [&str; 8] = ["banks", "spending", "crypto", "broker", "fund_proxy", "receivables", "travel", "cashflow"];
+pub const FEATURES: [&str; 9] = ["banks", "spending", "crypto", "broker", "fund_proxy", "receivables", "travel", "cashflow", "shared"];
 
 impl Capabilities {
     pub fn from_value(v: &Value) -> Self {
@@ -117,6 +117,12 @@ impl Capabilities {
     /// doesn't report: yes.
     pub fn has(&self, feature: &str) -> bool {
         !self.known || self.features.get(feature).copied().unwrap_or(true)
+    }
+
+    /// The server says so itself. For what is new: an older server has nothing
+    /// for its page, where [`Self::has`] would say yes.
+    pub fn says(&self, feature: &str) -> bool {
+        self.features.get(feature) == Some(&true)
     }
 
     /// Does the source `key` have data? Unknown, or a source the server

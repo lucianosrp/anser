@@ -27,7 +27,7 @@ pub const API_SOURCES: [(&str, &str, &str, &str, &[&str]); 4] = [
 ];
 
 /// The features a client turns pages on with.
-pub const FEATURES: [&str; 8] = ["banks", "spending", "crypto", "broker", "fund_proxy", "receivables", "travel", "cashflow"];
+pub const FEATURES: [&str; 9] = ["banks", "spending", "crypto", "broker", "fund_proxy", "receivables", "travel", "cashflow", "shared"];
 
 fn day_of_ms(ms: i64) -> Option<String> {
     chrono::DateTime::from_timestamp_millis(ms).map(|d| d.date_naive().to_string())
@@ -159,6 +159,9 @@ pub fn capabilities(ctx: &Ctx) -> Value {
         }
         // shared expenses are listed once someone uses them
         list.retain(|s| s["kind"] != "shared" || s["configured"] == true || s["has_data"] == true);
+        // and have their page from the moment the link is there
+        let shared = list.iter().any(|s| s["kind"] == "shared");
+        v["features"]["shared"] = json!(shared);
     }
     let mut out = Map::new();
     out.insert("server".into(), json!({"kind": "anser-server", "version": anser_core::VERSION}));
@@ -205,6 +208,9 @@ mod tests {
         let s = led(&c).unwrap();
         assert_eq!((s["kind"].as_str(), s["rows"].as_i64(), s["last"].as_str()), (Some("shared"), Some(1), Some("2026-01-05")));
         assert_eq!((c["features"]["receivables"].as_bool(), c["features"]["banks"].as_bool()), (Some(true), Some(false)));
+        assert_eq!(c["features"]["shared"], true);
+        let b = crate::export::bundle(&Ctx::new(&conn, &Offline), None);
+        assert_eq!(b["shared"]["groups"][0]["entries"][0]["title"], "expense 1");
     }
 
     #[test]

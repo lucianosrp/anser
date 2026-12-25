@@ -106,6 +106,7 @@ pub mod risk;
 #[cfg(feature = "native")]
 pub mod selfupdate;
 pub mod search;
+pub mod shared;
 pub mod signin;
 pub mod sources;
 pub mod split;

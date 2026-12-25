@@ -83,6 +83,9 @@ pub fn route(req: &mut Request, method: &str, path: &str, who: &Who) -> Option<R
     if let Some(r) = crate::investments::route(req, method, path) {
         return Some(r);
     }
+    if let Some(r) = crate::shared::route(req, method, path) {
+        return Some(r);
+    }
     if let Some(r) = crate::accounts::route(req, method, path, who) {
         return Some(r);
     }

@@ -210,6 +210,10 @@ fn pairing_login_sources_settings() {
     assert_eq!((owed()["shared"][0]["native_amount"].clone(), owed()["shared"][0]["people"][0].clone()), (json!(50.0), json!("Bo")));
     assert_eq!(call("DELETE", "/api/sources/led/secret", auth_h, None).0, 200);
     assert_eq!(owed().get("shared"), None);
+    let add = || Some(json!({"ops": [{"op": "del_entry", "group": "flat", "entry": "1"}]}));
+    assert_eq!(call("POST", "/api/shared", &[], add()).0, 401, "a change needs a device");
+    let (s, _, b) = call("POST", "/api/shared", auth_h, add());
+    assert!(s == 400 && js(&b)["error"].as_str().unwrap().contains("no led link"), "{}", js(&b));
 
     // the auth mode switch is admin-only, and takes effect at once
     let (s, _, _) = call("POST", "/api/admin/auth-mode", auth_h, Some(json!({"mode": "writes"})));

@@ -617,7 +617,13 @@ so paying a deposit is not a drop in net worth:
   newest 200 entries that moved it, with the effect and the balance after
   each, and `added` when one was put in more than 3 days after its date.
   Removing the link removes the groups. A group with no rate shows its own
-  currency and stays out of the total.
+  currency and stays out of the total. The bundle's `shared` section has every
+  entry as led has it, for the Shared page; it is there only with a link
+  (`features.shared`). `POST /api/shared` `{ops}` passes on what is added,
+  changed or deleted on that page: led's own `put_entry` and `del_entry`,
+  nothing else. It answers `{ok, changed: [{group, id, entry}]}`, read back
+  from led (`entry` is null when it is gone), or 400 with led's reason. It is a
+  write like any other, and not one of the MCP tools.
 - **Partner balance**, only while there is no shared group (the ledger says
   who owes whom, transfers or not): from the first row with `share < 1`
   onward, the partner's part of shared bills, `(1 − share) × |amount|`, minus
@@ -826,7 +832,8 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   `/sync`, `/api/overrides`, `/api/webapp`; `PUT /api/formats/{id}`; the
   account routes of `api.rs` (pairing, whoami, login, admin, sources,
   profile, settings, preview), the bank routes of `bank.rs`, the category and rule routes of
-  `categories.rs` (see Categories and rules). Every request passes `gate.rs` first.
+  `categories.rs` (see Categories and rules), `/api/shared` of `shared.rs`
+  (see Shared groups). Every request passes `gate.rs` first.
   Anything else is a plain-text 404, and a failing handler a plain-text 500.
 - `/api/db.sqlite` is built in memory (backup API into an in-memory db,
   serialized, journal mode DELETE in the header). No plaintext copy goes to /tmp.
@@ -997,6 +1004,8 @@ Data-free, everywhere:
 - `server/tests/category_routes.rs`: the category and rule routes end to end
   (migration, override, preview, rule edit and test, rename, merge and
   delete with budgets, suggestions, the starter set, data_rev).
+- `server/tests/shared_change.rs`: an expense added, changed, deleted and
+  refused through `/api/shared`, against a led of the test's own.
 - `server/tests/isolation.rs`: every route called as another user.
 - `server/tests/eur_base.rs`: a EUR household's pairs, bundle and
   investment setup routes.

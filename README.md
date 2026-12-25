@@ -28,8 +28,10 @@ small VPS) and on your own devices:
 
 The only outbound calls are read-only: exchange and broker APIs, IBKR's Flex
 Web Service, Enable Banking for the banks you connect, frankfurter.dev for FX
-and Yahoo Finance for closes. Nothing is
-uploaded anywhere else.
+and Yahoo Finance for closes. One thing is written, and only when you do it:
+an expense you add, change or delete on the Shared page goes to your own
+[led](https://github.com/lucianosrp/led) server. Nothing is uploaded anywhere
+else.
 
 ## Install
 
@@ -129,7 +131,7 @@ server, its API and CLI).
 | Binance | exchange | signed read-only API: key + secret |
 | OKX | exchange | signed read-only API: key + secret + passphrase |
 | Interactive Brokers | broker | Flex Web Service (a reporting token, cannot trade): token + query id |
-| Shared expenses (led) | shared expenses | your personal link; only ever read |
+| Shared expenses (led) | shared expenses | your personal link; read, and written only by what you add on the Shared page |
 <!-- sources:end -->
 
 Anything else with a table-shaped export: a format definition (TOML), from

@@ -22,6 +22,7 @@ pub mod log;
 pub mod mcp;
 pub mod push;
 pub mod server;
+pub mod shared;
 pub mod sources;
 pub mod suggest;
 pub mod syncer;

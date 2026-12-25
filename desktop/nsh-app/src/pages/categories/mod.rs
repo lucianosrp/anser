@@ -429,9 +429,16 @@ pub(crate) fn chooser(trigger: View, names: Vec<String>, first: Option<(String, 
 
 /// [`chooser`], its list's `align` edge on the trigger's.
 pub(crate) fn chooser_at(align: nsh_core::overlay::Align, trigger: View, names: Vec<String>, first: Option<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
+    let choices = first.into_iter().chain(names.into_iter().map(|n| (n.clone(), n))).collect();
+    choices_at(align, trigger, "Search categories…", true, choices, on_pick)
+}
+
+/// A searchable list under `trigger`: `choices` are (value, label), with
+/// their category's icon when they are `categories`.
+pub(crate) fn choices_at(align: nsh_core::overlay::Align, trigger: View, hint: &'static str, categories: bool, choices: Vec<(String, String)>, on_pick: Rc<dyn Fn(String)>) -> impl IntoElement {
     let open = signal(false);
     let needle = signal(String::new());
-    let choices: Rc<Vec<(String, String)>> = Rc::new(first.into_iter().chain(names.into_iter().map(|n| (n.clone(), n))).collect());
+    let choices: Rc<Vec<(String, String)>> = Rc::new(choices);
     let enter = {
         let (choices, pick) = (choices.clone(), on_pick.clone());
         move || {
@@ -459,7 +466,7 @@ pub(crate) fn chooser_at(align: nsh_core::overlay::Align, trigger: View, names: 
                     needle.set(String::new());
                     pick(value.clone());
                 })
-                .child(crate::icon::icon(&crate::category::icon(&icon_of), 14.0).text_color(theme().muted_foreground))
+                .when(categories, |d| d.child(crate::icon::icon(&crate::category::icon(&icon_of), 14.0).text_color(theme().muted_foreground)))
                 .child(text(label).flex_1().min_w(px(0.0)).text_size(px(ts::BODY)).number_of_lines(1u32))
                 .into_element());
         }
@@ -483,7 +490,7 @@ pub(crate) fn chooser_at(align: nsh_core::overlay::Align, trigger: View, names: 
         .trigger(trigger)
         .child(view().w(px(300.0))
             .child(input().h(px(30.0)).px(px(8.0)).mb(px(4.0)).rounded(ui::r(6.0)).border_1().border_color(theme().input)
-                .text_size(px(ts::BODY)).placeholder("Search categories…").auto_focus(true)
+                .text_size(px(ts::BODY)).placeholder(hint).auto_focus(true)
                 .value(move || needle.get())
                 .on_change(move |v: &str| needle.set(v.to_owned()))
                 .on_submit(move |_: &str| enter()))

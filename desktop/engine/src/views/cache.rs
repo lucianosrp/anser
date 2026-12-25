@@ -144,8 +144,9 @@ const SETTINGS_SQL: &str = "SELECT COALESCE((SELECT value FROM user_settings WHE
 /// What connected banks say is in each account.
 const BANKS_SQL: &str = "SELECT COALESCE(GROUP_CONCAT(source || '|' || account || '|' || currency || '|' || balance || '|' || as_of || '|' || ahead || '|' || COALESCE(closed, ''), ';'), '') FROM bank_ledgers WHERE balance IS NOT NULL";
 
-/// The shared expense groups.
-const SHARED_SQL: &str = "SELECT COALESCE(GROUP_CONCAT(id || '|' || rev || '|' || me || '|' || currency || '|' || name || '|' || people || '|' || COALESCE(trouble, ''), ';'), '') FROM shared_groups";
+/// The shared expense groups, and the tables' version: one read again into
+/// newer tables has the same revision.
+const SHARED_SQL: &str = "SELECT (SELECT LENGTH(sql) FROM sqlite_master WHERE name = 'shared_groups') || COALESCE(GROUP_CONCAT(id || '|' || rev || '|' || me || '|' || currency || '|' || name || '|' || people || '|' || COALESCE(trouble, ''), ';'), '') FROM shared_groups";
 
 /// The investment accounts and instruments (made by invest_setup::ensure).
 const INVEST_SQL: &str = "SELECT * FROM

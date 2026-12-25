@@ -27,6 +27,7 @@ pub mod owed;
 pub mod projection;
 pub mod review;
 pub mod settings;
+pub mod shared;
 pub mod sources;
 pub mod spending;
 pub mod spending_home;
@@ -48,6 +49,7 @@ pub enum Page {
     Overview,
     Spending,
     Budgets,
+    Shared,
     Travel,
     Transactions,
     Review,
@@ -66,7 +68,7 @@ pub enum Page {
 
 /// The sidebar's groups, in order.
 pub const GROUPS: [(&str, &[Page]); 3] = [
-    ("Money", &[Page::Overview, Page::Spending, Page::Budgets, Page::Travel, Page::Transactions, Page::Review, Page::Subscriptions, Page::CashFlow]),
+    ("Money", &[Page::Overview, Page::Spending, Page::Budgets, Page::Shared, Page::Travel, Page::Transactions, Page::Review, Page::Subscriptions, Page::CashFlow]),
     // Broker is the Investments page with the broker picked (its key, 9, opens that)
     ("Wealth", &[Page::Investments, Page::Banks, Page::Crypto]),
     ("App", &[Page::Upload, Page::Categories, Page::Coverage, Page::Settings, Page::Doctor]),
@@ -78,6 +80,13 @@ impl Page {
         Page::Overview, Page::Spending, Page::Budgets, Page::Travel, Page::Transactions,
         Page::Investments, Page::Banks, Page::Crypto, Page::Broker,
     ];
+
+    /// The page at start: Overview, or `ANSER_DESKTOP_PAGE=banks` (dev and
+    /// screenshots).
+    pub fn first() -> Page {
+        let named = std::env::var("ANSER_DESKTOP_PAGE").unwrap_or_default();
+        GROUPS.iter().flat_map(|g| g.1).copied().find(|p| p.label().eq_ignore_ascii_case(&named)).unwrap_or_default()
+    }
 
     /// The key the sidebar shows (with Ctrl).
     pub fn key(self) -> String {
@@ -98,6 +107,8 @@ impl Page {
             Page::Travel => caps.has("travel"),
             Page::Banks => caps.has("banks"),
             Page::CashFlow => caps.has("cashflow"),
+            // with a led link, and a server that knows the page
+            Page::Shared => caps.says("shared"),
             _ => true,
         }
     }
@@ -107,6 +118,7 @@ impl Page {
             Page::Overview => "Overview",
             Page::Spending => "Spending",
             Page::Budgets => "Budgets",
+            Page::Shared => "Shared",
             Page::Travel => "Travel",
             Page::Transactions => "Transactions",
             Page::Review => "Year in review",
@@ -129,6 +141,7 @@ impl Page {
             Page::Overview => "Where everything stands",
             Page::Spending => "What came in, where it went",
             Page::Budgets => "This month against a budget per category",
+            Page::Shared => "What you split with others, and who owes whom",
             Page::Review => "A calendar year, told from the ledger",
             Page::Travel => "Trips found in your spending, and what they cost",
             Page::Transactions => "Every entry, every account",
@@ -153,6 +166,7 @@ impl Page {
             Page::Overview => "layout-dashboard",
             Page::Spending => "chart-pie",
             Page::Budgets => "target",
+            Page::Shared => "users",
             Page::Travel => "map",
             Page::Transactions => "inbox",
             Page::Review => "calendar-range",
