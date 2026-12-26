@@ -219,7 +219,10 @@ fn return_card(y: &review::YearReturn, vs: String, year: i32, ytd: bool) -> View
         .child(line(added_label.to_owned(), fmt::signed_money(y.added), None, false))
         .child(line(format!("Markets {made}"), fmt::signed_money(y.gain), Some(ui::signed_color(y.gain)), false))
         .child(view().h(px(1.0)).bg(theme().border).my(px(2.0)))
-        .child(line(format!("Value at {}", fmt::month_label(&y.through)), fmt::money(y.end), None, true));
+        .child(line(format!("Value at {}", fmt::month_label(&y.through)), fmt::money(y.end), None, true))
+        // the years before included, close to what Investments shows (it leaves
+        // out the broker's cash)
+        .when_some(y.since_start, |d, g| d.child(line(format!("Gain since you started, to {}", fmt::month_label(&y.through)), fmt::signed_money(g), Some(ui::signed_color(g)), false)));
     ui::card().flex_1().min_w(px(300.0)).gap(px(8.0))
         .child(card_head("trending-up", ui::tok("chart-4"), "Investment return"))
         .child(view().flex_row().flex_wrap().items_center().gap(px(10.0))
@@ -228,7 +231,7 @@ fn return_card(y: &review::YearReturn, vs: String, year: i32, ytd: bool) -> View
             .when_some(pct, |d, c| d.child(c)))
         .child(text(headline).text_size(px(ts::BODY)))
         .child(breakdown)
-        .child(ui::caption_wrap(format!("The gain leaves out the money you put in; the % is on the money at work on average{vs}.")))
+        .child(ui::caption_wrap(format!("The gain leaves out the money you put in; the % is on the money at work on average, each amount for as long as it was in{vs}.")))
 }
 
 /// The return against the year before's: whole years, or the running one and
