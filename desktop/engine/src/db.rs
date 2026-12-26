@@ -602,8 +602,29 @@ pub fn upsert_equity_prices(
             st.execute(params![symbol, d, c, currency, bar.map(|b| b.0), bar.map(|b| b.1), bar.map(|b| b.2)])?;
         }
     }
+    drop_false_prices(&tx, symbol)?;
     tx.commit()?;
     Ok(())
+}
+
+/// Delete `symbol`'s days that no one traded at: Yahoo now and then lists a
+/// day without a trade at a price from elsewhere (one flat bar, open = high =
+/// low = close, a quarter off the days around it). A flat day goes when it is
+/// over 10% above both its neighbours, or below both; the newest day waits
+/// for its next one. Indexes ("^IRX", a rate of a few hundredths) are left
+/// alone. Run after every write, so a refetch can't bring one back.
+pub fn drop_false_prices(conn: &Connection, symbol: &str) -> rusqlite::Result<usize> {
+    if symbol.starts_with('^') {
+        return Ok(0);
+    }
+    conn.prepare_cached(
+        "DELETE FROM equity_prices WHERE symbol=?1 AND date IN (SELECT date FROM ( \
+           SELECT date, close, open=close AND high=close AND low=close AS flat, \
+             LAG(close) OVER w AS prev, LEAD(close) OVER w AS next \
+           FROM equity_prices WHERE symbol=?1 WINDOW w AS (ORDER BY date)) \
+         WHERE flat AND (close > 1.1*MAX(prev,next) OR close < 0.9*MIN(prev,next)))",
+    )?
+    .execute([symbol])
 }
 
 pub fn equity_price_currency(conn: &Connection, symbol: &str) -> Result<Option<String>> {

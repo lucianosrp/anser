@@ -871,7 +871,9 @@ rule at priority 100. `starter: true` when fewer than 20 rules are on.
   Timings exclude transport, rendering and automatic ingest.
 - The network reaches the views only through `feed::LiveFeed`: frankfurter
   FX, Yahoo OHLC and quotes, Binance tickers (3 s bound, cached 60 s), and the
-  exchange-balance sweep (one 3 s deadline). Under `ANSER_OFFLINE=1`, the views
+  exchange-balance sweep (one 3 s deadline). A day Yahoo lists at one flat
+  price over 10% off both days around it is dropped when the closes are stored
+  (`db::drop_false_prices`). Under `ANSER_OFFLINE=1`, the views
   get `views::Offline` instead and fall back to their caches. HTTP
   requests fetch through `REQUEST_FEED`, which goes on with what is cached
   (tickers, quotes, this month's rates, a symbol's closes) and refreshes it
