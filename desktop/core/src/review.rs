@@ -48,9 +48,13 @@ pub struct YearReturn {
     pub added: f64,
     /// what the markets (and currencies, less fees) made: end - start - added
     pub gain: f64,
-    /// `gain` over the money at work on average (the start plus half of
-    /// what was added, a modified Dietz return); None when that is nothing
+    /// `gain` over the money at work on average: the start, plus what was
+    /// added for the part of the year it was in (a modified Dietz return,
+    /// each month's money taken as put in mid-month); None when that is nothing
     pub pct: Option<f64>,
+    /// the gain since the investing began, up to `through`; None when it
+    /// began in the year, where it is `gain`
+    pub since_start: Option<f64>,
     /// the last month-end counted ("YYYY-MM")
     pub through: String,
 }
@@ -67,12 +71,28 @@ pub fn year_return(split: &[crate::invest::MonthSplit], year: i32) -> Option<Yea
 pub fn year_return_through(split: &[crate::invest::MonthSplit], year: i32, last: u32) -> Option<YearReturn> {
     let (y, start_key) = (format!("{year:04}"), format!("{:04}-12", year - 1));
     let last_key = format!("{year:04}-{last:02}");
-    let end = split.iter().filter(|m| m.month.starts_with(&y) && m.month <= last_key).max_by(|a, b| a.month.cmp(&b.month))?;
-    let (start, start_in) = split.iter().find(|m| m.month == start_key).map_or((0., 0.), |m| (m.value, m.money_in));
+    let mut months: Vec<_> = split.iter().filter(|m| m.month.starts_with(&y) && m.month <= last_key).collect();
+    months.sort_by(|a, b| a.month.cmp(&b.month));
+    let end = *months.last()?;
+    let before = split.iter().find(|m| m.month == start_key).filter(|m| m.value > 0.5 || m.money_in.abs() > 0.5);
+    let (start, start_in) = before.map_or((0., 0.), |m| (m.value, m.money_in));
     let added = end.money_in - start_in;
     let gain = end.value - start - added;
-    let base = start + added / 2.;
-    Some(YearReturn { start, end: end.value, added, gain, pct: (base > 1.).then(|| gain / base * 100.), through: end.month.clone() })
+    // the months that count begin with the first money
+    let number = |m: &str| m.get(5..7).and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.);
+    let first = if before.is_some() { 1. } else { months.iter().find(|m| m.money_in.abs() > 0.5).map_or(1., |m| number(&m.month)) };
+    let last = number(&end.month);
+    let (mut base, mut money_in) = (start, start_in);
+    for m in &months {
+        base += (m.money_in - money_in) * (last - number(&m.month) + 0.5) / (last - first + 1.);
+        money_in = m.money_in;
+    }
+    Some(YearReturn {
+        start, end: end.value, added, gain,
+        pct: (base > 1.).then(|| gain / base * 100.),
+        since_start: before.map(|_| end.value - end.money_in),
+        through: end.month.clone(),
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -438,12 +458,29 @@ mod tests {
         let split = [ms("2025-11", 900., 900.), ms("2025-12", 1000., 950.), ms("2026-06", 1500., 1250.), ms("2026-08", 1700., 1350.)];
         let r = year_return(&split, 2026).unwrap();
         assert_eq!((r.start, r.end, r.added, r.gain, r.through.as_str()), (1000., 1700., 400., 300., "2026-08"));
-        // 300 over 1000 + 400 / 2
-        assert!((r.pct.unwrap() - 25.).abs() < 1e-9);
+        // 300 over 1000, 300 in for 2.5 of the 8 months and 100 for half a one
+        assert!((r.pct.unwrap() - 300. / (1000. + 300. * 2.5 / 8. + 100. * 0.5 / 8.) * 100.).abs() < 1e-9);
+        // 50 ahead before the year, 300 in it
+        assert_eq!(r.since_start, Some(350.));
         // investing begun in the year: from nothing
         let r = year_return(&split, 2025).unwrap();
-        assert_eq!((r.start, r.added, r.gain), (0., 950., 50.));
+        assert_eq!((r.start, r.added, r.gain, r.since_start), (0., 950., 50., None));
+        // the year counts from its first money: November and December
+        assert!((r.pct.unwrap() - 50. / (900. * 1.5 / 2. + 50. * 0.5 / 2.) * 100.).abs() < 1e-9);
         assert!(year_return(&split, 2024).is_none());
+    }
+
+    #[test]
+    fn money_put_in_late_counts_for_little() {
+        // 10,000 put in in December lost 500: over the 1,000 there all year
+        // it would be half; over 6,000 (half of what was added) 8%
+        let split = [ms("2025-12", 1000., 800.), ms("2026-11", 1000., 800.), ms("2026-12", 10_500., 10_800.)];
+        let r = year_return(&split, 2026).unwrap();
+        assert_eq!((r.gain, r.since_start), (-500., Some(-300.)));
+        assert!((r.pct.unwrap() + 500. / (1000. + 10_000. * 0.5 / 12.) * 100.).abs() < 1e-9);
+        // everything taken out in January: nothing at work to measure against
+        let split = [ms("2025-12", 100., 1000.), ms("2026-01", 0., 0.), ms("2026-12", 5., 0.)];
+        assert_eq!(year_return(&split, 2026).unwrap().pct, None);
     }
 
     #[test]

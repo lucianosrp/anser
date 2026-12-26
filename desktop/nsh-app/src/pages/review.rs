@@ -161,14 +161,23 @@ fn pct_label(v: f64) -> String {
     format!("{v:.0}%")
 }
 
+/// The lowest rate the savings chart draws: a month with next to no income
+/// is thousands of % down, and would press the others flat.
+const RATE_FLOOR: f64 = -100.;
+
+/// `v` no lower than [`RATE_FLOOR`]; NaN (no dot) stays NaN.
+fn floored(v: f64) -> f64 {
+    if v < RATE_FLOOR { RATE_FLOOR } else { v }
+}
+
 /// The savings rate: the year's, against the year before's, and how it
 /// went month by month (each month a dot, the year so far a line).
 fn savings_card(r: &review::Review, year: i32) -> Option<View> {
     let rate = r.savings_rate()?;
     let trend = r.savings_rate_trend();
     let labels: Vec<String> = trend.iter().map(|t| fmt::month_label(&t.0).get(..3).unwrap_or("").to_string()).collect();
-    let running: Vec<f64> = trend.iter().map(|t| t.2.unwrap_or(f64::NAN)).collect();
-    let monthly: Vec<f64> = trend.iter().map(|t| t.1.unwrap_or(f64::NAN)).collect();
+    let running: Vec<f64> = trend.iter().map(|t| floored(t.2.unwrap_or(f64::NAN))).collect();
+    let monthly: Vec<f64> = trend.iter().map(|t| floored(t.1.unwrap_or(f64::NAN))).collect();
     let radius: Vec<f64> = monthly.iter().map(|v| if v.is_finite() { 3.5 } else { f64::NAN }).collect();
     let rows = trend.clone();
     let readout = move |i: usize| match rows.get(i) {
@@ -181,7 +190,8 @@ fn savings_card(r: &review::Review, year: i32) -> Option<View> {
         "Savings rate by month", readout));
     let best = trend.iter().filter_map(|t| Some((t.0.clone(), t.1?))).max_by(|a, b| a.1.total_cmp(&b.1));
     let sub = match &best {
-        Some((m, v)) => format!("best month {} at {v:.0}% · dots: each month, line: the year so far", month_name(m)),
+        Some((m, v)) => format!("best month {} at {v:.0}% · dots: each month, line: the year so far{}", month_name(m),
+            if trend.iter().any(|t| t.1.is_some_and(|v| v < RATE_FLOOR)) { " · below −100% is drawn at −100%" } else { "" }),
         None => String::new(),
     };
     Some(ui::card().flex_1().min_w(px(300.0)).gap(px(8.0))
@@ -219,7 +229,10 @@ fn return_card(y: &review::YearReturn, vs: String, year: i32, ytd: bool) -> View
         .child(line(added_label.to_owned(), fmt::signed_money(y.added), None, false))
         .child(line(format!("Markets {made}"), fmt::signed_money(y.gain), Some(ui::signed_color(y.gain)), false))
         .child(view().h(px(1.0)).bg(theme().border).my(px(2.0)))
-        .child(line(format!("Value at {}", fmt::month_label(&y.through)), fmt::money(y.end), None, true));
+        .child(line(format!("Value at {}", fmt::month_label(&y.through)), fmt::money(y.end), None, true))
+        // the years before included, close to what Investments shows (it leaves
+        // out the broker's cash)
+        .when_some(y.since_start, |d, g| d.child(line(format!("Gain since you started, to {}", fmt::month_label(&y.through)), fmt::signed_money(g), Some(ui::signed_color(g)), false)));
     ui::card().flex_1().min_w(px(300.0)).gap(px(8.0))
         .child(card_head("trending-up", ui::tok("chart-4"), "Investment return"))
         .child(view().flex_row().flex_wrap().items_center().gap(px(10.0))
@@ -228,7 +241,7 @@ fn return_card(y: &review::YearReturn, vs: String, year: i32, ytd: bool) -> View
             .when_some(pct, |d, c| d.child(c)))
         .child(text(headline).text_size(px(ts::BODY)))
         .child(breakdown)
-        .child(ui::caption_wrap(format!("The gain leaves out the money you put in; the % is on the money at work on average{vs}.")))
+        .child(ui::caption_wrap(format!("The gain leaves out the money you put in; the % is on the money at work on average, each amount for as long as it was in{vs}.")))
 }
 
 /// The return against the year before's: whole years, or the running one and
@@ -479,5 +492,12 @@ mod tests {
         assert_eq!(day("2025-03-07"), "7 Mar");
         assert_eq!(plural(1, "trip"), "1 trip");
         assert_eq!(plural(3, "trip"), "3 trips");
+    }
+
+    #[test]
+    fn a_month_without_pay_does_not_flatten_the_chart() {
+        assert_eq!(floored(-2900.), -100.);
+        assert_eq!(floored(-20.), -20.);
+        assert!(floored(f64::NAN).is_nan(), "a month without a rate has no dot");
     }
 }

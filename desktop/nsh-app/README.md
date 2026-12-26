@@ -127,7 +127,8 @@ cargo test --locked
   Broker key opens it on the broker. Overview: everything against the
   benchmarks, the accounts, the next milestones; one account its value and
   result (the broker adds net deposits, both return figures, the latest
-  trades). Holdings: one sortable table and the movers; a row opens the
+  trades). Holdings: one sortable table and the movers (of what was held
+  the whole week or month, bought before it began); a row opens the
   holding (a broker holding's cost is what the shares still held cost, at
   average cost and each buy's rate; what selling earned stays in the
   account's gain): its price with your buys, the regular-buying analysis
@@ -169,7 +170,10 @@ cargo test --locked
   (each opens its rows in Transactions), the biggest one-off purchases
   (merchants paid three times or more are left out, so it isn't the rent
   six times), travel, investing, bitcoin and a few fun facts. The Travel
-  card opens that year's trips.
+  card opens that year's trips. The investment return is the year's gain
+  alone, its % on the money at work on average (each month's deposit counts
+  for the part of the year it was in), with the gain since the investing
+  began on a line of its own.
 - **Categories:** the three tabs. Categories: add, rename in place, reorder,
   kind and fixed menus, the flags (reimbursable, hidden, paid from anywhere,
   an obligation, how recurring), an icon grid under the row, merge into and
