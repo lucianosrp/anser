@@ -429,6 +429,39 @@ mod tests {
         assert!((bars["2025-01-03"].3 - 401.0).abs() < 1e-9);
     }
 
+    #[test]
+    fn a_price_no_one_traded_at_is_dropped() {
+        let conn = Connection::open_in_memory().unwrap();
+        db::apply_schema(&conn).unwrap();
+        let flat = |c: f64| (c, c, c, c);
+        let put = |sym: &str, bars: &[(&str, Bar)]| {
+            let bars: BTreeMap<String, Bar> = bars.iter().map(|(d, b)| (d.to_string(), *b)).collect();
+            let closes = bars.iter().map(|(d, b)| (d.clone(), b.3)).collect();
+            db::upsert_equity_prices(&conn, sym, &closes, Some("GBP"), Some(&bars)).unwrap();
+            db::load_equity_prices(&conn, sym).unwrap().into_keys().collect::<Vec<_>>()
+        };
+        let (a, b, c) = ("2026-12-17", "2026-12-18", "2026-12-22");
+        // the newest day has nothing after it to tell by yet
+        assert_eq!(put("X", &[(a, (99., 101., 98., 100.)), (b, flat(128.))]), [a, b]);
+        assert_eq!(put("X", &[(c, (101., 102., 100., 101.))]), [a, c]);
+        // the source still lists it: gone again
+        assert_eq!(put("X", &[(a, (99., 101., 98., 100.)), (b, flat(128.)), (c, (101., 102., 100., 101.))]), [a, c]);
+        // the read side's own write follows the same rule
+        crate::views::prices::upsert_equity_bars(&conn, "X", &BTreeMap::from([(b.to_string(), flat(70.))]), None);
+        assert_eq!(db::load_equity_prices(&conn, "X").unwrap().len(), 2);
+
+        // kept: a day that traded, a quiet day near its neighbours, a price
+        // that stays at its new level, closes without a bar, a rate
+        let day = (100., 130., 99., 128.);
+        assert_eq!(put("TRADED", &[(a, flat(100.)), (b, day), (c, flat(101.))]).len(), 3);
+        assert_eq!(put("QUIET", &[(a, flat(100.)), (b, flat(104.)), (c, flat(101.))]).len(), 3);
+        assert_eq!(put("LEVEL", &[(a, flat(100.)), (b, flat(128.)), (c, flat(127.))]).len(), 3);
+        assert_eq!(put("^IRX", &[(a, flat(0.04)), (b, flat(0.05)), (c, flat(0.04))]).len(), 3);
+        let closes = BTreeMap::from([(a.to_string(), 100.), (b.to_string(), 128.), (c.to_string(), 101.)]);
+        db::upsert_equity_prices(&conn, BTC_DAILY, &closes, Some("USD"), None).unwrap();
+        assert_eq!(db::load_equity_prices(&conn, BTC_DAILY).unwrap().len(), 3);
+    }
+
     /// Manual smoke check against the PUBLIC endpoints (no keys):
     /// `cargo test -p anser-engine public_endpoints -- --ignored --nocapture`
     #[test]

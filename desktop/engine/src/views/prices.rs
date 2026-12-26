@@ -89,6 +89,7 @@ pub fn upsert_equity_bars(
             params![symbol, d, c, currency, o, h, l],
         );
     }
+    let _ = crate::db::drop_false_prices(conn, symbol);
 }
 
 /// The "older than 3 days" cutoff for cached closes.
