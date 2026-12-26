@@ -103,6 +103,11 @@ impl Holding {
     pub fn moved_hkd(&self, pct: f64) -> f64 {
         self.value_hkd - self.value_hkd / (1. + pct / 100.)
     }
+    /// Held since `from` ("YYYY-MM-DD") or longer: only then is the price
+    /// move from that day the owner's too. No buy on record counts as held.
+    pub fn held_since(&self, from: &str) -> bool {
+        self.first_buy.as_deref().is_none_or(|d| d <= from)
+    }
     /// What it is: coins by their symbol (stablecoins are cash), the
     /// Revolut pot unclassified (its contents aren't in the data), and the
     /// rest by symbol and name (`exposure::class`).
@@ -206,7 +211,8 @@ fn date(s: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(s.get(..10)?, "%Y-%m-%d").ok()
 }
 
-fn days_before(today: &str, n: i64) -> String {
+/// The day `n` days before `today`; "" when that isn't a date.
+pub fn days_before(today: &str, n: i64) -> String {
     date(today).map(|d| (d - Duration::days(n)).format("%Y-%m-%d").to_string()).unwrap_or_default()
 }
 
@@ -734,6 +740,15 @@ mod tests {
         t.push(trade("2026-03-04", 1., 120., 7.5));
         near(built(t.clone(), 1000.), (900., 100.));
         near(built(t[..4].to_vec(), 0.), (0., 0.));
+    }
+
+    #[test]
+    fn a_new_holding_did_not_have_the_months_move() {
+        let h = |d: Option<&str>| Holding { first_buy: d.map(str::to_string), ..Default::default() };
+        let from = days_before("2026-10-03", 30);
+        assert!(h(Some("2026-09-03")).held_since(&from), "bought that day");
+        assert!(!h(Some("2026-09-28")).held_since(&from));
+        assert!(h(None).held_since(&from));
     }
 
     #[test]

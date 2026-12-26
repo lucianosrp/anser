@@ -127,13 +127,19 @@ fn compact_row(m: &Model, h: &Holding, weight: f64, has_plan: bool, token: &'sta
                 .when(h.spark.len() >= 2, |v| v.child(ui::sparkline(&h.spark, token, 18.0)))))
 }
 
+/// The day `days` before today, as the price returns count it.
+fn ago(days: i64) -> String {
+    anser_core::portfolio::days_before(&crate::store::today().format("%Y-%m-%d").to_string(), days)
+}
+
 fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
     let total: f64 = rows.iter().map(|h| h.value_hkd).sum();
     let weight = |h: &Holding| if total > 0. { h.value_hkd / total * 100. } else { 0. };
     let by_value = sorted(rows, (Sort::Value, true));
     let top3: f64 = by_value.iter().take(3).map(|h| weight(h)).sum();
     let (up, down) = {
-        let mut r: Vec<&Holding> = rows.iter().copied().filter(|h| h.ret_1m.is_some()).collect();
+        let from = ago(30);
+        let mut r: Vec<&Holding> = rows.iter().copied().filter(|h| h.ret_1m.is_some() && h.held_since(&from)).collect();
         r.sort_by(|a, b| a.ret_1m.unwrap_or(0.).total_cmp(&b.ret_1m.unwrap_or(0.)));
         (r.last().copied(), r.first().copied())
     };
@@ -202,7 +208,7 @@ fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
     }).collect::<Vec<_>>();
     view().gap(px(sp::GRID))
         .child(head("Holdings", "every fund, ETF, stock and coin · a row opens it",
-            &format!("Value at today's prices ({}). Gain = value minus cost, each buy at its own exchange rate; a broker holding's cost is what the shares still held cost, on average, so what selling earned is in the account's gain, not here. 1M and YTD are price returns of each holding's own listing{}.{} Click a column to sort; \"buys\" marks the holdings with the regular-buying analysis.",
+            &format!("Value at today's prices ({}). Gain = value minus cost, each buy at its own exchange rate; a broker holding's cost is what the shares still held cost, on average, so what selling earned is in the account's gain, not here. 1M and YTD are price returns of each holding's own listing{}, also from before you bought it; the best and worst of the month are among what you held all month.{} Click a column to sort; \"buys\" marks the holdings with the regular-buying analysis.",
                 words(&m.mine(&[(Account::Ibkr, "the broker's marks"), (Account::Crypto, "the coins' last price"), (Account::FlexInvest, "FlexInvest units × NAV")]), "and"),
                 if m.has(Account::FlexInvest) { ": the FlexInvest fund through MSCI World (URTH), its proxy" } else { "" },
                 if m.has(Account::Crypto) { " The coins are split to add up to the server's crypto total." } else { "" }),
@@ -213,14 +219,15 @@ fn table(m: &Model, rows: &[&Holding], inv: Inv) -> View {
 // ----------------------------------------------------------------- movers
 
 fn movers(m: &Model, rows: &[&Holding], inv: Inv) -> View {
-    let ranked = |f: fn(&Holding) -> Option<f64>| -> Vec<(&Holding, f64, f64)> {
-        let mut v: Vec<(&Holding, f64, f64)> = rows.iter().filter_map(|h| f(h).map(|r| (*h, r, h.moved_hkd(r)))).collect();
+    let ranked = |days: i64, f: fn(&Holding) -> Option<f64>| -> Vec<(&Holding, f64, f64)> {
+        let from = ago(days);
+        let mut v: Vec<(&Holding, f64, f64)> = rows.iter().filter(|h| h.held_since(&from)).filter_map(|h| f(h).map(|r| (*h, r, h.moved_hkd(r)))).collect();
         v.sort_by(|a, b| b.2.abs().total_cmp(&a.2.abs()));
         v.truncate(4);
         v
     };
-    let week = ranked(|h| h.ret_1w);
-    let month = ranked(|h| h.ret_1m);
+    let week = ranked(7, |h| h.ret_1w);
+    let month = ranked(30, |h| h.ret_1m);
     let phrase = |v: &[(&Holding, f64, f64)], when: &str| v.first()
         .map(|(h, r, x)| format!("{when} the biggest move was {} ({}, {})", short(h), pct(*r), fmt::signed_money(*x)))
         .unwrap_or_default();
@@ -245,7 +252,7 @@ fn movers(m: &Model, rows: &[&Holding], inv: Inv) -> View {
     };
     view().gap(px(sp::GRID))
         .child(head("Top movers", "the biggest moves in money, this week and this month",
-            &format!("Each holding's price return over the last 7 and 30 days, and what that move is in {} at today's value. Ranked by the size of that move, up or down. Holdings without daily or weekly prices{} are left out.",
+            &format!("Each holding's price return over the last 7 and 30 days, and what that move is in {} at today's value. Ranked by the size of that move, up or down. Holdings bought within the period, and those without daily or weekly prices{}, are left out.",
                 fmt::base_ccy(), if m.has(Account::Revolut) { " (such as the Revolut pot)" } else { "" }),
             if line.is_empty() { "No price moves to show.".to_string() } else { format!("{line}.") }))
         .child(view().flex_row().flex_wrap().gap(px(sp::GRID))

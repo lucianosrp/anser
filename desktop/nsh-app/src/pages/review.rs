@@ -161,14 +161,23 @@ fn pct_label(v: f64) -> String {
     format!("{v:.0}%")
 }
 
+/// The lowest rate the savings chart draws: a month with next to no income
+/// is thousands of % down, and would press the others flat.
+const RATE_FLOOR: f64 = -100.;
+
+/// `v` no lower than [`RATE_FLOOR`]; NaN (no dot) stays NaN.
+fn floored(v: f64) -> f64 {
+    if v < RATE_FLOOR { RATE_FLOOR } else { v }
+}
+
 /// The savings rate: the year's, against the year before's, and how it
 /// went month by month (each month a dot, the year so far a line).
 fn savings_card(r: &review::Review, year: i32) -> Option<View> {
     let rate = r.savings_rate()?;
     let trend = r.savings_rate_trend();
     let labels: Vec<String> = trend.iter().map(|t| fmt::month_label(&t.0).get(..3).unwrap_or("").to_string()).collect();
-    let running: Vec<f64> = trend.iter().map(|t| t.2.unwrap_or(f64::NAN)).collect();
-    let monthly: Vec<f64> = trend.iter().map(|t| t.1.unwrap_or(f64::NAN)).collect();
+    let running: Vec<f64> = trend.iter().map(|t| floored(t.2.unwrap_or(f64::NAN))).collect();
+    let monthly: Vec<f64> = trend.iter().map(|t| floored(t.1.unwrap_or(f64::NAN))).collect();
     let radius: Vec<f64> = monthly.iter().map(|v| if v.is_finite() { 3.5 } else { f64::NAN }).collect();
     let rows = trend.clone();
     let readout = move |i: usize| match rows.get(i) {
@@ -181,7 +190,8 @@ fn savings_card(r: &review::Review, year: i32) -> Option<View> {
         "Savings rate by month", readout));
     let best = trend.iter().filter_map(|t| Some((t.0.clone(), t.1?))).max_by(|a, b| a.1.total_cmp(&b.1));
     let sub = match &best {
-        Some((m, v)) => format!("best month {} at {v:.0}% · dots: each month, line: the year so far", month_name(m)),
+        Some((m, v)) => format!("best month {} at {v:.0}% · dots: each month, line: the year so far{}", month_name(m),
+            if trend.iter().any(|t| t.1.is_some_and(|v| v < RATE_FLOOR)) { " · below −100% is drawn at −100%" } else { "" }),
         None => String::new(),
     };
     Some(ui::card().flex_1().min_w(px(300.0)).gap(px(8.0))
@@ -482,5 +492,12 @@ mod tests {
         assert_eq!(day("2025-03-07"), "7 Mar");
         assert_eq!(plural(1, "trip"), "1 trip");
         assert_eq!(plural(3, "trip"), "3 trips");
+    }
+
+    #[test]
+    fn a_month_without_pay_does_not_flatten_the_chart() {
+        assert_eq!(floored(-2900.), -100.);
+        assert_eq!(floored(-20.), -20.);
+        assert!(floored(f64::NAN).is_nan(), "a month without a rate has no dot");
     }
 }
